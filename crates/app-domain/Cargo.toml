@@ -1,0 +1,13 @@
+[package]
+name = "app-domain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL pure domain models (no UI, Tauri, vendor-engine, or LLM types)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+serde.workspace = true

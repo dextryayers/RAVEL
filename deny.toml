@@ -1,0 +1,27 @@
+# cargo-deny policy (PHASE-01 · TASK-01.01.003). CI runs `cargo deny check`.
+# Allowlist grows only via ADR + docs/legal/licence-report.md amendment.
+
+[advisories]
+version = 2
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "CC0-1.0",
+    "Unicode-DFS-2016",
+    "Unicode-3.0",
+    "Unlicense",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

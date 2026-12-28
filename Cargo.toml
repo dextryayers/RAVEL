@@ -1,0 +1,60 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/shared-types",
+    "crates/app-domain",
+    "crates/telemetry",
+    "crates/event-system",
+    "crates/task-scheduler",
+    "crates/project-store",
+    "crates/mcp-protocol",
+    "crates/plugin-api",
+    "crates/app-core",
+    "crates/app-services",
+    "desktop/tauri-app",
+]
+# desktop/tauri-app is excluded from default-members because building it needs
+# platform WebView dev libraries (WebKitGTK 4.1 on Linux) that are not present
+# on every dev machine. CI installs them and builds the shell explicitly.
+# See docs/architecture/spikes.md (SPIKE-5) and compatibility-matrix.md.
+default-members = [
+    "crates/shared-types",
+    "crates/app-domain",
+    "crates/telemetry",
+    "crates/event-system",
+    "crates/task-scheduler",
+    "crates/project-store",
+    "crates/mcp-protocol",
+    "crates/plugin-api",
+    "crates/app-core",
+    "crates/app-services",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+homepage = "https://github.com/dextryayers/RAVEL"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "test-util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+toml = "0.8"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+lto = "thin"
+opt-level = 3

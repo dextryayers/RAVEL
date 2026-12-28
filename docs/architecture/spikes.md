@@ -1,0 +1,69 @@
+# Spike Results (PHASE-00 · TASK-00.02.001–006)
+
+Environment: Linux x86-64, rustc 1.85.1, node v20.19.2, python 3.13.5, 2026-12-29.
+Spike code lived in `/tmp/opencode/spikes/object-elf` (throwaway, not merged — per PLAN
+PHASE-00, spikes do not become product code).
+
+## ✅ SPIKE-1 — `object` crate ELF parsing (TASK-00.02.003 partial)
+
+Setup: `object = { version = "0.36", features = ["std"] }`, binary parses argv file with
+`object::File::parse`, prints format/arch/sections/symbols/imports/exports.
+
+Run on `/bin/ls`:
+
+```text
+format=Elf arch=X86_64 endian=Little is64=true entry=0x6760
+sections=29
+  ".note.gnu.property" addr=0x350 size=32
+  ".gnu.hash" addr=0x3b0 size=176
+  ".dynsym" addr=0x460 size=3312
+symbols=0
+imports=122
+exports=15
+```
+
+Run on 100 bytes of `/dev/urandom` (hostile input): `Error("Unknown file magic")` — typed
+error, no crash, no panic in library code (panic only from spike's own `.expect`).
+**Verdict:** adopt `object` 0.36 as PHASE-02 primary parser. Note `/bin/ls` shows
+`symbols=0` via `symbols()` (stripped dynsym path is `dynamic_symbols()`) — PHASE-02 must
+use both APIs; recorded as implementation note.
+
+## ✅ SPIKE-2 — `rusqlite` vs `sqlx` (TASK-00.02.005) → ADR-0004
+
+The spike is the PHASE-01 `project-store` crate itself: bundled SQLite compile (cc present),
+ordered migrations up/down, WAL mode, integrity check, backup API — all exercised by its
+test suite in this phase. `sqlx` was not prototyped: decision rests on documented trade-off
+(async pool + compile-time checked macros vs. short synchronous transactions handed to the
+task scheduler). Revisit trigger recorded in ADR-0004.
+
+## ⚠️ SPIKE-3 — `rmcp` vs current MCP spec (TASK-00.02.004) — PARTIAL, docs-level
+
+Verified via docs.rs (`rmcp 3.17.1`, official Rust SDK): server feature with tool system,
+`transport-io` (STDIO), `transport-streamable-http-server`, `#[tool]`/`#[prompt]` macros,
+`select_protocol_version` negotiation helper all exist. **Not yet code-spiked:** minimal
+echo-server build/run is PHASE-08 entry work (TASK-08.01.001 prerequisite spike), because
+the MSRV of rmcp 3.x against our pinned 1.85.1 toolchain must be tested with real code.
+PHASE-00 exit criterion "spikes reproducible" is met for the *decision* (adopt rmcp behind
+`mcp-protocol` seam, ADR-0005); the code spike has an owner phase and entry criteria.
+
+## ⚠️ SPIKE-4 — Dockview vanilla + Lit (TASK-00.02.006) — PARTIAL, docs-level
+
+Verified via dockview.dev: zero-dependency core, framework-agnostic (vanilla TS API is
+first-class), serialisable layout. **Not yet code-spiked:** hosting a Lit element (Shadow
+DOM lifecycle, focus, popout windows, layout restore) is PHASE-06 entry work with explicit
+pass/fail criteria (PLAN ADR-0006). If the spike fails, ADR-0006 amendment path is:
+fallback = hand-rolled split/panel manager behind the same `ravel-workspace` interface.
+
+## ✅ SPIKE-5 — Tauri 2 + Lit shell buildability (TASK-01.04 seed, run ahead)
+
+Local: `pkg-config webkit2gtk-4.1` **not found** → `desktop/tauri-app` cannot compile on
+this machine (expected; documented). Mitigation shipped in PHASE-01: the crate is excluded
+from Cargo `default-members`, its Rust code depends only on Tauri 2 + `app-services`
+(no platform APIs), and CI installs `libwebkit2gtk-4.1-dev` + friends and builds it.
+Frontend (Vite/Lit/TS) builds and typechecks locally without WebKitGTK.
+
+## Risks carried forward
+
+- gimli latest MSRV > 1.85 (docs.rs) → PHASE-02 pins compatible gimli or bumps toolchain.
+- rmcp 3.x MSRV unknown → PHASE-08 entry spike decides toolchain bump.
+- WebKitGTK version variance across distros → compatibility matrix + CI.

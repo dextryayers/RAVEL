@@ -2,8 +2,8 @@
  * Evidence Cabinet surface (PHASE-15).
  *
  * Entries are held only for this panel session until the backend preview
- * validates them. The preview is explicitly non-persisted; no case file is
- * written by this surface.
+ * validates them. Saving writes one verified JSON bundle under the open
+ * project's exports/cases/ directory through the Rust service.
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
@@ -11,6 +11,7 @@ import { customElement, state } from "lit/decorators.js";
 import type {
   ApiError,
   CaseBundlePreviewDto,
+  CaseBundlePreviewRequest,
   EvidenceEntryDto,
 } from "../contracts/dto.js";
 import { IpcError, ipc } from "../services/ipc-client.js";
@@ -257,26 +258,83 @@ export class RavelEvidenceCabinet extends LitElement {
     uiStore.log("evidence.cabinet", "info", `Removed session evidence: ${id}`);
   }
 
-  private async createPreview(): Promise<void> {
+  private buildRequest(): CaseBundlePreviewRequest | null {
     const project = this.projectState.project;
-    if (project === null) return;
+    if (project === null) return null;
+    return {
+      case_id: `project-${project.id}`,
+      notebook_revision: this.notebookRevision,
+      entries: this.entries,
+      redaction_tokens: this.redactionText
+        .split(/\r?\n/)
+        .map((token) => token.trim())
+        .filter((token) => token !== ""),
+    };
+  }
+
+  private applyBundle(bundle: CaseBundlePreviewDto): void {
+    this.preview = bundle;
+    this.entries = bundle.entries;
+    this.selectedId = bundle.entries[0]?.id ?? null;
+    this.notebookRevision = bundle.notebook_revision;
+  }
+
+  private async createPreview(): Promise<void> {
+    const request = this.buildRequest();
+    if (request === null) return;
     this.busy = true;
     this.error = null;
     try {
-      const preview = await ipc.caseBundlePreview({
-        case_id: `project-${project.id}`,
-        notebook_revision: this.notebookRevision,
-        entries: this.entries,
-        redaction_tokens: this.redactionText
-          .split(/\r?\n/)
-          .map((token) => token.trim())
-          .filter((token) => token !== ""),
-      });
+      const preview = await ipc.caseBundlePreview(request);
       this.preview = preview;
       uiStore.log(
         "evidence.cabinet",
         "ok",
         `Case preview ready: entries=${preview.entry_count}, persisted=false`,
+      );
+    } catch (error) {
+      this.preview = null;
+      this.error = toError(error);
+      uiStore.log("evidence.cabinet", "error", this.error.message);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async saveCaseBundle(): Promise<void> {
+    const request = this.buildRequest();
+    if (request === null) return;
+    this.busy = true;
+    this.error = null;
+    try {
+      const saved = await ipc.saveCaseBundle(request);
+      this.applyBundle(saved);
+      uiStore.log(
+        "evidence.cabinet",
+        "ok",
+        `Case bundle saved: entries=${saved.entry_count}, persisted=true`,
+      );
+    } catch (error) {
+      this.preview = null;
+      this.error = toError(error);
+      uiStore.log("evidence.cabinet", "error", this.error.message);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async loadSavedCaseBundle(): Promise<void> {
+    const project = this.projectState.project;
+    if (project === null) return;
+    this.busy = true;
+    this.error = null;
+    try {
+      const loaded = await ipc.loadCaseBundle(`project-${project.id}`);
+      this.applyBundle(loaded);
+      uiStore.log(
+        "evidence.cabinet",
+        "ok",
+        `Saved case bundle loaded: entries=${loaded.entry_count}, persisted=true`,
       );
     } catch (error) {
       this.preview = null;
@@ -377,8 +435,9 @@ export class RavelEvidenceCabinet extends LitElement {
             <div class="rail">
               <h3>Session notebook</h3>
               <p>
-                Entries live in this panel session. Backend preview validates,
-                sorts, and redacts them; it does not persist a case file.
+                Entries live in this panel session until saved. Backend
+                preview validates, sorts, and redacts them; Save writes the
+                verified bundle under the project's exports/cases/ folder.
               </p>
             </div>
             ${this.projectOpen ? this.renderEntries() : html`
@@ -391,16 +450,23 @@ export class RavelEvidenceCabinet extends LitElement {
             `}
             <div class="actions">
               <button type="button" ?disabled=${!canPreview} @click=${this.createPreview}>
-                ${this.busy ? "Validating…" : "Validate export preview"}
+                ${this.busy ? "Working…" : "Validate export preview"}
               </button>
-              <button type="button" disabled title="File export is not connected; preview does not persist">
-                Download case bundle
+              <button type="button" ?disabled=${!canPreview} @click=${this.saveCaseBundle}>
+                Save case bundle
+              </button>
+              <button
+                type="button"
+                ?disabled=${!this.projectOpen || this.busy}
+                @click=${this.loadSavedCaseBundle}
+              >
+                Reload saved bundle
               </button>
             </div>
             ${this.preview !== null
               ? html`
-                  <section aria-label="Case preview result">
-                    <h3>Preview result</h3>
+                  <section aria-label="Case bundle result">
+                    <h3>${this.preview.persisted ? "Saved bundle" : "Preview result"}</h3>
                     <div class="detail">
                       <div><span>Status</span><p>${this.preview.export_ready ? "export-ready preview" : "not export-ready"} · persisted: ${String(this.preview.persisted)}</p></div>
                       <div><span>Schema / revision</span><p class="mono">${this.preview.schema_revision} / ${this.preview.notebook_revision}</p></div>

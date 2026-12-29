@@ -390,7 +390,12 @@ pub enum AiError {
     /// A finding cited no evidence.
     MissingEvidence(String),
     /// A finding cited an item not in its context.
-    UnknownEvidence { finding: String, evidence: String },
+    UnknownEvidence {
+        /// Finding id that contains the bad reference.
+        finding: String,
+        /// Evidence id that was not present in context.
+        evidence: String,
+    },
     /// A hard context/output budget was exceeded.
     BudgetExceeded(String),
     /// Provider transport or response failure.

@@ -37,6 +37,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "ai-agents"
+version = "0.1.0"
+dependencies = [
+ "ai-core",
+ "app-services",
+ "serde",
+ "serde_json",
+ "shared-types",
+]
+
+[[package]]
+name = "ai-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "shared-types",
+]
+
+[[package]]
+name = "ai-providers"
+version = "0.1.0"
+dependencies = [
+ "ai-core",
+ "serde",
+ "serde_json",
+ "shared-types",
+ "telemetry",
+]
+
+[[package]]
 name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2061,6 +2092,18 @@ dependencies = [
  "serde",
  "serde_json",
  "shared-types",
+]
+
+[[package]]
+name = "mcp-server"
+version = "0.1.0"
+dependencies = [
+ "app-services",
+ "mcp-protocol",
+ "serde",
+ "serde_json",
+ "shared-types",
+ "telemetry",
 ]
 
 [[package]]

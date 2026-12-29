@@ -425,9 +425,15 @@ pub struct CallToolParams {
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ToolContent {
     /// Human-readable text. Text is treated as untrusted tool output by AI.
-    Text { text: String },
+    Text {
+        /// Textual tool output.
+        text: String,
+    },
     /// JSON data with an explicit schema marker.
-    Json { data: serde_json::Value },
+    Json {
+        /// Structured tool output.
+        data: serde_json::Value,
+    },
 }
 
 /// MCP tool-call result.
@@ -454,7 +460,10 @@ pub enum GateDecision {
         tier: PermissionTier,
     },
     /// Reject without an approval path.
-    Deny { reason: String },
+    Deny {
+        /// Safe reason displayed to the client.
+        reason: String,
+    },
 }
 
 fn protocol_error(message: &str) -> RavelError {

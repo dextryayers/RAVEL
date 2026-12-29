@@ -138,6 +138,9 @@ impl ArchitectureProvider for X86Provider {
             operands.push(operand);
         }
 
+        // iced 1.22 Mnemonic has no Display; the formatter's first token is
+        // the canonical presentation mnemonic.
+        let mnemonic = mnemonic_from_text(&full_text);
         let flow = match insn.flow_control() {
             FlowControl::Next => FlowKind::Fallthrough,
             FlowControl::UnconditionalBranch => FlowKind::Jump { conditional: false },
@@ -146,16 +149,24 @@ impl ArchitectureProvider for X86Provider {
             FlowControl::IndirectCall => FlowKind::IndirectCall,
             FlowControl::IndirectBranch => FlowKind::IndirectJump,
             FlowControl::Return => FlowKind::Return,
-            FlowControl::Interrupt => FlowKind::Trap,
-            _ => FlowKind::Unknown,
+            FlowControl::Interrupt | FlowControl::Exception => FlowKind::Trap,
+            FlowControl::XbeginXabortXend => {
+                if mnemonic == "xbegin" {
+                    FlowKind::Jump { conditional: true }
+                } else if mnemonic == "xend" {
+                    FlowKind::Fallthrough
+                } else {
+                    // XABORT transfers to the enclosing XBEGIN fallback, which
+                    // is not encoded in this instruction.
+                    FlowKind::Unknown
+                }
+            }
         };
 
         Ok(Instruction {
             address: *at,
             size: insn.len() as u32,
-            // iced 1.22 Mnemonic has no Display; the formatter's first
-            // token is the canonical presentation mnemonic.
-            mnemonic: mnemonic_from_text(&full_text),
+            mnemonic,
             operands,
             flow,
             branch_target,
@@ -442,6 +453,23 @@ mod tests {
         let att = format_instruction(&insn, Syntax::Att);
         assert!(intel.to_lowercase().contains("push"), "{intel}");
         assert!(att.to_lowercase().contains("push"), "{att}");
+    }
+
+    #[test]
+    fn exception_and_xbegin_flows_are_classified() {
+        let provider = X86Provider::x86_64();
+        let ud2 = provider
+            .decode(&[0x0f, 0x0b], &at(0x100), ArchMode::Default)
+            .expect("ud2 decode");
+        assert_eq!(ud2.mnemonic, "ud2");
+        assert_eq!(ud2.flow, FlowKind::Trap);
+
+        let xbegin = provider
+            .decode(&[0xc7, 0xf8, 0x05, 0x00, 0x00, 0x00], &at(0x100), ArchMode::Default)
+            .expect("xbegin decode");
+        assert_eq!(xbegin.mnemonic, "xbegin");
+        assert_eq!(xbegin.flow, FlowKind::Jump { conditional: true });
+        assert_eq!(xbegin.branch_target, Some(Rva(0x10b)));
     }
 
     #[test]

@@ -24,6 +24,7 @@ interface PaletteCommand {
 export class RavelCommandPalette extends LitElement {
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
   @state() private projectOpen = projectStore.getState().project !== null;
+  @state() private selectedIndex = 0;
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -72,7 +73,7 @@ export class RavelCommandPalette extends LitElement {
       text-align: left;
       cursor: pointer;
     }
-    button:hover, button:focus-visible {
+    button:hover, button:focus-visible, button.selected {
       border-color: var(--accent-dim);
       background: var(--bg-2);
       outline: none;
@@ -102,6 +103,8 @@ export class RavelCommandPalette extends LitElement {
     this.unsubscribes.push(
       workspaceStore.subscribe((state) => {
         this.workspaceState = state;
+        const count = this.filteredCommands().length;
+        if (this.selectedIndex >= count) this.selectedIndex = Math.max(0, count - 1);
         this.syncDialog();
       }),
       projectStore.subscribe((state) => {
@@ -172,6 +175,22 @@ export class RavelCommandPalette extends LitElement {
     }
     if (this.workspaceState.commandPaletteOpen && event.key === "Escape") {
       workspaceStore.setCommandPaletteOpen(false);
+      return;
+    }
+    if (this.workspaceState.commandPaletteOpen) {
+      const commands = this.filteredCommands();
+      if (event.key === "ArrowDown" && commands.length > 0) {
+        event.preventDefault();
+        this.selectedIndex = (this.selectedIndex + 1) % commands.length;
+        this.requestUpdate();
+      } else if (event.key === "ArrowUp" && commands.length > 0) {
+        event.preventDefault();
+        this.selectedIndex = (this.selectedIndex - 1 + commands.length) % commands.length;
+        this.requestUpdate();
+      } else if (event.key === "Enter" && commands[this.selectedIndex] !== undefined) {
+        event.preventDefault();
+        this.run(commands[this.selectedIndex]!);
+      }
     }
   };
 
@@ -185,7 +204,10 @@ export class RavelCommandPalette extends LitElement {
             aria-label="Search commands"
             placeholder="Search commands…"
             .value=${this.workspaceState.commandQuery}
-            @input=${(event: Event) => workspaceStore.setCommandQuery((event.target as HTMLInputElement).value)}
+            @input=${(event: Event) => {
+              this.selectedIndex = 0;
+              workspaceStore.setCommandQuery((event.target as HTMLInputElement).value);
+            }}
           />
           <span class="esc">Esc</span>
         </div>
@@ -193,7 +215,13 @@ export class RavelCommandPalette extends LitElement {
           ${commands.length === 0
             ? html`<div class="empty">No matching command.</div>`
             : commands.map((command) => html`
-                <button type="button" role="option" @click=${() => this.run(command)}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected=${commands.indexOf(command) === this.selectedIndex ? "true" : "false"}
+                  class=${commands.indexOf(command) === this.selectedIndex ? "selected" : ""}
+                  @click=${() => this.run(command)}
+                >
                   <span class="label">${command.label}</span>
                   <span class="hint">${command.hint}</span>
                 </button>

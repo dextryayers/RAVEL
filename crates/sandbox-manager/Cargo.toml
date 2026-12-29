@@ -1,0 +1,13 @@
+[package]
+name = "sandbox-manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL dynamic-analysis sandbox policy and session-directory manager"
+
+[lints]
+workspace = true
+
+[dependencies]
+debugger-core = { path = "../debugger-core" }
+serde.workspace = true

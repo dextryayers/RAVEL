@@ -112,6 +112,99 @@ pub struct DapEvent {
     pub body: Option<Value>,
 }
 
+/// Transport seam for a DAP subprocess or loopback adapter.
+///
+/// Implementations own process I/O and lifecycle. They must be created only
+/// after the caller has prepared a consented sandbox; this trait intentionally
+/// has no constructor that launches an executable.
+pub trait DapTransport {
+    /// Write one complete framed message.
+    fn write(&mut self, bytes: &[u8]) -> Result<(), AdapterError>;
+    /// Read the next available transport chunk.
+    fn read(&mut self) -> Result<Vec<u8>, AdapterError>;
+}
+
+/// Small request/response DAP client with event retention.
+pub struct DapClient<T> {
+    transport: T,
+    codec: DapCodec,
+    next_seq: u64,
+    events: Vec<DapEvent>,
+}
+
+impl<T: DapTransport> DapClient<T> {
+    /// Construct a client with sequence numbers starting at one.
+    pub fn new(transport: T) -> Self {
+        Self {
+            transport,
+            codec: DapCodec::default(),
+            next_seq: 1,
+            events: Vec::new(),
+        }
+    }
+
+    /// Send one request and wait for its correlated response.
+    pub fn request(
+        &mut self,
+        command: impl Into<String>,
+        arguments: Option<Value>,
+    ) -> Result<DapResponse, AdapterError> {
+        let request = DapRequest::new(self.next_seq, command, arguments);
+        self.next_seq = self
+            .next_seq
+            .checked_add(1)
+            .ok_or_else(|| AdapterError::Limit("DAP sequence overflow".into()))?;
+        self.transport.write(&request.encode()?)?;
+        for _ in 0..64 {
+            let chunk = self.transport.read()?;
+            if chunk.is_empty() {
+                return Err(AdapterError::InvalidMessage(
+                    "DAP transport returned an empty chunk".into(),
+                ));
+            }
+            for value in self.codec.push(&chunk)? {
+                let message_type = value
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| AdapterError::InvalidMessage("DAP message type is missing".into()))?;
+                match message_type {
+                    "event" => {
+                        self.events.push(
+                            serde_json::from_value(value)
+                                .map_err(|error| AdapterError::Json(error.to_string()))?,
+                        );
+                    }
+                    "response" => {
+                        let response: DapResponse = serde_json::from_value(value)
+                            .map_err(|error| AdapterError::Json(error.to_string()))?;
+                        if response.request_seq == request.seq {
+                            return Ok(response);
+                        }
+                    }
+                    _ => {
+                        return Err(AdapterError::InvalidMessage(
+                            "DAP message type is unsupported".into(),
+                        ));
+                    }
+                }
+            }
+        }
+        Err(AdapterError::InvalidMessage(
+            "DAP response was not received within the frame budget".into(),
+        ))
+    }
+
+    /// Borrow events received while awaiting responses.
+    pub fn events(&self) -> &[DapEvent] {
+        &self.events
+    }
+
+    /// Recover the injected transport after the session has been stopped.
+    pub fn into_transport(self) -> T {
+        self.transport
+    }
+}
+
 /// Incremental DAP `Content-Length` codec.
 #[derive(Clone, Debug, Default)]
 pub struct DapCodec {
@@ -443,5 +536,62 @@ mod tests {
             ),
             CapabilityStatus::Unavailable { .. }
         ));
+    }
+
+    struct FixtureTransport {
+        writes: Vec<Vec<u8>>,
+        reads: Vec<Vec<u8>>,
+    }
+
+    impl DapTransport for FixtureTransport {
+        fn write(&mut self, bytes: &[u8]) -> Result<(), AdapterError> {
+            self.writes.push(bytes.to_vec());
+            Ok(())
+        }
+
+        fn read(&mut self) -> Result<Vec<u8>, AdapterError> {
+            if self.reads.is_empty() {
+                return Err(AdapterError::InvalidMessage("fixture exhausted".into()));
+            }
+            Ok(self.reads.remove(0))
+        }
+    }
+
+    #[test]
+    fn dap_client_correlates_response_and_retains_events() {
+        let event = serde_json::json!({
+            "seq": 2,
+            "type": "event",
+            "event": "initialized"
+        });
+        let response = serde_json::json!({
+            "seq": 3,
+            "type": "response",
+            "request_seq": 1,
+            "command": "initialize",
+            "success": true
+        });
+        let fixture = FixtureTransport {
+            writes: Vec::new(),
+            reads: vec![
+                [DapCodec::encode(&event).expect("event"), DapCodec::encode(&response).expect("response")]
+                    .concat(),
+            ],
+        };
+        let mut client = DapClient::new(fixture);
+        let result = client
+            .request("initialize", Some(serde_json::json!({ "adapterID": "gdb" })))
+            .expect("response");
+        assert!(result.success);
+        assert_eq!(client.events().len(), 1);
+        let fixture = client.into_transport();
+        assert_eq!(fixture.writes.len(), 1);
+        let written_bytes = fixture.writes[0]
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .map(|position| &fixture.writes[0][position + 4..])
+            .expect("header");
+        let written: Value = serde_json::from_slice(written_bytes).expect("request json");
+        assert_eq!(written["command"], "initialize");
     }
 }

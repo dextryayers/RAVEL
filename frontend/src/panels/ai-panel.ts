@@ -241,7 +241,7 @@ export class RavelAiPanel extends LitElement {
               <button
                 class="primary"
                 type="button"
-                disabled=${!canPrepare}
+                ?disabled=${!canPrepare}
                 aria-disabled=${canPrepare ? "false" : "true"}
                 @click=${() => uiStore.log("ai.investigator.prepare", "info", "Provider command is not connected in this build")}
               >Prepare investigation</button>

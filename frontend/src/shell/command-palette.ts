@@ -127,6 +127,8 @@ export class RavelCommandPalette extends LitElement {
       { id: "pseudocode", label: "Open pseudocode view", hint: "Ctrl+2", view: "pseudocode", run: () => workspaceStore.openView("pseudocode") },
       { id: "hex", label: "Open hex view", hint: "Ctrl+3", view: "hex", run: () => workspaceStore.openView("hex") },
       { id: "graph", label: "Open graph view", hint: "Ctrl+4", view: "graph", run: () => workspaceStore.openView("graph") },
+      { id: "ai", label: "Open AI investigator", hint: "Evidence", view: "ai", run: () => workspaceStore.openView("ai") },
+      { id: "mcp", label: "Open MCP monitor", hint: "Protocol", view: "mcp", run: () => workspaceStore.openView("mcp") },
       { id: "console", label: "Toggle analysis console", hint: "Ctrl+J", run: () => workspaceStore.setConsoleOpen(!this.workspaceState.consoleOpen) },
       { id: "explorer", label: "Toggle explorer", hint: "Ctrl+B", run: () => workspaceStore.setExplorerOpen(!this.workspaceState.explorerOpen) },
       { id: "inspector", label: "Toggle inspector", hint: "Ctrl+Alt+B", run: () => workspaceStore.setInspectorOpen(!this.workspaceState.inspectorOpen) },

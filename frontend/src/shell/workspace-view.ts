@@ -44,6 +44,11 @@ export class RavelWorkspaceView extends LitElement {
       scrollbar-width: none;
     }
     .tabs::-webkit-scrollbar { display: none; }
+    .tab-shell {
+      display: flex;
+      align-items: stretch;
+      border-right: 1px solid var(--border);
+    }
     .tab {
       display: inline-flex;
       align-items: center;
@@ -52,7 +57,6 @@ export class RavelWorkspaceView extends LitElement {
       min-height: 38px;
       padding: 0 var(--sp-3);
       border: 0;
-      border-right: 1px solid var(--border);
       border-bottom: 2px solid transparent;
       background: transparent;
       color: var(--text-2);
@@ -86,7 +90,8 @@ export class RavelWorkspaceView extends LitElement {
       display: inline-grid;
       width: 20px;
       height: 20px;
-      margin-left: auto;
+      align-self: center;
+      margin-right: 6px;
       place-items: center;
       border: 0;
       border-radius: 4px;
@@ -149,37 +154,28 @@ export class RavelWorkspaceView extends LitElement {
     return html`
       <nav class="tabs" aria-label="Workspace views" @keydown=${this.onTabKeyDown}>
         ${this.workspaceState.tabs.map((tab) => html`
-          <button
-            class="tab ${tab.id === this.workspaceState.activeView ? "active" : ""}"
-            type="button"
-            role="tab"
-            aria-selected=${tab.id === this.workspaceState.activeView ? "true" : "false"}
-            aria-controls="workspace-content"
-            data-view=${tab.id}
-            @click=${() => workspaceStore.setActiveView(tab.id)}
-          >
-            <span class="icon" aria-hidden="true">${this.iconFor(tab)}</span>
-            <span class="label">${this.tabLabel(tab)}</span>
+          <div class="tab-shell">
+            <button
+              class="tab ${tab.id === this.workspaceState.activeView ? "active" : ""}"
+              type="button"
+              role="tab"
+              aria-selected=${tab.id === this.workspaceState.activeView ? "true" : "false"}
+              aria-controls="workspace-content"
+              data-view=${tab.id}
+              @click=${() => workspaceStore.setActiveView(tab.id)}
+            >
+              <span class="icon" aria-hidden="true">${this.iconFor(tab)}</span>
+              <span class="label">${this.tabLabel(tab)}</span>
+            </button>
             ${tab.closable
-              ? html`<span
+              ? html`<button
                   class="close"
-                  role="button"
-                  tabindex="0"
+                  type="button"
                   aria-label=${`Close ${tab.label} view`}
-                  @click=${(event: Event) => {
-                    event.stopPropagation();
-                    workspaceStore.closeView(tab.id);
-                  }}
-                  @keydown=${(event: KeyboardEvent) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      workspaceStore.closeView(tab.id);
-                    }
-                  }}
-                >×</span>`
+                  @click=${() => workspaceStore.closeView(tab.id)}
+                >×</button>`
               : ""}
-          </button>
+          </div>
         `)}
       </nav>
       <main id="workspace-content" class="content" role="tabpanel" aria-label="Active workspace view">

@@ -140,6 +140,23 @@ impl Config {
                 bug: "scheduler caps must be > 0".into(),
             });
         }
+        // Ceilings (PHASE-02): absurd caps defeat backpressure by design.
+        if self.max_concurrent_tasks > 256 {
+            return Err(RavelError::Internal {
+                bug: format!(
+                    "max_concurrent_tasks={} exceeds ceiling 256",
+                    self.max_concurrent_tasks
+                ),
+            });
+        }
+        if self.task_queue_bound > 10_000 {
+            return Err(RavelError::Internal {
+                bug: format!(
+                    "task_queue_bound={} exceeds ceiling 10000",
+                    self.task_queue_bound
+                ),
+            });
+        }
         Ok(())
     }
 }
@@ -830,6 +847,19 @@ mod tests {
         let mut bad2 = Config::default();
         bad2.limits.max_symbols = 0;
         assert!(bad2.validate().is_err());
+    }
+
+    #[test]
+    fn config_rejects_oversized_scheduler_caps() {
+        let mut bad = Config::default();
+        bad.max_concurrent_tasks = 100_000;
+        assert!(bad.validate().is_err());
+        let mut bad2 = Config::default();
+        bad2.task_queue_bound = 10_000_000;
+        assert!(bad2.validate().is_err());
+        let mut bad3 = Config::default();
+        bad3.limits.max_ipc_payload_bytes = u64::MAX;
+        assert!(bad3.validate().is_err());
     }
 
     #[tokio::test]

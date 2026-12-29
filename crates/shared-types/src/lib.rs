@@ -299,6 +299,35 @@ impl Limits {
                 bug: "limit max_graph_depth must be > 0".into(),
             });
         }
+        // Ceilings (PHASE-02): an effectively unbounded cap defeats
+        // backpressure, so oversized configuration is a bug, not a preference.
+        let ceilings: &[(&str, u64, u64)] = &[
+            ("max_file_bytes", self.max_file_bytes, 64 * 1024 * 1024 * 1024),
+            ("max_symbols", self.max_symbols, 10_000_000),
+            ("max_sections", self.max_sections, 65_536),
+            ("max_strings", self.max_strings, 10_000_000),
+            ("max_graph_nodes", self.max_graph_nodes, 1_000_000),
+            (
+                "max_ipc_payload_bytes",
+                self.max_ipc_payload_bytes,
+                64 * 1024 * 1024,
+            ),
+        ];
+        for (name, value, ceiling) in ceilings {
+            if *value > *ceiling {
+                return Err(RavelError::Internal {
+                    bug: format!("limit {name}={value} exceeds ceiling {ceiling}"),
+                });
+            }
+        }
+        if self.max_graph_depth > 64 {
+            return Err(RavelError::Internal {
+                bug: format!(
+                    "limit max_graph_depth={} exceeds ceiling 64",
+                    self.max_graph_depth
+                ),
+            });
+        }
         Ok(())
     }
 }
@@ -668,6 +697,25 @@ mod tests {
         let mut bad = Limits::default();
         bad.max_symbols = 0;
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn limits_reject_oversized_values() {
+        // PHASE-02 gate: caps that are effectively unbounded defeat
+        // backpressure and must be rejected at configuration time.
+        for mutate in [
+            (|limits: &mut Limits| limits.max_file_bytes = u64::MAX) as fn(&mut Limits),
+            (|limits: &mut Limits| limits.max_symbols = 100_000_000),
+            (|limits: &mut Limits| limits.max_sections = 1_000_000),
+            (|limits: &mut Limits| limits.max_strings = 100_000_000),
+            (|limits: &mut Limits| limits.max_graph_depth = 10_000),
+            (|limits: &mut Limits| limits.max_graph_nodes = 100_000_000),
+            (|limits: &mut Limits| limits.max_ipc_payload_bytes = 1024 * 1024 * 1024),
+        ] {
+            let mut bad = Limits::default();
+            mutate(&mut bad);
+            assert!(bad.validate().is_err(), "oversized limits must fail: {bad:?}");
+        }
     }
 
     #[test]

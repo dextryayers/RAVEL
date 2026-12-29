@@ -31,7 +31,13 @@ import {
   type Theme,
   type UiState,
 } from "../stores/ui-store.js";
+import {
+  workspaceStore,
+  type WorkspaceState,
+} from "../stores/workspace-store.js";
+import "./command-palette.js";
 import "./topbar.js";
+import "./workspace-view.js";
 
 const LAYOUT_SAVE_DEBOUNCE_MS = 400;
 
@@ -51,6 +57,7 @@ function parseLayoutDensity(value: unknown): Density | null {
 export class RavelApp extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private uiState: UiState = uiStore.getState();
+  @state() private workspaceState: WorkspaceState = workspaceStore.getState();
 
   private unsubscribes: Array<() => void> = [];
   private layoutSaveTimer: number | undefined;
@@ -178,6 +185,16 @@ export class RavelApp extends LitElement {
       }),
       uiStore.subscribe((s) => {
         this.uiState = s;
+        if (workspaceStore.getState().consoleOpen !== s.bottomOpen) {
+          workspaceStore.setConsoleOpen(s.bottomOpen);
+        }
+        this.scheduleLayoutSave();
+      }),
+      workspaceStore.subscribe((s) => {
+        this.workspaceState = s;
+        if (this.uiState.bottomOpen !== s.consoleOpen) {
+          uiStore.setBottomOpen(s.consoleOpen);
+        }
         this.scheduleLayoutSave();
       }),
     );
@@ -257,6 +274,12 @@ export class RavelApp extends LitElement {
     if (typeof bottomOpen === "boolean") {
       uiStore.setBottomOpen(bottomOpen);
     }
+    const workspace = parsed["workspace"];
+    if (workspace !== undefined) {
+      workspaceStore.applyLayout(workspace);
+    } else if (parsed["activeView"] !== undefined) {
+      workspaceStore.applyLayout(parsed);
+    }
     this.suppressLayoutSave = false;
     uiStore.log("workspace.layout.load", "ok", "applied saved layout");
   }
@@ -276,7 +299,12 @@ export class RavelApp extends LitElement {
 
   private async saveLayoutNow(): Promise<void> {
     const { theme, density, bottomOpen } = this.uiState;
-    const payload = JSON.stringify({ theme, density, bottomOpen });
+    const payload = JSON.stringify({
+      theme,
+      density,
+      bottomOpen,
+      workspace: workspaceStore.toLayout(),
+    });
     const result = await projectStore.saveLayout(payload);
     if (result.ok) {
       uiStore.log("workspace.layout.save", "ok", payload);
@@ -314,6 +342,16 @@ export class RavelApp extends LitElement {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const mod = event.ctrlKey || event.metaKey;
+    if (mod && !event.shiftKey && !event.altKey) {
+      const views = ["assembly", "pseudocode", "hex", "graph"] as const;
+      const index = Number(event.key) - 1;
+      const view = views[index];
+      if (view !== undefined) {
+        event.preventDefault();
+        workspaceStore.openView(view);
+        return;
+      }
+    }
     if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
       event.preventDefault();
       this.projectPanel()?.focusOpenDir();
@@ -343,19 +381,26 @@ export class RavelApp extends LitElement {
   }
 
   override render(): TemplateResult {
+    const workspaceStyle = `--left-w:${this.workspaceState.leftWidth}px;--right-w:${this.workspaceState.rightWidth}px`;
     return html`
       <ravel-topbar
         .projectState=${this.projectState}
         .uiState=${this.uiState}
+        .workspaceState=${this.workspaceState}
       ></ravel-topbar>
-      <div class="main">
-        <div class="left"><ravel-project-panel></ravel-project-panel></div>
-        <div class="centre"><ravel-centre-panel></ravel-centre-panel></div>
-        <div class="right"><ravel-settings-panel></ravel-settings-panel></div>
+      <div class="main" style=${workspaceStyle}>
+        ${this.workspaceState.explorerOpen
+          ? html`<div class="left"><ravel-project-panel></ravel-project-panel></div>`
+          : ""}
+        <div class="centre"><ravel-workspace-view></ravel-workspace-view></div>
+        ${this.workspaceState.inspectorOpen
+          ? html`<div class="right"><ravel-settings-panel></ravel-settings-panel></div>`
+          : ""}
       </div>
-      ${this.uiState.bottomOpen
+      ${this.workspaceState.consoleOpen
         ? html`<div class="bottom"><ravel-console-panel></ravel-console-panel></div>`
         : ""}
+      <ravel-command-palette></ravel-command-palette>
       <dialog id="help" aria-label="Keyboard shortcuts">
         <h2>Keyboard shortcuts</h2>
         <table>
@@ -366,6 +411,14 @@ export class RavelApp extends LitElement {
           <tr>
             <td><kbd>?</kbd></td>
             <td>Open this help</td>
+          </tr>
+          <tr>
+            <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd></td>
+            <td>Open the command palette</td>
+          </tr>
+          <tr>
+            <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>1–4</kbd></td>
+            <td>Open assembly, pseudocode, hex, or graph</td>
           </tr>
           <tr>
             <td><kbd>Esc</kbd></td>

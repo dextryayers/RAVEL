@@ -10,6 +10,10 @@ import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import type { ProjectState } from "../stores/project-store.js";
 import { uiStore, type UiState } from "../stores/ui-store.js";
+import {
+  workspaceStore,
+  type WorkspaceState,
+} from "../stores/workspace-store.js";
 
 const STRANDS_ICON = html`<svg
   width="18"
@@ -29,6 +33,7 @@ const STRANDS_ICON = html`<svg
 export class RavelTopbar extends LitElement {
   @property({ type: Object }) projectState!: ProjectState;
   @property({ type: Object }) uiState!: UiState;
+  @property({ type: Object }) workspaceState!: WorkspaceState;
 
   static override styles = css`
     :host {
@@ -115,6 +120,16 @@ export class RavelTopbar extends LitElement {
       border-color: var(--accent);
       color: var(--accent);
     }
+    button.subtle {
+      border-color: transparent;
+      background: transparent;
+      color: var(--text-2);
+    }
+    button.subtle:hover {
+      border-color: var(--border);
+      background: var(--bg-2);
+      color: var(--text-1);
+    }
     button:focus-visible {
       outline: var(--focus-ring);
       outline-offset: var(--focus-offset);
@@ -157,7 +172,19 @@ export class RavelTopbar extends LitElement {
   }
 
   private toggleConsole(): void {
-    uiStore.toggleBottom();
+    workspaceStore.setConsoleOpen(!this.workspaceState.consoleOpen);
+  }
+
+  private toggleExplorer(): void {
+    workspaceStore.setExplorerOpen(!this.workspaceState.explorerOpen);
+  }
+
+  private toggleInspector(): void {
+    workspaceStore.setInspectorOpen(!this.workspaceState.inspectorOpen);
+  }
+
+  private openPalette(): void {
+    workspaceStore.setCommandPaletteOpen(true);
   }
 
   override render(): TemplateResult {
@@ -175,13 +202,37 @@ export class RavelTopbar extends LitElement {
       ${this.connectionChip()} ${this.projectChip()}
       <button
         type="button"
-        aria-pressed=${this.uiState.bottomOpen ? "true" : "false"}
+        class="subtle"
+        aria-pressed=${this.workspaceState.consoleOpen ? "true" : "false"}
         aria-label="Toggle console panel"
         title="Toggle console panel"
         @click=${this.toggleConsole}
       >
         Console
       </button>
+      <button
+        type="button"
+        class="subtle"
+        aria-pressed=${this.workspaceState.explorerOpen ? "true" : "false"}
+        aria-label="Toggle explorer panel"
+        title="Toggle explorer panel"
+        @click=${this.toggleExplorer}
+      >Explorer</button>
+      <button
+        type="button"
+        class="subtle"
+        aria-pressed=${this.workspaceState.inspectorOpen ? "true" : "false"}
+        aria-label="Toggle inspector panel"
+        title="Toggle inspector panel"
+        @click=${this.toggleInspector}
+      >Inspector</button>
+      <button
+        type="button"
+        class="subtle"
+        aria-label="Open command palette"
+        title="Open command palette (Ctrl+K)"
+        @click=${this.openPalette}
+      >Search <span class="kbd">Ctrl+K</span></button>
       <button
         type="button"
         aria-label=${themeLabel}

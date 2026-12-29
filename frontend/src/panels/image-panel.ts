@@ -12,6 +12,7 @@ import {
   projectStore,
   type ProjectState,
 } from "../stores/project-store.js";
+import { uiStore } from "../stores/ui-store.js";
 
 function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter((p) => p !== "");
@@ -35,6 +36,8 @@ function sizeText(bytes: number): string {
 @customElement("ravel-image-panel")
 export class RavelImagePanel extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
+  @state() private disasmMode: "recursive" | "linear" = "recursive";
+  @state() private thumb = false;
 
   private unsubscribe: (() => void) | null = null;
 
@@ -156,6 +159,70 @@ export class RavelImagePanel extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-3);
+    }
+    .controls button {
+      display: inline-flex;
+      align-items: center;
+      height: var(--control-h);
+      padding: 0 var(--sp-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      cursor: pointer;
+    }
+    .controls button:hover:not(:disabled) {
+      border-color: var(--border-strong);
+    }
+    .controls button:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .controls button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .controls button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0b0e14;
+      font-weight: 600;
+    }
+    .controls button[aria-pressed="true"] {
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .controls button.primary[aria-pressed="true"] {
+      color: #0b0e14;
+    }
+    .check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-sm);
+      color: var(--text-2);
+      cursor: pointer;
+    }
+    .check input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      margin: 0;
+    }
+    .conf-low {
+      color: var(--text-3);
+      font-style: italic;
+    }
+    .insn-text {
+      white-space: nowrap;
+    }
   `;
 
   override connectedCallback(): void {
@@ -169,6 +236,135 @@ export class RavelImagePanel extends LitElement {
     super.disconnectedCallback();
     this.unsubscribe?.();
     this.unsubscribe = null;
+  }
+
+  private async onRunDisassemble(): Promise<void> {
+    const result = await projectStore.disassemble(this.disasmMode, this.thumb);
+    if (result.ok) {
+      uiStore.log(
+        "analysis.disassemble",
+        "ok",
+        `${result.value.mode}: ${result.value.instruction_total} instructions, ${result.value.candidates.length} candidates`,
+      );
+    } else {
+      uiStore.log("analysis.disassemble", "error", result.error.message);
+    }
+  }
+
+  private disassemblySection(arch: string | undefined): TemplateResult {
+    const busy = this.projectState.disassembling;
+    const result = this.projectState.disassembly;
+    return html`
+      <h2>Disassembly</h2>
+      <div class="controls">
+        <button
+          type="button"
+          aria-pressed=${this.disasmMode === "recursive" ? "true" : "false"}
+          ?disabled=${busy}
+          @click=${() => {
+            this.disasmMode = "recursive";
+          }}
+        >
+          Recursive
+        </button>
+        <button
+          type="button"
+          aria-pressed=${this.disasmMode === "linear" ? "true" : "false"}
+          ?disabled=${busy}
+          @click=${() => {
+            this.disasmMode = "linear";
+          }}
+        >
+          Linear sweep
+        </button>
+        ${arch === "arm"
+          ? html`<label class="check">
+              <input
+                type="checkbox"
+                .checked=${this.thumb}
+                ?disabled=${busy}
+                @change=${(e: Event) => {
+                  this.thumb = (e.target as HTMLInputElement).checked;
+                }}
+              />
+              Thumb mode
+            </label>`
+          : ""}
+        <button
+          type="button"
+          class="primary"
+          ?disabled=${busy}
+          @click=${() => void this.onRunDisassemble()}
+        >
+          ${busy ? "Running…" : "Run disassembly"}
+        </button>
+      </div>
+      ${result === null
+        ? html`<div class="empty" role="status">
+            ${busy
+              ? "Disassembling…"
+              : "Not run yet. Recursive traversal follows entry/symbols/calls; linear sweep desyncs on data by design (marked Low)."}
+          </div>`
+        : html`
+            <p class="note" role="status">
+              Run <span class="mono">${result.run_id.slice(0, 8)}…</span> ·
+              ${result.mode} · ${result.instruction_total} instructions ·
+              ${result.block_total} blocks · ${result.candidates.length}
+              candidates · ${result.unresolved_indirect_count} unresolved
+              indirect
+              ${result.truncated
+                ? "· TRUNCATED at instruction cap"
+                : ""}
+              ${result.instructions_truncated
+                ? `· showing first ${result.instructions.length}`
+                : ""}
+            </p>
+            <h3 style="margin:var(--sp-4) 0 var(--sp-2);font-size:var(--fs-ui)">
+              Function candidates
+            </h3>
+            ${result.candidates.length === 0
+              ? html`<div class="empty">No candidates passed the App. E.1 thresholds.</div>`
+              : html`<div class="table-wrap">
+                  <table aria-label="Function candidates">
+                    <thead>
+                      <tr><th>Entry</th><th>Name</th><th>Confidence</th><th>Evidence</th></tr>
+                    </thead>
+                    <tbody>
+                      ${result.candidates.map(
+                        (c) => html`<tr title=${c.rationale}>
+                          <td class="mono">${c.entry_rva}</td>
+                          <td class="mono">${c.name ?? "—"}</td>
+                          <td>${c.confidence}</td>
+                          <td class="mono" style="white-space:normal">${c.rationale}</td>
+                        </tr>`,
+                      )}
+                    </tbody>
+                  </table>
+                </div>`}
+            <h3 style="margin:var(--sp-4) 0 var(--sp-2);font-size:var(--fs-ui)">
+              Instructions
+            </h3>
+            <div class="table-wrap">
+              <table aria-label="Instructions">
+                <thead>
+                  <tr><th>RVA</th><th>Instruction</th><th>Flow</th><th>Conf</th></tr>
+                </thead>
+                <tbody>
+                  ${result.instructions.map(
+                    (i) => html`<tr>
+                      <td class="mono">${i.rva}</td>
+                      <td class="mono insn-text">
+                        ${i.mnemonic}${i.operands.length > 0 ? " " + i.operands.join(", ") : ""}
+                      </td>
+                      <td>${i.flow}</td>
+                      <td class=${i.confidence === "low" ? "conf-low" : ""}>${i.confidence}</td>
+                    </tr>`,
+                  )}
+                </tbody>
+              </table>
+            </div>
+          `}
+    `;
   }
 
   override render(): TemplateResult {
@@ -283,9 +479,10 @@ export class RavelImagePanel extends LitElement {
                   Showing first ${detail.strings.length} of ${detail.strings_total} strings (paging/search lands in PHASE-04).
                 </div>`
               : ""}`}
+        ${this.disassemblySection(img.arch)}
         <p class="note">
-          Parsed statically — nothing was executed. Function discovery and
-          disassembly arrive in PHASE-03 below this inspector.
+          Parsed and disassembled statically — nothing was executed.
+          Pseudocode/graph sync lands in PHASE-05…07.
         </p>
       </div>
     `;

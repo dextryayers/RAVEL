@@ -20,6 +20,9 @@ import "../panels/diff-panel.js";
 import "../panels/intelligence-panel.js";
 import "../panels/plugin-manager.js";
 import "../panels/engineering-health.js";
+import "../panels/release-center.js";
+import "../panels/onboarding-panel.js";
+import "../panels/evidence-cabinet.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -137,6 +140,9 @@ export class RavelWorkspaceView extends LitElement {
       braces: "{}",
       hex: "0x",
       graph: "↗",
+      seal: "✓",
+      compass: "◎",
+      archive: "▦",
     };
     return icons[tab.icon] ?? "·";
   }
@@ -165,6 +171,12 @@ export class RavelWorkspaceView extends LitElement {
         return html`<ravel-plugin-manager></ravel-plugin-manager>`;
       case "health":
         return html`<ravel-engineering-health></ravel-engineering-health>`;
+      case "release":
+        return html`<ravel-release-center></ravel-release-center>`;
+      case "onboarding":
+        return html`<ravel-onboarding-panel></ravel-onboarding-panel>`;
+      case "evidence":
+        return html`<ravel-evidence-cabinet></ravel-evidence-cabinet>`;
       case "overview":
       default:
         return html`<ravel-centre-panel></ravel-centre-panel>`;

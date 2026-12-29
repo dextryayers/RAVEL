@@ -554,6 +554,133 @@ pub trait DebuggerBackend: Send {
     fn step(&mut self) -> Result<(), DebuggerError>;
 }
 
+/// One consent-bound backend session.
+///
+/// The controller is the only supported call path from a host to a backend:
+/// `launch` and `attach` reject every state except the exact approved
+/// `Starting` state, while `stop` always attempts backend cleanup before
+/// returning.
+pub struct SessionController<B> {
+    /// Session metadata and consent.
+    pub session: DebugSession,
+    /// Injected backend implementation.
+    backend: B,
+    /// Bounded runtime events retained for evidence export.
+    events: Vec<RuntimeEvent>,
+}
+
+impl<B: DebuggerBackend> SessionController<B> {
+    /// Create a controller around a non-running session and backend.
+    pub fn new(session: DebugSession, backend: B) -> Self {
+        Self {
+            session,
+            backend,
+            events: Vec::new(),
+        }
+    }
+
+    /// Approve or reject the exact pending request.
+    pub fn apply_consent(&mut self, record: ConsentRecord) -> Result<(), DebuggerError> {
+        self.session.apply_consent(record)
+    }
+
+    /// Launch only after exact approved consent moved the session to Starting.
+    pub fn launch(&mut self) -> Result<(), DebuggerError> {
+        self.ensure_startable()?;
+        if let Err(error) = self.backend.launch(&self.session) {
+            self.session.state = SessionState::Failed;
+            return Err(error);
+        }
+        self.session.transition(SessionState::Running)
+    }
+
+    /// Attach only after exact approved consent moved the session to Starting.
+    pub fn attach(&mut self, process_id: u32) -> Result<(), DebuggerError> {
+        self.ensure_startable()?;
+        if process_id == 0 {
+            return Err(DebuggerError::Backend("process id must be non-zero".into()));
+        }
+        if let Err(error) = self.backend.attach(&self.session, process_id) {
+            self.session.state = SessionState::Failed;
+            return Err(error);
+        }
+        self.session.transition(SessionState::Running)
+    }
+
+    /// Record a validated event from the attached backend.
+    pub fn record_event(&mut self, event: RuntimeEvent) -> Result<(), DebuggerError> {
+        if self.session.state != SessionState::Running {
+            return Err(DebuggerError::Backend(
+                "runtime event received while session is not running".into(),
+            ));
+        }
+        event.validate()?;
+        if event.session_id != self.session.session_id {
+            return Err(DebuggerError::InvalidSession(
+                "runtime event session does not match controller".into(),
+            ));
+        }
+        if self.events.len() >= MAX_TRACE_EVENTS {
+            return Err(DebuggerError::LimitExceeded("runtime event cap".into()));
+        }
+        self.events.push(event);
+        self.session.event_count = self.events.len();
+        Ok(())
+    }
+
+    /// Borrow retained events for evidence export.
+    pub fn events(&self) -> &[RuntimeEvent] {
+        &self.events
+    }
+
+    /// Convert retained events into graph/AI evidence.
+    pub fn evidence(&self) -> Result<Vec<RuntimeEvidence>, DebuggerError> {
+        self.events.iter().map(runtime_event_to_evidence).collect()
+    }
+
+    /// Detach and close the session. Backend cleanup is attempted before the
+    /// state is marked stopped; a cleanup failure is surfaced and marks the
+    /// session failed rather than being swallowed.
+    pub fn stop(&mut self) -> Result<(), DebuggerError> {
+        if matches!(self.session.state, SessionState::Running | SessionState::Starting) {
+            if let Err(error) = self.backend.detach() {
+                self.session.state = SessionState::Failed;
+                return Err(error);
+            }
+            self.session.transition(SessionState::Stopped)?;
+        }
+        Ok(())
+    }
+
+    /// Mutable backend access for adapter-specific protocol operations after
+    /// the controller has reached Running.
+    pub fn backend_mut(&mut self) -> Result<&mut B, DebuggerError> {
+        if self.session.state != SessionState::Running {
+            return Err(DebuggerError::Backend(
+                "backend operation requires a running session".into(),
+            ));
+        }
+        Ok(&mut self.backend)
+    }
+
+    fn ensure_startable(&self) -> Result<(), DebuggerError> {
+        if self.session.state != SessionState::Starting {
+            return Err(DebuggerError::ConsentRequired(
+                "backend launch/attach requires exact approved consent".into(),
+            ));
+        }
+        if !matches!(
+            self.session.consent.as_ref().map(|record| record.decision),
+            Some(ConsentDecision::Approved)
+        ) {
+            return Err(DebuggerError::ConsentRequired(
+                "backend launch/attach requires approved consent".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Dynamic-analysis errors.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DebuggerError {
@@ -641,6 +768,46 @@ pub fn runtime_event_to_evidence(event: &RuntimeEvent) -> Result<RuntimeEvidence
 mod tests {
     use super::*;
     use shared_types::Rva;
+
+    #[derive(Default)]
+    struct FakeBackend {
+        launched: bool,
+        detached: bool,
+    }
+
+    impl DebuggerBackend for FakeBackend {
+        fn launch(&mut self, _session: &DebugSession) -> Result<(), DebuggerError> {
+            self.launched = true;
+            Ok(())
+        }
+        fn attach(&mut self, _session: &DebugSession, _process_id: u32) -> Result<(), DebuggerError> {
+            self.launched = true;
+            Ok(())
+        }
+        fn detach(&mut self) -> Result<(), DebuggerError> {
+            self.detached = true;
+            Ok(())
+        }
+        fn registers(&mut self) -> Result<RegisterSnapshot, DebuggerError> {
+            Ok(RegisterSnapshot { registers: BTreeMap::new() })
+        }
+        fn read_memory(
+            &mut self,
+            address: AddrRef,
+            _length: u32,
+        ) -> Result<MemorySnapshot, DebuggerError> {
+            Ok(MemorySnapshot { address, bytes_hex: String::new(), partial: false })
+        }
+        fn stack(&mut self, _limit: u32) -> Result<Vec<StackFrame>, DebuggerError> {
+            Ok(Vec::new())
+        }
+        fn continue_execution(&mut self) -> Result<(), DebuggerError> {
+            Ok(())
+        }
+        fn step(&mut self) -> Result<(), DebuggerError> {
+            Ok(())
+        }
+    }
 
     fn consent(session: &str, decision: ConsentDecision) -> ConsentRecord {
         ConsentRecord {
@@ -741,5 +908,54 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn controller_never_calls_backend_before_approval() {
+        let session =
+            DebugSession::new("controller-1", BackendKind::Gdb, TargetArch::X86_64).expect("session");
+        let mut controller = SessionController::new(session, FakeBackend::default());
+        assert!(matches!(
+            controller.launch(),
+            Err(DebuggerError::ConsentRequired(_))
+        ));
+        controller
+            .session
+            .transition(SessionState::ConsentPending)
+            .expect("pending");
+        controller
+            .apply_consent(consent("controller-1", ConsentDecision::Approved))
+            .expect("consent");
+        controller.launch().expect("launch");
+        assert_eq!(controller.session.state, SessionState::Running);
+    }
+
+    #[test]
+    fn controller_stops_with_backend_cleanup_and_exports_events() {
+        let session =
+            DebugSession::new("controller-2", BackendKind::Gdb, TargetArch::X86_64).expect("session");
+        let mut controller = SessionController::new(session, FakeBackend::default());
+        controller
+            .session
+            .transition(SessionState::ConsentPending)
+            .expect("pending");
+        controller
+            .apply_consent(consent("controller-2", ConsentDecision::Approved))
+            .expect("consent");
+        controller.launch().expect("launch");
+        controller
+            .record_event(RuntimeEvent {
+                session_id: "controller-2".into(),
+                at_ms: 10,
+                kind: RuntimeEventKind::Stopped {
+                    reason: "breakpoint".into(),
+                    address: None,
+                },
+            })
+            .expect("event");
+        assert_eq!(controller.evidence().expect("evidence").len(), 1);
+        controller.stop().expect("stop");
+        assert_eq!(controller.session.state, SessionState::Stopped);
+        assert!(controller.backend_mut().is_err());
     }
 }

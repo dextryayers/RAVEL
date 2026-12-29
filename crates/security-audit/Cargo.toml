@@ -1,0 +1,12 @@
+[package]
+name = "security-audit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL declarative security posture checks and redacted audit reports"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

@@ -32,7 +32,11 @@ heavier kernels — see SPIKE-8), CI runs the native smoke on all three OS hosts
 **PHASE-06** RISC-V compressed/pseudo jump flow classes and Thumb conditional
 branches (`bhi`/`ble`/…) classified precisely; **PHASE-07** MIPS ALU/load/store
 lifter subset landed (control transfers stay visible SideEffects pending the
-delay-slot block model).
+delay-slot block model); **PHASE-08** dominators restricted to reachable blocks
+(entry selected by entry RVA, no spurious unreachable loops) and pointer type
+hypotheses from memory-address use; **PHASE-09** native pseudocode renders branch
+conditions and call targets/args semantically, constant folding masks to operand
+width (M2 correctness).
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

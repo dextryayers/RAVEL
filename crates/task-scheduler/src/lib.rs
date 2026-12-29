@@ -207,7 +207,6 @@ impl Scheduler {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use std::sync::Mutex as StdMutex;
     use std::time::Duration;
 
     #[tokio::test]
@@ -258,7 +257,9 @@ mod tests {
             Err(e) => panic!("expected Limit, got {e:?}"),
             Ok(_) => panic!("expected Limit, got a handle"),
         }
-        gate.notify_waiters();
+        // notify_one stores a permit when no waiter is registered yet, so
+        // the blocker always wakes (notify_waiters would race and hang).
+        gate.notify_one();
         h1.await_result().await.expect("h1");
         h2.await_result().await.expect("h2");
     }
@@ -267,7 +268,7 @@ mod tests {
     async fn cancellation_is_observed() {
         let sched = Scheduler::new(1, 4).expect("scheduler");
         let h = sched
-            .submit("loop", |tok| async move {
+            .submit::<_, _, ()>("loop", |tok| async move {
                 loop {
                     tok.check()?;
                     tokio::time::sleep(Duration::from_millis(5)).await;

@@ -7,6 +7,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import {
+  isDisassemblyDto,
   isImageDetailDto,
   isImageSummaryList,
   isImportedImageList,
@@ -14,6 +15,7 @@ import {
   isProjectDto,
   toApiError,
   type ApiError,
+  type DisassemblyDto,
   type ImageDetailDto,
   type ImageSummaryDto,
   type ImportedImageDto,
@@ -188,6 +190,19 @@ export class IpcClient {
   /** Native file picker for binary import; null on cancel. */
   pickBinaryFile(): Promise<string | null> {
     return this.call("pick_binary_file", undefined, isStringOrNull);
+  }
+
+  /** Disassemble one image (`recursive` primary, `linear` available). */
+  disassemble(
+    imageId: string,
+    mode: "recursive" | "linear",
+    thumb: boolean,
+  ): Promise<DisassemblyDto> {
+    return this.call(
+      "disassemble",
+      { request: { image_id: imageId, mode, thumb } },
+      isDisassemblyDto,
+    );
   }
 }
 

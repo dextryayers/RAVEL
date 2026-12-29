@@ -241,6 +241,107 @@ export function isImageDetailDto(value: unknown): value is ImageDetailDto {
   );
 }
 
+/** One normalised instruction row. */
+export interface InstructionDto {
+  rva: string;
+  size: number;
+  mnemonic: string;
+  operands: string[];
+  flow: string;
+  branch_target?: string;
+  confidence: string;
+  rationale: string;
+}
+
+/** One basic-block row. */
+export interface BlockDto {
+  start_rva: string;
+  end_rva: string;
+  successors: string[];
+}
+
+/** One scored function candidate. */
+export interface FunctionCandidateDto {
+  entry_rva: string;
+  end_rva?: string;
+  name?: string;
+  confidence: string;
+  rationale: string;
+}
+
+/** Disassembly response with truncation honesty flags. */
+export interface DisassemblyDto {
+  image_id: string;
+  run_id: string;
+  mode: string;
+  instruction_total: number;
+  instructions_truncated: boolean;
+  instructions: InstructionDto[];
+  block_total: number;
+  blocks_truncated: boolean;
+  blocks: BlockDto[];
+  candidates: FunctionCandidateDto[];
+  unresolved_indirect_count: number;
+  truncated: boolean;
+}
+
+export function isInstructionDto(value: unknown): value is InstructionDto {
+  return (
+    isRecord(value) &&
+    typeof value["rva"] === "string" &&
+    typeof value["size"] === "number" &&
+    typeof value["mnemonic"] === "string" &&
+    isStringArray(value["operands"]) &&
+    typeof value["flow"] === "string" &&
+    isOptionalString(value["branch_target"]) &&
+    typeof value["confidence"] === "string" &&
+    typeof value["rationale"] === "string"
+  );
+}
+
+export function isBlockDto(value: unknown): value is BlockDto {
+  return (
+    isRecord(value) &&
+    typeof value["start_rva"] === "string" &&
+    typeof value["end_rva"] === "string" &&
+    isStringArray(value["successors"])
+  );
+}
+
+export function isFunctionCandidateDto(
+  value: unknown,
+): value is FunctionCandidateDto {
+  return (
+    isRecord(value) &&
+    typeof value["entry_rva"] === "string" &&
+    isOptionalString(value["end_rva"]) &&
+    isOptionalString(value["name"]) &&
+    typeof value["confidence"] === "string" &&
+    typeof value["rationale"] === "string"
+  );
+}
+
+export function isDisassemblyDto(value: unknown): value is DisassemblyDto {
+  return (
+    isRecord(value) &&
+    typeof value["image_id"] === "string" &&
+    typeof value["run_id"] === "string" &&
+    typeof value["mode"] === "string" &&
+    typeof value["instruction_total"] === "number" &&
+    typeof value["instructions_truncated"] === "boolean" &&
+    Array.isArray(value["instructions"]) &&
+    value["instructions"].every(isInstructionDto) &&
+    typeof value["block_total"] === "number" &&
+    typeof value["blocks_truncated"] === "boolean" &&
+    Array.isArray(value["blocks"]) &&
+    value["blocks"].every(isBlockDto) &&
+    Array.isArray(value["candidates"]) &&
+    value["candidates"].every(isFunctionCandidateDto) &&
+    typeof value["unresolved_indirect_count"] === "number" &&
+    typeof value["truncated"] === "boolean"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

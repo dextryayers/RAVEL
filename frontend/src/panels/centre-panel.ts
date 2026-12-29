@@ -11,6 +11,7 @@
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ipc } from "../services/ipc-client.js";
+import "./image-panel.js";
 import {
   projectStore,
   type ProjectState,
@@ -309,11 +310,18 @@ export class RavelCentrePanel extends LitElement {
           </dl>
         </div>
         <div class="card">
-          <h2 style="margin-top:0">No binary images yet</h2>
+          <h2 style="margin-top:0">
+            ${(() => {
+              const n = this.projectState.images?.length ?? 0;
+              return n === 0
+                ? "No binary images yet"
+                : `${n} image${n === 1 ? "" : "s"} imported`;
+            })()}
+          </h2>
           <p class="note">
-            Import (ELF/PE/Mach-O/raw) arrives in PHASE-02 with safety caps
-            and provenance-tagged metadata. Until then this build opens and
-            persists real projects only — by design, no placeholder viewers.
+            ${(this.projectState.images?.length ?? 0) === 0
+              ? "Import a binary from the Project panel (left): ELF/PE/Mach-O/raw load with safety caps and provenance-tagged metadata — statically, nothing executes."
+              : "Select an image in the Project panel (left) to inspect its metadata, sections, symbols, and strings."}
           </p>
         </div>
       </div>
@@ -327,6 +335,9 @@ export class RavelCentrePanel extends LitElement {
     }
     if (s.status === "disconnected" || s.status === "error") {
       return this.disconnectedView();
+    }
+    if (s.imageDetail !== null) {
+      return html`<ravel-image-panel></ravel-image-panel>`;
     }
     return s.project === null ? this.emptyView() : this.projectView();
   }

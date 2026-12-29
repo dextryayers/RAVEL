@@ -1,0 +1,20 @@
+[package]
+name = "intermediate-representation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL IR: varnodes/ops (App. D.1), architecture lifters, source-address mapping, SideEffect honesty"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+architecture-core = { path = "../architecture-core" }
+disassembler = { path = "../disassembler" }
+serde.workspace = true
+
+[dev-dependencies]
+architecture-x86 = { path = "../architecture-x86" }
+architecture-arm = { path = "../architecture-arm" }

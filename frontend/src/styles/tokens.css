@@ -1,0 +1,128 @@
+/*
+ * RAVEL design tokens (PLAN §32 + Appendix I — normative values).
+ *
+ * Three layers: primitive palette/spacing -> semantic roles -> components.
+ * Components must never hardcode colours; theme/density are token swaps on
+ * <html data-theme data-density>, inherited through Shadow DOM boundaries.
+ * Light-theme values are the PHASE-01 token-swap set (same keys); visual
+ * ratification against the WebView matrix is PHASE-06/13 work.
+ */
+
+:root {
+  /* Surfaces & borders (App. I.1 dark) */
+  --bg-0: #101114;
+  --bg-1: #16181d;
+  --bg-2: #1d2026;
+  --border: #262a31;
+  --border-strong: #333945;
+
+  /* Text */
+  --text-1: #e6e8ec;
+  --text-2: #a7adb8;
+  --text-3: #6f7680;
+
+  /* One restrained interactive accent; status colours are semantic only. */
+  --accent: #7aa2f7;
+  --accent-dim: #39466b;
+  --ok: #4cc38a;
+  --warn: #e5a13d;
+  --err: #e5536b;
+  --info: #5bb8d6;
+
+  /* Editor roles (assembly) — consumed by PHASE-07 viewers. */
+  --ed-addr: #6f7680;
+  --ed-bytes: #4b5158;
+  --ed-instr: #e6e8ec;
+  --ed-reg: #e0af68;
+  --ed-imm: #9ece6a;
+  --ed-comment: #565f6e;
+
+  /* Editor roles (pseudocode) — deliberately distinct from assembly. */
+  --pc-kw: #bb9af7;
+  --pc-type: #7aa2f7;
+  --pc-var: #e6e8ec;
+  --pc-fn: #7dcfff;
+
+  /* Spacing (4px grid) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Radius: small and functional only. */
+  --r-panel: 4px;
+  --r-dialog: 6px;
+  --r-control: 4px;
+
+  /* Typography: system stacks (zero webfont bytes, offline first paint). */
+  --font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-ui: 13px;
+  --fs-sm: 12px;
+  --fs-xs: 11px;
+  --lh-ui: 1.45;
+
+  /* Focus (App. I.1): every interactive element, no exceptions. */
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 1px;
+
+  /* Motion: functional transitions only, capped at 120ms. */
+  --dur-fast: 120ms;
+  --ease-out: ease-out;
+
+  /* Layout dimensions (App. I.2 defaults; PHASE-06 persists analyst drags). */
+  --topbar-h: 40px;
+  --left-w: 280px;
+  --right-w: 320px;
+  --bottom-h: 180px;
+
+  /* Density (token-driven rows; comfortable default). */
+  --row-h: 28px;
+  --control-h: 28px;
+  --pad-x: 12px;
+}
+
+:root[data-theme="light"] {
+  --bg-0: #f4f5f7;
+  --bg-1: #ffffff;
+  --bg-2: #eceef1;
+  --border: #d3d8e0;
+  --border-strong: #b9c1cd;
+
+  --text-1: #16181d;
+  --text-2: #454c57;
+  --text-3: #6b7280;
+
+  --accent: #2f6fed;
+  --accent-dim: #d3e0fc;
+  --ok: #137547;
+  --warn: #9a6206;
+  --err: #c22840;
+  --info: #0e7490;
+
+  --ed-addr: #6b7280;
+  --ed-bytes: #9aa1ab;
+  --ed-instr: #16181d;
+  --ed-reg: #9a6206;
+  --ed-imm: #2c7a3f;
+  --ed-comment: #7a828e;
+
+  --pc-kw: #7c3aed;
+  --pc-type: #2f6fed;
+  --pc-var: #16181d;
+  --pc-fn: #0369a1;
+}
+
+:root[data-density="compact"] {
+  --row-h: 22px;
+  --control-h: 26px;
+  --pad-x: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "binary-pe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL PE/COFF parser over the object crate (imports/exports, COFF objects; PDB parse deferred)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+binary-formats = { path = "../binary-formats" }
+object = { version = "0.36", features = ["std", "read"] }
+serde.workspace = true

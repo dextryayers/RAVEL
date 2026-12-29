@@ -18,6 +18,7 @@ transport, or execution on Linux/Windows/macOS release runners.
 | Support bundle | Bounded entries/bytes, secret/path redaction, deterministic SHA-256, tamper rejection, traversal rejection | Verified |
 | Case bundle | Mandatory provenance, deterministic ordering, duplicate/oversized rejection, redaction, JSON round-trip | Verified in `case-bundle` |
 | Case integrity | Schema mismatch and canonical digest mismatch fail verification | Verified |
+| Case persistence | Save writes verified JSON atomically under project `exports/cases/`; load re-verifies integrity; traversal-shaped case ids are rejected | Verified in `app-services` |
 | Service facade | Release snapshot remains unavailable without evidence; onboarding reports real project state; case preview requires an open project and is non-persisted | Verified in `app-services` |
 | IPC | Typed release/onboarding/case-preview DTOs and guards; thin Tauri translation commands | Frontend verified; Tauri compile remains CI/toolchain-gated locally |
 | UI | Release Center, First Run, and Evidence Cabinet with native controls, visible focus, disabled unproven actions, and explicit unavailable states | Typecheck/build verified |
@@ -43,8 +44,9 @@ Recorded on 2026-12-29 from `/home/aniipid/Coding/RAVEL`:
   notarised, installed, upgraded, or uninstalled from this local evidence.
 - No updater download, signature verification service, or rollback execution
   is claimed; the policy and audit records are implemented, transport is not.
-- The case preview is in-memory and `persisted=false`; the Evidence Cabinet
-  download action remains disabled until a real export command exists.
+- The case preview alone is in-memory (`persisted=false`). Save now writes one
+  verified JSON file under the open project's `exports/cases/` directory;
+  choosing an arbitrary export path through a file picker remains unimplemented.
 - AI provider setup is `not_assessed`; no sample project is bundled or claimed.
 - Cross-platform release gates, reproducible-build proof, SBOM publication,
   and beta feedback remain PHASE-13/14 exit work.
@@ -57,7 +59,7 @@ Recorded on 2026-12-29 from `/home/aniipid/Coding/RAVEL`:
    behind the existing seams.
 3. Publish signed artifacts, hashes, SBOM, install/upgrade/uninstall evidence,
    and rollback drill results.
-4. Persist case notebooks in the project model and connect bounded file
-   export/import with migration tests.
+4. Add an arbitrary-path export picker and schema-migration corpus for saved
+   case bundles (project-local save/load under `exports/cases/` already works).
 5. Add a compatibility corpus for case-bundle schema revisions and support
    bundle redaction drills.

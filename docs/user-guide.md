@@ -66,13 +66,15 @@ The Evidence Cabinet is a session notebook, not a cloud case system.
    locator (for example `rva:0x401000`).
 3. Select entries to inspect their provenance.
 4. Optionally list exact redaction tokens, one per line.
-5. Choose **Validate export preview**.
+5. Choose **Validate export preview** to check the bundle without saving.
+6. Choose **Save case bundle** to write the verified JSON under the project's
+   `exports/cases/` directory, or **Reload saved bundle** to load it again.
 
 The Rust backend sorts entries, rejects duplicates/oversized claims, redacts
-listed values, and returns a deterministic integrity digest. The current
-preview is **not persisted** and file download is disabled until a real export
-command is connected. Do not paste secrets into claims; redaction tokens are
-not a substitute for removing sensitive data.
+listed values, and returns a deterministic integrity digest. Preview alone is
+not persisted; Save is the explicit persistence action and Load re-verifies
+integrity. Do not paste secrets into claims; redaction tokens are not a
+substitute for removing sensitive data.
 
 ## Release Center states
 

@@ -804,6 +804,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "debugger-adapters"
+version = "0.1.0"
+dependencies = [
+ "debugger-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "debugger-core"
 version = "0.1.0"
 dependencies = [

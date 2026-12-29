@@ -468,6 +468,128 @@ pub struct SetWorkspaceLayoutRequest {
     pub layout_json: String,
 }
 
+/// One release gate in the current evidence snapshot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseGateDto {
+    /// Stable gate identifier.
+    pub id: String,
+    /// Whether the gate blocks promotion.
+    pub mandatory: bool,
+    /// Gate state (`passed`, `failed`, `waived`, `unavailable`).
+    pub status: String,
+    /// Bounded evidence locators.
+    pub evidence: Vec<String>,
+    /// Whether an explicit waiver is attached.
+    pub waiver_present: bool,
+}
+
+/// Release evidence snapshot exposed to UI/MCP callers.
+///
+/// The service has no signed artifact repository connected in this build, so a
+/// snapshot with no verified records must remain unavailable instead of being
+/// presented as a passing release.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseStatusDto {
+    /// Wire contract version.
+    pub api_version: u32,
+    /// Application version.
+    pub app_version: String,
+    /// Assigned release channel (`unassigned` until a runner supplies one).
+    pub channel: String,
+    /// Promotion state (`unavailable`, `failed`, `passed`, or `waived`).
+    pub promotion_status: String,
+    /// Verified artifact records currently attached to the snapshot.
+    pub artifact_count: usize,
+    /// Mandatory and informational gate states.
+    pub gates: Vec<ReleaseGateDto>,
+    /// Scope disclosure for the UI.
+    pub disclosure: String,
+}
+
+/// First-run capability snapshot based on this service instance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingStatusDto {
+    /// Whether this service instance answered the probe.
+    pub backend_state: String,
+    /// Application version.
+    pub app_version: String,
+    /// Wire contract version.
+    pub api_version: u32,
+    /// Open project schema version, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_version: Option<u32>,
+    /// Whether a project is open.
+    pub project_open: bool,
+    /// Open project display name, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_name: Option<String>,
+    /// AI provider setup state (`not_assessed` when no probe ran).
+    pub ai_provider_state: String,
+    /// Sample project availability.
+    pub sample_project_state: String,
+    /// Concrete next analyst action.
+    pub next_step: String,
+}
+
+/// Provenance attached to one evidence entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceProvenanceDto {
+    /// Producing component or workflow.
+    pub source: String,
+    /// Address or evidence locator.
+    pub locator: String,
+}
+
+/// One analyst evidence entry supplied for a case preview.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceEntryDto {
+    /// Stable entry identifier.
+    pub id: String,
+    /// Bounded claim text.
+    pub claim: String,
+    /// Confidence label (`high`, `medium`, `low`, or `unknown`).
+    pub confidence: String,
+    /// Required provenance.
+    pub provenance: EvidenceProvenanceDto,
+}
+
+/// Request an in-memory, non-persisted case-bundle preview.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseBundlePreviewRequest {
+    /// Case identifier.
+    pub case_id: String,
+    /// Notebook revision being previewed.
+    pub notebook_revision: u64,
+    /// Evidence entries to validate and order.
+    pub entries: Vec<EvidenceEntryDto>,
+    /// Exact values to redact before preview/export.
+    #[serde(default)]
+    pub redaction_tokens: Vec<String>,
+}
+
+/// Deterministic case-bundle preview result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseBundlePreviewDto {
+    /// Case identifier.
+    pub case_id: String,
+    /// Case-bundle schema revision.
+    pub schema_revision: u32,
+    /// Notebook revision.
+    pub notebook_revision: u64,
+    /// Validated, sorted, redacted entries.
+    pub entries: Vec<EvidenceEntryDto>,
+    /// Number of entries.
+    pub entry_count: usize,
+    /// Canonical integrity digest.
+    pub integrity: String,
+    /// Whether the preview satisfies export contracts.
+    pub export_ready: bool,
+    /// Always false for this preview operation.
+    pub persisted: bool,
+    /// User-visible scope disclosure.
+    pub disclosure: String,
+}
+
 /// Service facade holding the optional open core. Not `Sync` by itself —
 /// adapters serialise access (Tauri `Mutex<AppServices>`).
 pub struct AppServices {
@@ -821,6 +943,141 @@ impl AppServices {
         })
     }
 
+    /// Current release evidence snapshot.
+    ///
+    /// No artifact repository or signing verifier is injected into this facade
+    /// yet, so the honest result is an unavailable promotion snapshot with all
+    /// mandatory gates explicitly unassessed.
+    pub fn release_status(&self) -> ReleaseStatusDto {
+        let ping = self.ping();
+        ReleaseStatusDto {
+            api_version: ping.api_version,
+            app_version: ping.app_version,
+            channel: "unassigned".into(),
+            promotion_status: "unavailable".into(),
+            artifact_count: 0,
+            gates: [
+                "platform.matrix",
+                "security.audit",
+                "signer.verification",
+                "package.install_upgrade_uninstall",
+                "differential.accuracy",
+            ]
+            .into_iter()
+            .map(|id| ReleaseGateDto {
+                id: id.into(),
+                mandatory: true,
+                status: match release_engineering::GateStatus::Unavailable {
+                    release_engineering::GateStatus::Passed => "passed",
+                    release_engineering::GateStatus::Failed => "failed",
+                    release_engineering::GateStatus::Waived => "waived",
+                    release_engineering::GateStatus::Unavailable => "unavailable",
+                }
+                .into(),
+                evidence: Vec::new(),
+                waiver_present: false,
+            })
+            .collect(),
+            disclosure:
+                "No verified release artifact or gate evidence is attached; this is not a release assertion."
+                    .into(),
+        }
+    }
+
+    /// Current first-run/onboarding capability snapshot.
+    pub fn onboarding_status(&self) -> OnboardingStatusDto {
+        let ping = self.ping();
+        let project = self.core.as_ref().and_then(|core| dto_of(core).ok());
+        let project_open = project.is_some();
+        OnboardingStatusDto {
+            backend_state: "available".into(),
+            app_version: ping.app_version,
+            api_version: ping.api_version,
+            schema_version: project.as_ref().map(|project| project.schema_version),
+            project_open,
+            project_name: project.map(|project| project.name),
+            ai_provider_state: "not_assessed".into(),
+            sample_project_state: "unavailable".into(),
+            next_step: if project_open {
+                "Import a binary or open an existing image to begin analysis.".into()
+            } else {
+                "Create or open a project directory to begin.".into()
+            },
+        }
+    }
+
+    /// Validate and preview a case bundle without persisting it.
+    pub fn case_bundle_preview(
+        &self,
+        req: &CaseBundlePreviewRequest,
+    ) -> Result<CaseBundlePreviewDto, ApiError> {
+        if self.core.is_none() {
+            return Err(no_project_error());
+        }
+        let mut entries = Vec::with_capacity(req.entries.len());
+        for entry in &req.entries {
+            let confidence = match entry.confidence.trim().to_ascii_lowercase().as_str() {
+                "high" => case_bundle::EvidenceConfidence::High,
+                "medium" => case_bundle::EvidenceConfidence::Medium,
+                "low" => case_bundle::EvidenceConfidence::Low,
+                "unknown" => case_bundle::EvidenceConfidence::Unknown,
+                other => {
+                    return Err(bad_request(&format!(
+                        "confidence must be high, medium, low, or unknown; got {other:?}"
+                    )))
+                }
+            };
+            entries.push(case_bundle::EvidenceEntry {
+                id: entry.id.clone(),
+                claim: entry.claim.clone(),
+                confidence,
+                provenance: case_bundle::Provenance {
+                    source: entry.provenance.source.clone(),
+                    locator: entry.provenance.locator.clone(),
+                },
+            });
+        }
+        let bundle = case_bundle::CaseBundle::export(
+            &req.case_id,
+            req.notebook_revision,
+            entries,
+            &req.redaction_tokens,
+            case_bundle::CaseLimits::default(),
+        )
+        .map_err(|error| match error {
+            case_bundle::CaseError::EvidenceLimit => ApiError::from(RavelError::Limit {
+                resource: "case_bundle",
+                limit: case_bundle::CaseLimits::default().max_entries as u64,
+                observed: req.entries.len() as u64,
+            }),
+            other => bad_request(&other.to_string()),
+        })?;
+        Ok(CaseBundlePreviewDto {
+            entry_count: bundle.entries.len(),
+            case_id: bundle.case_id,
+            schema_revision: bundle.schema_revision,
+            notebook_revision: bundle.notebook_revision,
+            entries: bundle
+                .entries
+                .iter()
+                .map(|entry| EvidenceEntryDto {
+                    id: entry.id.clone(),
+                    claim: entry.claim.clone(),
+                    confidence: entry.confidence.to_string(),
+                    provenance: EvidenceProvenanceDto {
+                        source: entry.provenance.source.clone(),
+                        locator: entry.provenance.locator.clone(),
+                    },
+                })
+                .collect(),
+            integrity: bundle.integrity,
+            export_ready: true,
+            persisted: false,
+            disclosure:
+                "Preview only: validated and redacted in memory; no case file was written.".into(),
+        })
+    }
+
     /// Whether a project is open.
     pub fn has_project(&self) -> bool {
         self.core.is_some()
@@ -1126,6 +1383,91 @@ mod tests {
             svc.workspace_layout().expect("still old").as_deref(),
             Some(r#"{"theme":"dark","density":"compact"}"#)
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn release_status_without_evidence_is_unavailable_not_passed() {
+        let svc = AppServices::new();
+        let status = svc.release_status();
+        assert_eq!(status.promotion_status, "unavailable");
+        assert_eq!(status.channel, "unassigned");
+        assert_eq!(status.artifact_count, 0);
+        assert!(!status.gates.is_empty());
+        assert!(status
+            .gates
+            .iter()
+            .all(|gate| gate.status == "unavailable" && gate.mandatory));
+        assert!(status.disclosure.contains("not a release assertion"));
+    }
+
+    #[test]
+    fn onboarding_status_reports_real_project_state() {
+        let dir = temp_dir("onboarding");
+        let mut svc = AppServices::new();
+        let before = svc.onboarding_status();
+        assert!(!before.project_open);
+        assert_eq!(before.ai_provider_state, "not_assessed");
+        assert_eq!(before.sample_project_state, "unavailable");
+        assert!(before.next_step.contains("Create or open"));
+
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "onboarding-demo".into(),
+        })
+        .expect("create");
+        let after = svc.onboarding_status();
+        assert!(after.project_open);
+        assert_eq!(after.project_name.as_deref(), Some("onboarding-demo"));
+        assert_eq!(after.schema_version, Some(2));
+        assert!(after.next_step.contains("Import"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn case_bundle_preview_requires_project_and_redacts_entries() {
+        let dir = temp_dir("casepreview");
+        let mut svc = AppServices::new();
+        let request = CaseBundlePreviewRequest {
+            case_id: "case-alpha".into(),
+            notebook_revision: 4,
+            entries: vec![
+                EvidenceEntryDto {
+                    id: "zeta".into(),
+                    claim: "token SECRET_VALUE".into(),
+                    confidence: "high".into(),
+                    provenance: EvidenceProvenanceDto {
+                        source: "binary-loader".into(),
+                        locator: "rva:0x401000".into(),
+                    },
+                },
+                EvidenceEntryDto {
+                    id: "alpha".into(),
+                    claim: "entry point observed".into(),
+                    confidence: "medium".into(),
+                    provenance: EvidenceProvenanceDto {
+                        source: "loader".into(),
+                        locator: "entry".into(),
+                    },
+                },
+            ],
+            redaction_tokens: vec!["SECRET_VALUE".into()],
+        };
+        let err = svc.case_bundle_preview(&request).expect_err("needs project");
+        assert_eq!(err.code.as_str(), "NOT_FOUND");
+
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "case-demo".into(),
+        })
+        .expect("create");
+        let preview = svc.case_bundle_preview(&request).expect("preview");
+        assert!(preview.export_ready);
+        assert!(!preview.persisted);
+        assert_eq!(preview.entry_count, 2);
+        assert_eq!(preview.entries[0].id, "alpha");
+        assert!(!preview.entries[1].claim.contains("SECRET_VALUE"));
+        assert_eq!(preview.integrity.len(), 64);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

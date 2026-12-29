@@ -13,6 +13,7 @@ import "../panels/centre-panel.js";
 import "../panels/graph-view.js";
 import "../panels/hex-view.js";
 import "../panels/pseudocode-view.js";
+import "../panels/ai-panel.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -144,6 +145,8 @@ export class RavelWorkspaceView extends LitElement {
         return html`<ravel-hex-view></ravel-hex-view>`;
       case "graph":
         return html`<ravel-graph-view></ravel-graph-view>`;
+      case "ai":
+        return html`<ravel-ai-panel></ravel-ai-panel>`;
       case "overview":
       default:
         return html`<ravel-centre-panel></ravel-centre-panel>`;

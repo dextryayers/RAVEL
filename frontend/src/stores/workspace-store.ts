@@ -11,7 +11,8 @@ export type WorkspaceViewId =
   | "assembly"
   | "pseudocode"
   | "hex"
-  | "graph";
+  | "graph"
+  | "ai";
 
 export interface WorkspaceTab {
   id: WorkspaceViewId;
@@ -58,6 +59,7 @@ const VIEW_META: Record<WorkspaceViewId, Omit<WorkspaceTab, "id">> = {
   pseudocode: { label: "Pseudocode", icon: "braces", closable: true },
   hex: { label: "Hex", icon: "hex", closable: true },
   graph: { label: "Graph", icon: "graph", closable: true },
+  ai: { label: "AI investigator", icon: "spark", closable: true },
 };
 
 const INITIAL: WorkspaceState = {

@@ -9,6 +9,7 @@ use shared_types::RavelError;
 /// Permission tier for a tool call (PLAN §24D). Ordered: higher = more gated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[repr(u8)]
+#[serde(rename_all = "snake_case")]
 pub enum PermissionTier {
     /// T0 — read-only inspection.
     ReadOnly = 0,

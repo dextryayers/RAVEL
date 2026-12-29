@@ -12,6 +12,8 @@ use app_services::{
     ImageSummaryDto, ImportBinaryRequest, ImportedImageDto, OpenProjectRequest, PingResponse,
     ProjectDto, SetWorkspaceLayoutRequest,
 };
+use mcp_protocol::{JsonRpcRequest, JsonRpcResponse, PermissionTier};
+use mcp_server::McpServer;
 use shared_types::{ApiError, RavelError};
 use std::sync::Mutex;
 use tauri::State;
@@ -20,10 +22,10 @@ use tauri::State;
 /// holding state — surface a typed INTERNAL error, never unwrap.
 fn lock<'a>(
     state: &'a State<'_, AppState>,
-) -> Result<std::sync::MutexGuard<'a, AppServices>, ApiError> {
+) -> Result<std::sync::MutexGuard<'a, McpServer<AppServices>>, ApiError> {
     state.0.lock().map_err(|_| {
         ApiError::from(RavelError::Internal {
-            bug: "app-services state mutex poisoned".into(),
+            bug: "application state mutex poisoned".into(),
         })
     })
 }
@@ -31,13 +33,13 @@ fn lock<'a>(
 /// Shared application state (serialises all service access; services are
 /// short synchronous SQLite transactions and must never run on the async
 /// runtime — ADR-0004).
-pub struct AppState(Mutex<AppServices>);
+pub struct AppState(Mutex<McpServer<AppServices>>);
 
 /// Liveness/version probe (see `app-services::PingResponse`). Works with no
 /// project open; the shell calls it on startup to render real status.
 #[tauri::command]
 fn ping(state: State<'_, AppState>) -> Result<PingResponse, ApiError> {
-    Ok(lock(&state)?.ping())
+    Ok(lock(&state)?.backend_mut().ping())
 }
 
 /// Create a new project in an analyst-chosen directory (migrated + persisted).
@@ -46,7 +48,7 @@ fn create_project(
     state: State<'_, AppState>,
     request: CreateProjectRequest,
 ) -> Result<ProjectDto, ApiError> {
-    lock(&state)?.create_project(request)
+    lock(&state)?.backend_mut().create_project(request)
 }
 
 /// Open an existing project directory.
@@ -55,19 +57,19 @@ fn open_project(
     state: State<'_, AppState>,
     request: OpenProjectRequest,
 ) -> Result<ProjectDto, ApiError> {
-    lock(&state)?.open_project(request)
+    lock(&state)?.backend_mut().open_project(request)
 }
 
 /// Current project DTO, or NOT_FOUND when none is open.
 #[tauri::command]
 fn current_project(state: State<'_, AppState>) -> Result<ProjectDto, ApiError> {
-    lock(&state)?.current_project()
+    lock(&state)?.backend_mut().current_project()
 }
 
 /// Close the current project (if any). Returns whether one was open.
 #[tauri::command]
 fn close_project(state: State<'_, AppState>) -> Result<bool, ApiError> {
-    Ok(lock(&state)?.close_project())
+    Ok(lock(&state)?.backend_mut().close_project())
 }
 
 /// Stored workspace layout JSON for the open project, if any.
@@ -75,7 +77,7 @@ fn close_project(state: State<'_, AppState>) -> Result<bool, ApiError> {
 fn get_workspace_layout(
     state: State<'_, AppState>,
 ) -> Result<Option<String>, ApiError> {
-    lock(&state)?.workspace_layout()
+    lock(&state)?.backend_mut().workspace_layout()
 }
 
 /// Persist workspace layout JSON (size-capped, object-only; see app-services).
@@ -84,7 +86,7 @@ fn set_workspace_layout(
     state: State<'_, AppState>,
     request: SetWorkspaceLayoutRequest,
 ) -> Result<(), ApiError> {
-    lock(&state)?.set_workspace_layout(request)
+    lock(&state)?.backend_mut().set_workspace_layout(request)
 }
 
 /// Native folder picker for create/open dialogs. Returns the chosen path,
@@ -114,13 +116,13 @@ fn import_binary(
     state: State<'_, AppState>,
     request: ImportBinaryRequest,
 ) -> Result<Vec<ImportedImageDto>, ApiError> {
-    lock(&state)?.import_binary(request)
+    lock(&state)?.backend_mut().import_binary(request)
 }
 
 /// Image summaries for the open project.
 #[tauri::command]
 fn list_images(state: State<'_, AppState>) -> Result<Vec<ImageSummaryDto>, ApiError> {
-    lock(&state)?.list_images()
+    lock(&state)?.backend_mut().list_images()
 }
 
 /// Bounded detail (sections + first symbol/string pages) for one image.
@@ -129,7 +131,7 @@ fn image_detail(
     state: State<'_, AppState>,
     image_id: String,
 ) -> Result<ImageDetailDto, ApiError> {
-    lock(&state)?.image_detail(&image_id)
+    lock(&state)?.backend_mut().image_detail(&image_id)
 }
 
 /// Disassemble one image (recursive traversal primary; linear available).
@@ -138,7 +140,18 @@ fn disassemble(
     state: State<'_, AppState>,
     request: DisassembleRequest,
 ) -> Result<DisassemblyDto, ApiError> {
-    lock(&state)?.disassemble(request)
+    lock(&state)?.backend_mut().disassemble(request)
+}
+
+/// Dispatch one MCP JSON-RPC request through the same service instance as the
+/// desktop shell. Notifications return `None`; protocol errors are encoded in
+/// the JSON-RPC response rather than leaking a Tauri-specific error shape.
+#[tauri::command]
+fn mcp_dispatch(
+    state: State<'_, AppState>,
+    request: JsonRpcRequest,
+) -> Result<Option<JsonRpcResponse>, ApiError> {
+    Ok(lock(&state)?.handle(request))
 }
 
 /// Native file picker for binary import; `None` on cancel.
@@ -167,7 +180,11 @@ pub fn run_with_services(services: AppServices) {
     telemetry::init_tracing();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState(Mutex::new(services)))
+        .manage(AppState(Mutex::new({
+            let mut server = McpServer::new(services);
+            server.set_max_tier(PermissionTier::Analysis);
+            server
+        })))
         .invoke_handler(tauri::generate_handler![
             ping,
             create_project,
@@ -181,7 +198,8 @@ pub fn run_with_services(services: AppServices) {
             list_images,
             image_detail,
             pick_binary_file,
-            disassemble
+            disassemble,
+            mcp_dispatch
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

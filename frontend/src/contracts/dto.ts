@@ -42,6 +42,43 @@ export interface ApiError {
   hint?: string;
 }
 
+/** JSON-RPC request accepted by the embedded MCP command. */
+export interface McpJsonRpcRequest {
+  jsonrpc: "2.0";
+  id?: string | number | null;
+  method: string;
+  params?: unknown;
+}
+
+/** JSON-RPC response returned by the embedded MCP command. */
+export interface McpJsonRpcResponse {
+  jsonrpc: "2.0";
+  id?: string | number | null;
+  result?: unknown;
+  error?: {
+    code: number;
+    message: string;
+    data?: unknown;
+  };
+}
+
+export function isMcpJsonRpcResponse(
+  value: unknown,
+): value is McpJsonRpcResponse | null {
+  return (
+    value === null ||
+    (isRecord(value) &&
+      value["jsonrpc"] === "2.0" &&
+      (value["id"] === undefined ||
+        value["id"] === null ||
+        typeof value["id"] === "string" ||
+        typeof value["id"] === "number") &&
+      (value["result"] === undefined ||
+        value["error"] === undefined ||
+        isRecord(value["error"])))
+  );
+}
+
 /** Response to the `ping` command. */
 export interface PingResponse {
   api_version: number;

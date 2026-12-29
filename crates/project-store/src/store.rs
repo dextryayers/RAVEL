@@ -464,6 +464,36 @@ impl ProjectStore {
         Ok(())
     }
 
+    /// Address spaces of one image (import creates exactly one in PHASE-02).
+    pub fn list_address_spaces(
+        &self,
+        image_id: ImageId,
+    ) -> Result<Vec<AddressSpace>, RavelError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, image_id, name, base FROM address_space WHERE image_id = ?1 ORDER BY rowid ASC",
+            )
+            .map_err(store_err)?;
+        let rows = stmt
+            .query_map(params![image_id.to_string()], |r| {
+                Ok(AddressSpace {
+                    id: r.get::<_, String>(0)?.parse().unwrap_or_else(|_| {
+                        shared_types::AddressSpaceId::nil()
+                    }),
+                    image_id: r.get::<_, String>(1)?.parse().unwrap_or_else(|_| ImageId::nil()),
+                    name: r.get(2)?,
+                    base: r.get::<_, i64>(3)? as u64,
+                })
+            })
+            .map_err(store_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(store_err)?);
+        }
+        Ok(out)
+    }
+
     /// Batch-insert sections for one image (single transaction per chunk).
     pub fn insert_sections(&self, sections: &[SectionRecord]) -> Result<(), RavelError> {
         let mut seq = 0usize;

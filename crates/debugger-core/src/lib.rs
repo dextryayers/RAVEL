@@ -27,6 +27,10 @@ pub const MAX_CONSENT_READ_ONLY_PATHS: usize = 32;
 pub const MAX_CONSENT_NETWORK_ENTRIES: usize = 32;
 /// Maximum bytes in one path or allowlist entry string.
 pub const MAX_CONSENT_PATH_BYTES: usize = 4096;
+/// Maximum stack frames returned by one controller read.
+pub const MAX_STACK_FRAMES: u32 = 1024;
+/// Maximum registers in one controller snapshot.
+pub const MAX_REGISTERS: usize = 256;
 
 /// Backend family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -617,6 +621,9 @@ pub struct SessionController<B> {
     backend: B,
     /// Bounded runtime events retained for evidence export.
     events: Vec<RuntimeEvent>,
+    /// True once a backend launch/attach attempt has begun, including
+    /// partial starts that reported failure: `stop` must still detach.
+    backend_started: bool,
 }
 
 impl<B: DebuggerBackend> SessionController<B> {
@@ -626,6 +633,7 @@ impl<B: DebuggerBackend> SessionController<B> {
             session,
             backend,
             events: Vec::new(),
+            backend_started: false,
         }
     }
 
@@ -637,6 +645,7 @@ impl<B: DebuggerBackend> SessionController<B> {
     /// Launch only after exact approved consent moved the session to Starting.
     pub fn launch(&mut self) -> Result<(), DebuggerError> {
         self.ensure_startable()?;
+        self.backend_started = true;
         if let Err(error) = self.backend.launch(&self.session) {
             self.session.state = SessionState::Failed;
             return Err(error);
@@ -650,6 +659,7 @@ impl<B: DebuggerBackend> SessionController<B> {
         if process_id == 0 {
             return Err(DebuggerError::Backend("process id must be non-zero".into()));
         }
+        self.backend_started = true;
         if let Err(error) = self.backend.attach(&self.session, process_id) {
             self.session.state = SessionState::Failed;
             return Err(error);
@@ -692,14 +702,70 @@ impl<B: DebuggerBackend> SessionController<B> {
     /// state is marked stopped; a cleanup failure is surfaced and marks the
     /// session failed rather than being swallowed.
     pub fn stop(&mut self) -> Result<(), DebuggerError> {
-        if matches!(self.session.state, SessionState::Running | SessionState::Starting) {
+        if self.backend_started {
+            // Cleanup runs even when launch/attach reported failure after a
+            // partial start; the session is only Stopped once detach succeeds.
             if let Err(error) = self.backend.detach() {
                 self.session.state = SessionState::Failed;
                 return Err(error);
             }
+            self.backend_started = false;
+            self.session.state = SessionState::Stopped;
+            return Ok(());
+        }
+        if self.session.state == SessionState::Running {
             self.session.transition(SessionState::Stopped)?;
         }
         Ok(())
+    }
+
+    /// Bounded register snapshot from a running session.
+    pub fn registers(&mut self) -> Result<RegisterSnapshot, DebuggerError> {
+        let snapshot = self.backend_mut()?.registers()?;
+        if snapshot.registers.len() > MAX_REGISTERS
+            || snapshot.registers.iter().any(|(name, value)| {
+                name.trim().is_empty() || name.len() > 128 || value.len() > 256
+            })
+        {
+            return Err(DebuggerError::LimitExceeded("register snapshot cap".into()));
+        }
+        Ok(snapshot)
+    }
+
+    /// Bounded memory read; oversized requests are rejected before the
+    /// backend is called, and the returned address must match the request.
+    pub fn read_memory(
+        &mut self,
+        address: AddrRef,
+        length: u32,
+    ) -> Result<MemorySnapshot, DebuggerError> {
+        if length == 0 || length > MAX_MEMORY_READ_BYTES {
+            return Err(DebuggerError::LimitExceeded(
+                "memory read length outside 1..=cap".into(),
+            ));
+        }
+        let snapshot = self.backend_mut()?.read_memory(address, length)?;
+        snapshot.validate()?;
+        if snapshot.address != address {
+            return Err(DebuggerError::Backend(
+                "backend returned memory for a different address".into(),
+            ));
+        }
+        Ok(snapshot)
+    }
+
+    /// Bounded stack walk; returned frame counts must respect the limit.
+    pub fn stack(&mut self, limit: u32) -> Result<Vec<StackFrame>, DebuggerError> {
+        if limit == 0 || limit > MAX_STACK_FRAMES {
+            return Err(DebuggerError::LimitExceeded(
+                "stack limit outside 1..=cap".into(),
+            ));
+        }
+        let frames = self.backend_mut()?.stack(limit)?;
+        if frames.len() > limit as usize {
+            return Err(DebuggerError::LimitExceeded("backend exceeded stack limit".into()));
+        }
+        Ok(frames)
     }
 
     /// Mutable backend access for adapter-specific protocol operations after
@@ -823,11 +889,16 @@ mod tests {
     struct FakeBackend {
         launched: bool,
         detached: bool,
+        launch_fails: bool,
+        memory_reads: u32,
     }
 
     impl DebuggerBackend for FakeBackend {
         fn launch(&mut self, _session: &DebugSession) -> Result<(), DebuggerError> {
             self.launched = true;
+            if self.launch_fails {
+                return Err(DebuggerError::Backend("fixture partial start".into()));
+            }
             Ok(())
         }
         fn attach(&mut self, _session: &DebugSession, _process_id: u32) -> Result<(), DebuggerError> {
@@ -846,6 +917,7 @@ mod tests {
             address: AddrRef,
             _length: u32,
         ) -> Result<MemorySnapshot, DebuggerError> {
+            self.memory_reads += 1;
             Ok(MemorySnapshot { address, bytes_hex: String::new(), partial: false })
         }
         fn stack(&mut self, _limit: u32) -> Result<Vec<StackFrame>, DebuggerError> {
@@ -1017,6 +1089,70 @@ mod tests {
             .expect("consent");
         controller.launch().expect("launch");
         assert_eq!(controller.session.state, SessionState::Running);
+    }
+
+    fn running_controller(backend: FakeBackend) -> SessionController<FakeBackend> {
+        let session =
+            DebugSession::new("controller-running", BackendKind::Gdb, TargetArch::X86_64)
+                .expect("session");
+        let mut controller = SessionController::new(session, backend);
+        controller
+            .session
+            .transition(SessionState::ConsentPending)
+            .expect("pending");
+        controller
+            .apply_consent(consent("controller-running", ConsentDecision::Approved))
+            .expect("consent");
+        controller.launch().expect("launch");
+        controller
+    }
+
+    #[test]
+    fn stop_cleans_backend_even_after_failed_launch() {
+        let session =
+            DebugSession::new("controller-failed", BackendKind::Gdb, TargetArch::X86_64)
+                .expect("session");
+        let mut controller =
+            SessionController::new(session, FakeBackend { launch_fails: true, ..Default::default() });
+        controller
+            .session
+            .transition(SessionState::ConsentPending)
+            .expect("pending");
+        controller
+            .apply_consent(consent("controller-failed", ConsentDecision::Approved))
+            .expect("consent");
+        assert!(controller.launch().is_err());
+        assert_eq!(controller.session.state, SessionState::Failed);
+        controller.stop().expect("stop must still clean up a partially started backend");
+        assert!(controller.backend.detached, "detach must run after partial launch");
+        assert_eq!(controller.session.state, SessionState::Stopped);
+    }
+
+    #[test]
+    fn bounded_reads_reject_oversized_requests_before_backend() {
+        let mut controller = running_controller(FakeBackend::default());
+        let address = AddrRef {
+            image: shared_types::ImageId::new(),
+            space: shared_types::AddressSpaceId::new(),
+            rva: Rva::new(0x1000),
+        };
+        assert!(controller.read_memory(address, 0).is_err());
+        assert!(controller.read_memory(address, MAX_MEMORY_READ_BYTES + 1).is_err());
+        assert_eq!(controller.backend.memory_reads, 0, "backend must not be called");
+        assert!(controller.stack(0).is_err());
+        assert!(controller.stack(MAX_STACK_FRAMES + 1).is_err());
+        assert!(controller.read_memory(address, 16).is_ok());
+        assert_eq!(controller.backend.memory_reads, 1);
+    }
+
+    #[test]
+    fn bounded_reads_require_a_running_session() {
+        let session =
+            DebugSession::new("controller-idle", BackendKind::Gdb, TargetArch::X86_64)
+                .expect("session");
+        let mut controller = SessionController::new(session, FakeBackend::default());
+        assert!(controller.registers().is_err());
+        assert!(controller.stack(1).is_err());
     }
 
     #[test]

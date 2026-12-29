@@ -173,6 +173,298 @@ impl ToolRegistry for InMemoryRegistry {
     }
 }
 
+/// Pinned MCP protocol revision implemented by the transport-neutral server.
+pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// JSON-RPC 2.0 request envelope used by MCP transports.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JsonRpcRequest {
+    /// JSON-RPC revision.
+    pub jsonrpc: String,
+    /// Request id. Notifications omit this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<serde_json::Value>,
+    /// MCP method name.
+    pub method: String,
+    /// Optional method parameters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<serde_json::Value>,
+}
+
+impl JsonRpcRequest {
+    /// Validate the envelope before dispatch.
+    pub fn validate(&self) -> Result<(), RavelError> {
+        if self.jsonrpc != "2.0" {
+            return Err(protocol_error("jsonrpc must be \"2.0\""));
+        }
+        if self.method.is_empty() || self.method.len() > 128 {
+            return Err(protocol_error("method must contain 1..=128 bytes"));
+        }
+        Ok(())
+    }
+}
+
+/// JSON-RPC 2.0 response envelope.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JsonRpcResponse {
+    /// JSON-RPC revision.
+    pub jsonrpc: String,
+    /// Response id copied from the request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<serde_json::Value>,
+    /// Successful result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
+    /// Failed result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<JsonRpcError>,
+}
+
+impl JsonRpcResponse {
+    /// Successful response.
+    pub fn success(id: Option<serde_json::Value>, result: serde_json::Value) -> Self {
+        Self {
+            jsonrpc: "2.0".into(),
+            id,
+            result: Some(result),
+            error: None,
+        }
+    }
+
+    /// Error response.
+    pub fn failure(id: Option<serde_json::Value>, error: JsonRpcError) -> Self {
+        Self {
+            jsonrpc: "2.0".into(),
+            id,
+            result: None,
+            error: Some(error),
+        }
+    }
+}
+
+/// JSON-RPC error with stable MCP-facing code and optional structured data.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JsonRpcError {
+    /// JSON-RPC error code.
+    pub code: i32,
+    /// Safe human-readable message.
+    pub message: String,
+    /// Optional structured details.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+}
+
+impl JsonRpcError {
+    /// Invalid request.
+    pub fn invalid_request(message: impl Into<String>) -> Self {
+        Self {
+            code: -32600,
+            message: message.into(),
+            data: None,
+        }
+    }
+    /// Method not found.
+    pub fn method_not_found(method: &str) -> Self {
+        Self {
+            code: -32601,
+            message: format!("method not found: {method}"),
+            data: None,
+        }
+    }
+    /// Invalid method parameters.
+    pub fn invalid_params(message: impl Into<String>) -> Self {
+        Self {
+            code: -32602,
+            message: message.into(),
+            data: None,
+        }
+    }
+    /// Application/domain error.
+    pub fn application(code: i32, message: impl Into<String>, data: serde_json::Value) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            data: Some(data),
+        }
+    }
+}
+
+/// MCP initialization parameters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InitializeParams {
+    /// Protocol revision requested by the client.
+    #[serde(rename = "protocolVersion")]
+    pub protocol_version: String,
+    /// Client capabilities; intentionally opaque for forward compatibility.
+    #[serde(default)]
+    pub capabilities: serde_json::Value,
+    /// Client identity.
+    #[serde(rename = "clientInfo")]
+    pub client_info: PeerInfo,
+}
+
+/// MCP peer identity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerInfo {
+    /// Display name.
+    pub name: String,
+    /// Client version.
+    pub version: String,
+}
+
+/// MCP initialization response.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InitializeResult {
+    /// Negotiated protocol revision.
+    #[serde(rename = "protocolVersion")]
+    pub protocol_version: String,
+    /// Server capabilities.
+    pub capabilities: ServerCapabilities,
+    /// Server identity.
+    #[serde(rename = "serverInfo")]
+    pub server_info: PeerInfo,
+    /// Optional human-readable instructions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+}
+
+/// Capabilities advertised by RAVEL.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerCapabilities {
+    /// Tools are available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<ToolsCapability>,
+    /// Resources are available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<ResourcesCapability>,
+    /// Prompts are available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompts: Option<PromptsCapability>,
+}
+
+/// Tool capability marker.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolsCapability {
+    /// Whether the server emits tool-list change notifications.
+    #[serde(rename = "listChanged", default)]
+    pub list_changed: bool,
+}
+
+/// Resource capability marker.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourcesCapability {
+    /// Whether the server emits resource-list change notifications.
+    #[serde(rename = "listChanged", default)]
+    pub list_changed: bool,
+    /// Whether resource subscriptions are supported.
+    #[serde(default)]
+    pub subscribe: bool,
+}
+
+/// Prompt capability marker.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptsCapability {
+    /// Whether the server emits prompt-list change notifications.
+    #[serde(rename = "listChanged", default)]
+    pub list_changed: bool,
+}
+
+/// A bounded resource exposed to an MCP client.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceDef {
+    /// Stable URI.
+    pub uri: String,
+    /// Human-readable name.
+    pub name: String,
+    /// Description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// MIME type, when known.
+    #[serde(rename = "mimeType", default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+}
+
+/// A reusable prompt definition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptDef {
+    /// Stable prompt name.
+    pub name: String,
+    /// Human-readable description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Prompt arguments.
+    #[serde(default)]
+    pub arguments: Vec<PromptArgument>,
+}
+
+/// One prompt argument.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptArgument {
+    /// Argument name.
+    pub name: String,
+    /// Human-readable description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Whether the argument is required.
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// A tool-call payload.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CallToolParams {
+    /// Registered tool name.
+    pub name: String,
+    /// JSON object arguments.
+    #[serde(default)]
+    pub arguments: serde_json::Value,
+}
+
+/// Text or structured content returned by a tool.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum ToolContent {
+    /// Human-readable text. Text is treated as untrusted tool output by AI.
+    Text { text: String },
+    /// JSON data with an explicit schema marker.
+    Json { data: serde_json::Value },
+}
+
+/// MCP tool-call result.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CallToolResult {
+    /// Result content.
+    pub content: Vec<ToolContent>,
+    /// True when the tool failed but returned a structured result.
+    #[serde(rename = "isError", default)]
+    pub is_error: bool,
+}
+
+/// Server-side authorization outcome. Client-supplied tiers are never trusted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GateDecision {
+    /// Execute immediately.
+    Allow,
+    /// Hold until an analyst approves the exact request.
+    ApprovalRequired {
+        /// Stable approval request id.
+        request_id: String,
+        /// Tier that caused the gate.
+        tier: PermissionTier,
+    },
+    /// Reject without an approval path.
+    Deny { reason: String },
+}
+
+fn protocol_error(message: &str) -> RavelError {
+    RavelError::Parse {
+        kind: "mcp protocol".into(),
+        offset: None,
+        msg: message.into(),
+    }
+}
+
 fn conflict_meta() -> shared_types::FactMeta {
     shared_types::FactMeta::new(
         shared_types::Provenance::Parser {

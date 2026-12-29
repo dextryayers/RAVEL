@@ -49,6 +49,9 @@ jobs:
       - name: Tests
         run: cargo test --workspace --exclude ravel-tauri-app --locked
 
+      - name: Native seam smoke (host compiler)
+        run: cargo test -p native-probe --locked
+
       - name: Bench smoke (Linux)
         if: runner.os == 'Linux'
         run: cargo bench -p project-store --locked

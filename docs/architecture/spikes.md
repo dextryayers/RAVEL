@@ -104,6 +104,29 @@ One fetch failed (Microsoft Learn WebView2 distribution URL returned 404 in this
 environment) — WebView2 facts above therefore rest on the Tauri installer guide,
 and the Microsoft Learn page is re-verified at the PHASE-19 packaging spike.
 
+## ✅ SPIKE-8 — Handle façade + seam benchmark (PLAN-1 PHASE-04.02/04.03, executed)
+
+Extension of SPIKE-6: `native-probe` gained an opaque-handle context API
+(create/destroy RAII in Rust, per-context call counter in C++, null-context
+mapped to a typed `NullContext` error instead of a crash). Tests: 6/6 pass
+(incl. counter advances only on success, overflow rejected at i64 bounds).
+
+Seam benchmark (`cargo bench -p native-probe`, dev machine, release profile):
+
+```text
+native sum (1024 i64) x2000: 0.99 ms
+rust   sum (1024 i64) x2000: 0.16 ms
+native fnv1a32 (4096 B) x2000: 7.63 ms
+rust   fnv1a32 (4096 B) x2000: 7.57 ms
+```
+
+**Verdict:** FFI hop overhead (~0.4 µs/call) dominates tiny kernels — native
+engines must win on heavier work per byte, not on call count. Byte-kernel
+parity shows the seam itself adds no measurable tax at 4 KiB payloads.
+PHASE-04 adoption of any real kernel (or `cxx`) still requires the same
+benchmark on its named corpus. PHASE-05 fuzz-smoke was extended in the same
+batch from ELF-only to PE + Mach-O fixtures (300 seeded mutations each).
+
 ## Risks carried forward
 
 - gimli latest MSRV > 1.85 (docs.rs) → **closed**: lockfile gimli 0.31.1 has metadata MSRV 1.60 ≤ 1.85.

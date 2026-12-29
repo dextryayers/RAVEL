@@ -25,7 +25,10 @@ native-boundary spike delivered (`crates/native-probe`, sanitizer-verified C ABI
 ADR-0013/0014); **PHASE-02** config ceilings reject oversized limits/scheduler caps,
 pure-policy crate boundaries tightened in the checker, dev baseline measurements
 refreshed; **PHASE-03** analyst-owned graph facts survive re-publication (versioned),
-disassembly publishes progress events and audits failures as well as successes.
+disassembly publishes progress events and audits failures as well as successes;
+**PHASE-04** native handle façade + seam benchmark delivered (native only wins on
+heavier kernels — see SPIKE-8), CI runs the native smoke on all three OS hosts;
+**PHASE-05** mutation fuzz-smoke extended from ELF to PE + Mach-O fixtures.
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

@@ -14,6 +14,19 @@ pub const MAX_MEMORY_READ_BYTES: u32 = 1024 * 1024;
 pub const MAX_TRACE_EVENTS: usize = 100_000;
 /// Maximum UTF-8 bytes retained in one backend diagnostic.
 pub const MAX_DIAGNOSTIC_BYTES: usize = 16 * 1024;
+/// Consent ceilings, aligned with `sandbox-manager` session budgets so a
+/// consent record cannot approve limits the sandbox would reject anyway.
+pub const MAX_CONSENT_CPU_TIME_MS: u64 = 60 * 60 * 1000;
+/// Maximum session memory budget approvable by consent.
+pub const MAX_CONSENT_MEMORY_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Maximum session output/trace budget approvable by consent.
+pub const MAX_CONSENT_OUTPUT_BYTES: u64 = 256 * 1024 * 1024;
+/// Maximum read-only paths in one consent request.
+pub const MAX_CONSENT_READ_ONLY_PATHS: usize = 32;
+/// Maximum network allowlist entries in one consent request.
+pub const MAX_CONSENT_NETWORK_ENTRIES: usize = 32;
+/// Maximum bytes in one path or allowlist entry string.
+pub const MAX_CONSENT_PATH_BYTES: usize = 4096;
 
 /// Backend family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -257,10 +270,47 @@ impl ConsentRequest {
                 "resource budgets must be greater than zero".into(),
             ));
         }
-        if let NetworkPosture::Allowlist { entries } = &self.network {
-            if entries.is_empty() {
+        if self.cpu_time_ms > MAX_CONSENT_CPU_TIME_MS
+            || self.memory_bytes > MAX_CONSENT_MEMORY_BYTES
+            || self.output_bytes > MAX_CONSENT_OUTPUT_BYTES
+        {
+            return Err(DebuggerError::InvalidConsent(
+                "resource budgets exceed consent ceilings".into(),
+            ));
+        }
+        if self.read_only_paths.len() > MAX_CONSENT_READ_ONLY_PATHS {
+            return Err(DebuggerError::InvalidConsent(
+                "too many read-only paths in consent request".into(),
+            ));
+        }
+        for path in std::iter::once(&self.target)
+            .chain(std::iter::once(&self.session_dir))
+            .chain(self.read_only_paths.iter())
+        {
+            if path.trim().is_empty() || path.len() > MAX_CONSENT_PATH_BYTES {
                 return Err(DebuggerError::InvalidConsent(
-                    "network allowlist cannot be empty".into(),
+                    "consent path is empty or exceeds the length cap".into(),
+                ));
+            }
+            if path.split(['/', '\\']).any(|component| component == "..") {
+                return Err(DebuggerError::InvalidConsent(
+                    "consent path contains a parent-directory component".into(),
+                ));
+            }
+        }
+        if let NetworkPosture::Allowlist { entries } = &self.network {
+            if entries.is_empty() || entries.len() > MAX_CONSENT_NETWORK_ENTRIES {
+                return Err(DebuggerError::InvalidConsent(
+                    "network allowlist must contain 1..=32 entries".into(),
+                ));
+            }
+            if entries.iter().any(|entry| {
+                entry.trim().is_empty()
+                    || entry.len() > MAX_CONSENT_PATH_BYTES
+                    || entry.chars().any(char::is_whitespace)
+            }) {
+                return Err(DebuggerError::InvalidConsent(
+                    "network allowlist entries must be non-empty tokens".into(),
                 ));
             }
         }
@@ -830,6 +880,45 @@ mod tests {
             decided_at_ms: 1,
             actor: "analyst".into(),
         }
+    }
+
+    #[test]
+    fn consent_rejects_oversized_budgets_and_traversal_paths() {
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.cpu_time_ms = MAX_CONSENT_CPU_TIME_MS + 1;
+        assert!(record.request.validate().is_err(), "CPU budget above ceiling");
+
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.memory_bytes = MAX_CONSENT_MEMORY_BYTES + 1;
+        assert!(record.request.validate().is_err(), "memory budget above ceiling");
+
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.output_bytes = MAX_CONSENT_OUTPUT_BYTES + 1;
+        assert!(record.request.validate().is_err(), "output budget above ceiling");
+
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.session_dir = "/tmp/ravel/../escape".into();
+        assert!(record.request.validate().is_err(), "session_dir traversal");
+
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.read_only_paths = vec!["/samples/../etc".into()];
+        assert!(record.request.validate().is_err(), "read-only path traversal");
+
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.network = NetworkPosture::Allowlist {
+            entries: vec!["".into()],
+        };
+        assert!(record.request.validate().is_err(), "empty allowlist entry");
+
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.network = NetworkPosture::Allowlist {
+            entries: vec!["host name".into()],
+        };
+        assert!(record.request.validate().is_err(), "whitespace allowlist entry");
+
+        let mut record = consent("session-bounds", ConsentDecision::Approved);
+        record.request.read_only_paths = vec!["/samples".into(); MAX_CONSENT_READ_ONLY_PATHS + 1];
+        assert!(record.request.validate().is_err(), "too many read-only paths");
     }
 
     #[test]

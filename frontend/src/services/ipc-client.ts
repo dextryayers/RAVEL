@@ -7,16 +7,21 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import {
+  isCaseBundlePreviewDto,
   isDisassemblyDto,
   isImageDetailDto,
   isImageSummaryList,
   isImportedImageList,
   isInvestigationDto,
   isMcpJsonRpcResponse,
+  isOnboardingStatusDto,
   isPingResponse,
   isProjectDto,
+  isReleaseStatusDto,
   toApiError,
   type ApiError,
+  type CaseBundlePreviewDto,
+  type CaseBundlePreviewRequest,
   type DisassemblyDto,
   type ImageDetailDto,
   type ImageSummaryDto,
@@ -24,8 +29,10 @@ import {
   type InvestigationDto,
   type McpJsonRpcRequest,
   type McpJsonRpcResponse,
+  type OnboardingStatusDto,
   type PingResponse,
   type ProjectDto,
+  type ReleaseStatusDto,
 } from "../contracts/dto.js";
 
 /** Typed error thrown by every `IpcClient` method. */
@@ -218,6 +225,27 @@ export class IpcClient {
       "mcp_dispatch",
       { request },
       isMcpJsonRpcResponse,
+    );
+  }
+
+  /** Release evidence snapshot; unavailable gates remain unavailable. */
+  releaseStatus(): Promise<ReleaseStatusDto> {
+    return this.call("release_status", undefined, isReleaseStatusDto);
+  }
+
+  /** First-run capability snapshot from the Rust service. */
+  onboardingStatus(): Promise<OnboardingStatusDto> {
+    return this.call("onboarding_status", undefined, isOnboardingStatusDto);
+  }
+
+  /** Validate/order/redact a case preview in memory; nothing is persisted. */
+  caseBundlePreview(
+    request: CaseBundlePreviewRequest,
+  ): Promise<CaseBundlePreviewDto> {
+    return this.call(
+      "case_bundle_preview",
+      { request },
+      isCaseBundlePreviewDto,
     );
   }
 

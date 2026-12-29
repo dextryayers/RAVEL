@@ -408,6 +408,154 @@ export function isDisassemblyDto(value: unknown): value is DisassemblyDto {
   );
 }
 
+/** One release gate in a backend evidence snapshot. */
+export interface ReleaseGateDto {
+  id: string;
+  mandatory: boolean;
+  status: string;
+  evidence: string[];
+  waiver_present: boolean;
+}
+
+/** Release evidence snapshot; unavailable states are explicit, never passed. */
+export interface ReleaseStatusDto {
+  api_version: number;
+  app_version: string;
+  channel: string;
+  promotion_status: string;
+  artifact_count: number;
+  gates: ReleaseGateDto[];
+  disclosure: string;
+}
+
+/** First-run capability snapshot returned by the Rust service. */
+export interface OnboardingStatusDto {
+  backend_state: string;
+  app_version: string;
+  api_version: number;
+  schema_version?: number;
+  project_open: boolean;
+  project_name?: string;
+  ai_provider_state: string;
+  sample_project_state: string;
+  next_step: string;
+}
+
+/** Provenance for one analyst evidence entry. */
+export interface EvidenceProvenanceDto {
+  source: string;
+  locator: string;
+}
+
+/** One evidence entry in a case-bundle preview. */
+export interface EvidenceEntryDto {
+  id: string;
+  claim: string;
+  confidence: string;
+  provenance: EvidenceProvenanceDto;
+}
+
+/** In-memory case export preview request. */
+export interface CaseBundlePreviewRequest {
+  case_id: string;
+  notebook_revision: number;
+  entries: EvidenceEntryDto[];
+  redaction_tokens: string[];
+}
+
+/** Deterministic preview result; `persisted` is false for previews. */
+export interface CaseBundlePreviewDto {
+  case_id: string;
+  schema_revision: number;
+  notebook_revision: number;
+  entries: EvidenceEntryDto[];
+  entry_count: number;
+  integrity: string;
+  export_ready: boolean;
+  persisted: boolean;
+  disclosure: string;
+}
+
+export function isReleaseGateDto(value: unknown): value is ReleaseGateDto {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["mandatory"] === "boolean" &&
+    typeof value["status"] === "string" &&
+    isStringArray(value["evidence"]) &&
+    typeof value["waiver_present"] === "boolean"
+  );
+}
+
+export function isReleaseStatusDto(value: unknown): value is ReleaseStatusDto {
+  return (
+    isRecord(value) &&
+    typeof value["api_version"] === "number" &&
+    typeof value["app_version"] === "string" &&
+    typeof value["channel"] === "string" &&
+    typeof value["promotion_status"] === "string" &&
+    typeof value["artifact_count"] === "number" &&
+    Array.isArray(value["gates"]) &&
+    value["gates"].every(isReleaseGateDto) &&
+    typeof value["disclosure"] === "string"
+  );
+}
+
+export function isOnboardingStatusDto(
+  value: unknown,
+): value is OnboardingStatusDto {
+  return (
+    isRecord(value) &&
+    typeof value["backend_state"] === "string" &&
+    typeof value["app_version"] === "string" &&
+    typeof value["api_version"] === "number" &&
+    isOptionalNumber(value["schema_version"]) &&
+    typeof value["project_open"] === "boolean" &&
+    isOptionalString(value["project_name"]) &&
+    typeof value["ai_provider_state"] === "string" &&
+    typeof value["sample_project_state"] === "string" &&
+    typeof value["next_step"] === "string"
+  );
+}
+
+export function isEvidenceProvenanceDto(
+  value: unknown,
+): value is EvidenceProvenanceDto {
+  return (
+    isRecord(value) &&
+    typeof value["source"] === "string" &&
+    typeof value["locator"] === "string"
+  );
+}
+
+export function isEvidenceEntryDto(value: unknown): value is EvidenceEntryDto {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["claim"] === "string" &&
+    typeof value["confidence"] === "string" &&
+    isEvidenceProvenanceDto(value["provenance"])
+  );
+}
+
+export function isCaseBundlePreviewDto(
+  value: unknown,
+): value is CaseBundlePreviewDto {
+  return (
+    isRecord(value) &&
+    typeof value["case_id"] === "string" &&
+    typeof value["schema_revision"] === "number" &&
+    typeof value["notebook_revision"] === "number" &&
+    Array.isArray(value["entries"]) &&
+    value["entries"].every(isEvidenceEntryDto) &&
+    typeof value["entry_count"] === "number" &&
+    typeof value["integrity"] === "string" &&
+    typeof value["export_ready"] === "boolean" &&
+    typeof value["persisted"] === "boolean" &&
+    typeof value["disclosure"] === "string"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

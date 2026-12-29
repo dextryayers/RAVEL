@@ -8,9 +8,10 @@
 //! `scripts/check_boundaries.py` + CI).
 
 use app_services::{
-    AppServices, CreateProjectRequest, DisassembleRequest, DisassemblyDto, ImageDetailDto,
-    ImageSummaryDto, ImportBinaryRequest, ImportedImageDto, OpenProjectRequest, PingResponse,
-    ProjectDto, SetWorkspaceLayoutRequest,
+    AppServices, CaseBundlePreviewDto, CaseBundlePreviewRequest, CreateProjectRequest,
+    DisassembleRequest, DisassemblyDto, ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
+    ImportedImageDto, OnboardingStatusDto, OpenProjectRequest, PingResponse, ProjectDto,
+    ReleaseStatusDto, SetWorkspaceLayoutRequest,
 };
 use ai_agents::Investigation;
 use mcp_protocol::{JsonRpcRequest, JsonRpcResponse, PermissionTier};
@@ -41,6 +42,28 @@ pub struct AppState(Mutex<McpServer<AppServices>>);
 #[tauri::command]
 fn ping(state: State<'_, AppState>) -> Result<PingResponse, ApiError> {
     Ok(lock(&state)?.backend_mut().ping())
+}
+
+/// Release evidence snapshot. The service reports unavailable gates until a
+/// verified artifact/signing pipeline is injected.
+#[tauri::command]
+fn release_status(state: State<'_, AppState>) -> Result<ReleaseStatusDto, ApiError> {
+    Ok(lock(&state)?.backend_mut().release_status())
+}
+
+/// First-run capability snapshot from the service facade.
+#[tauri::command]
+fn onboarding_status(state: State<'_, AppState>) -> Result<OnboardingStatusDto, ApiError> {
+    Ok(lock(&state)?.backend_mut().onboarding_status())
+}
+
+/// Validate a case-bundle preview in memory; this command persists nothing.
+#[tauri::command]
+fn case_bundle_preview(
+    state: State<'_, AppState>,
+    request: CaseBundlePreviewRequest,
+) -> Result<CaseBundlePreviewDto, ApiError> {
+    lock(&state)?.backend_mut().case_bundle_preview(&request)
 }
 
 /// Create a new project in an analyst-chosen directory (migrated + persisted).
@@ -216,7 +239,10 @@ pub fn run_with_services(services: AppServices) {
             pick_binary_file,
             disassemble,
             mcp_dispatch,
-            ai_prepare_binary
+            ai_prepare_binary,
+            release_status,
+            onboarding_status,
+            case_bundle_preview
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

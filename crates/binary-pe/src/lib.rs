@@ -9,7 +9,8 @@
 
 use app_domain::{AddressSpace, SectionRecord, SymbolRecord};
 use binary_formats::{check_count, parser_meta, BinaryFormat, ParsedBinary};
-use object::{Object, ObjectSection, ObjectSymbol};
+use object::read::pe::{ImageNtHeaders, ImageThunkData, PeFile};
+use object::{LittleEndian as LE, Object, ObjectSection, ObjectSymbol};
 use shared_types::{AddressSpaceId, Confidence, ImageId, Limits, RavelError, Rva};
 
 /// PE/COFF format implementation.
@@ -23,6 +24,85 @@ fn parse_err(msg: String) -> RavelError {
         offset: None,
         msg,
     }
+}
+
+fn delay_import_symbols<'d, Pe>(
+    file: &PeFile<'d, Pe, &'d [u8]>,
+    image_id: ImageId,
+    max_symbols: usize,
+) -> Result<Vec<SymbolRecord>, RavelError>
+where
+    Pe: ImageNtHeaders,
+{
+    let directories = file.data_directories();
+    let sections = file.section_table();
+    let Some(table) = directories
+        .delay_load_import_table(file.data(), &sections)
+        .map_err(|error| parse_err(format!("pe delay-load import directory: {error}")))?
+    else {
+        return Ok(Vec::new());
+    };
+
+    let mut symbols = Vec::new();
+    let mut descriptors = table
+        .descriptors()
+        .map_err(|error| parse_err(format!("pe delay-load descriptors: {error}")))?;
+    while let Some(descriptor) = descriptors
+        .next()
+        .map_err(|error| parse_err(format!("pe delay-load descriptor: {error}")))?
+    {
+        let library = table
+            .name(descriptor.dll_name_rva.get(LE))
+            .map_err(|error| parse_err(format!("pe delay-load library name: {error}")))?;
+        let library = String::from_utf8_lossy(library).into_owned();
+
+        let mut thunk_rva = descriptor.import_name_table_rva.get(LE);
+        if thunk_rva == 0 {
+            thunk_rva = descriptor.import_address_table_rva.get(LE);
+        }
+        let mut thunks = table
+            .thunks(thunk_rva)
+            .map_err(|error| parse_err(format!("pe delay-load thunks: {error}")))?;
+        while let Some(thunk) = thunks
+            .next::<Pe>()
+            .map_err(|error| parse_err(format!("pe delay-load thunk: {error}")))?
+        {
+            if symbols.len() >= max_symbols {
+                return Err(RavelError::Limit {
+                    resource: "pe delay-import symbols",
+                    limit: max_symbols as u64,
+                    observed: symbols.len() as u64 + 1,
+                });
+            }
+            let name = if thunk.is_ordinal() {
+                format!("Ordinal#{}", thunk.ordinal())
+            } else {
+                let (_hint, raw_name) = table
+                    .hint_name(thunk.address())
+                    .map_err(|error| parse_err(format!("pe delay-load hint/name: {error}")))?;
+                let name = String::from_utf8_lossy(raw_name).into_owned();
+                if name.is_empty() {
+                    continue;
+                }
+                name
+            };
+            symbols.push(SymbolRecord {
+                image_id,
+                rva: None,
+                name,
+                demangled: None,
+                kind: "function".into(),
+                binding: "delay-import".into(),
+                meta: parser_meta(
+                    "pe",
+                    VERSION,
+                    Confidence::Confirmed,
+                    &format!("pe delay-load import directory ({library})"),
+                ),
+            });
+        }
+    }
+    Ok(symbols)
 }
 
 fn pe_image_base<'d>(file: &object::File<'d, &'d [u8]>) -> u64 {
@@ -203,6 +283,19 @@ impl BinaryFormat for PeFormat {
                 meta: parser_meta("pe", VERSION, Confidence::Confirmed, "pe import directory"),
             });
         }
+        // Delay-load imports are not returned by Object::imports(); parse the
+        // delay-load data directory explicitly and keep them distinct.
+        let max_delay_symbols = usize::try_from(limits.max_symbols).unwrap_or(usize::MAX);
+        let delay_symbols = match &file {
+            object::File::Pe32(pe_file) => {
+                delay_import_symbols(pe_file, image_id, max_delay_symbols)?
+            }
+            object::File::Pe64(pe_file) => {
+                delay_import_symbols(pe_file, image_id, max_delay_symbols)?
+            }
+            _ => Vec::new(),
+        };
+        symbols.extend(delay_symbols);
         // Exports.
         for exp in file.exports().map_err(|e| parse_err(format!("pe exports: {e}")))? {
             let name = String::from_utf8_lossy(exp.name()).into_owned();
@@ -264,6 +357,77 @@ impl BinaryFormat for PeFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn delay_load_pe_fixture() -> Vec<u8> {
+        let mut bytes = vec![0u8; 0x400];
+        bytes[0] = b'M';
+        bytes[1] = b'Z';
+        bytes[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
+
+        let coff = 0x84;
+        bytes[coff..coff + 2].copy_from_slice(&0x8664u16.to_le_bytes());
+        bytes[coff + 2..coff + 4].copy_from_slice(&1u16.to_le_bytes());
+        bytes[coff + 16..coff + 18].copy_from_slice(&240u16.to_le_bytes());
+
+        let opt = coff + 20;
+        bytes[opt..opt + 2].copy_from_slice(&0x020bu16.to_le_bytes());
+        bytes[opt + 24..opt + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
+        bytes[opt + 32..opt + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+        bytes[opt + 36..opt + 40].copy_from_slice(&0x200u32.to_le_bytes());
+        bytes[opt + 56..opt + 60].copy_from_slice(&0x2000u32.to_le_bytes());
+        bytes[opt + 60..opt + 64].copy_from_slice(&0x200u32.to_le_bytes());
+        bytes[opt + 108..opt + 112].copy_from_slice(&16u32.to_le_bytes());
+        let delay_dir = opt + 112 + 13 * 8;
+        bytes[delay_dir..delay_dir + 4].copy_from_slice(&0x1000u32.to_le_bytes());
+        bytes[delay_dir + 4..delay_dir + 8].copy_from_slice(&0x100u32.to_le_bytes());
+
+        let sec = opt + 240;
+        bytes[sec..sec + 8].copy_from_slice(b".idata\0\0");
+        bytes[sec + 8..sec + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        bytes[sec + 12..sec + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        bytes[sec + 16..sec + 20].copy_from_slice(&0x200u32.to_le_bytes());
+        bytes[sec + 20..sec + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        bytes[sec + 36..sec + 40].copy_from_slice(&0x4000_0040u32.to_le_bytes());
+
+        let raw = 0x200usize;
+        // Delay-load descriptor at RVA 0x1000.
+        let desc = raw;
+        bytes[desc..desc + 4].copy_from_slice(&1u32.to_le_bytes());
+        bytes[desc + 4..desc + 8].copy_from_slice(&0x1040u32.to_le_bytes());
+        bytes[desc + 12..desc + 16].copy_from_slice(&0x1080u32.to_le_bytes());
+        bytes[desc + 16..desc + 20].copy_from_slice(&0x1060u32.to_le_bytes());
+        // Null descriptor follows at desc + 32 (already zeroed).
+        bytes[raw + 0x40..raw + 0x40 + 12].copy_from_slice(b"DELAYED.dll\0");
+        // Import name table at RVA 0x1060: two PE32+ thunks, then null.
+        bytes[raw + 0x60..raw + 0x68].copy_from_slice(&0x10a0u64.to_le_bytes());
+        bytes[raw + 0x68..raw + 0x70].copy_from_slice(&0x10b8u64.to_le_bytes());
+        // Hint/name strings.
+        bytes[raw + 0xa0..raw + 0xa2].copy_from_slice(&3u16.to_le_bytes());
+        bytes[raw + 0xa2..raw + 0xa2 + 11].copy_from_slice(b"DelayFirst\0");
+        bytes[raw + 0xb8..raw + 0xba].copy_from_slice(&7u16.to_le_bytes());
+        bytes[raw + 0xba..raw + 0xba + 12].copy_from_slice(b"DelaySecond\0");
+        bytes
+    }
+
+    #[test]
+    fn parses_delay_load_imports_as_delay_import_symbols() {
+        let parsed = PeFormat
+            .parse(
+                ImageId::new(),
+                AddressSpaceId::new(),
+                &delay_load_pe_fixture(),
+                &Limits::default(),
+            )
+            .expect("delay-load PE fixture");
+        let delay: Vec<_> = parsed
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.binding == "delay-import")
+            .map(|symbol| symbol.name.as_str())
+            .collect();
+        assert_eq!(delay, ["DelayFirst", "DelaySecond"]);
+    }
 
     #[test]
     fn sniff_mz_and_coff() {

@@ -368,6 +368,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "binary-wasm"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -20,6 +20,8 @@ pub const MAX_DAP_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_DAP_HEADER_BYTES: usize = 4096;
 /// Maximum command arguments accepted by one adapter specification.
 pub const MAX_COMMAND_ARGUMENTS: usize = 128;
+/// Maximum DAP events retained by one client while awaiting responses.
+pub const MAX_DAP_EVENTS: usize = 10_000;
 
 /// A DAP JSON envelope after framing has been removed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -169,6 +171,11 @@ impl<T: DapTransport> DapClient<T> {
                     .ok_or_else(|| AdapterError::InvalidMessage("DAP message type is missing".into()))?;
                 match message_type {
                     "event" => {
+                        if self.events.len() >= MAX_DAP_EVENTS {
+                            return Err(AdapterError::Limit(
+                                "DAP retained event cap exceeded".into(),
+                            ));
+                        }
                         self.events.push(
                             serde_json::from_value(value)
                                 .map_err(|error| AdapterError::Json(error.to_string()))?,
@@ -180,6 +187,10 @@ impl<T: DapTransport> DapClient<T> {
                         if response.request_seq == request.seq {
                             return Ok(response);
                         }
+                        return Err(AdapterError::InvalidMessage(format!(
+                            "DAP response request_seq {} does not match outstanding request {}",
+                            response.request_seq, request.seq
+                        )));
                     }
                     _ => {
                         return Err(AdapterError::InvalidMessage(
@@ -385,15 +396,17 @@ pub struct ProbeResult {
 }
 
 /// Probe a backend without claiming protocol support from mere installation.
+///
+/// A found executable records its version but stays `NotAssessed`: support
+/// requires tested protocol evidence for the exact platform/architecture,
+/// never mere presence on PATH (PHASE-15 capability honesty gate).
 pub fn probe_backend<P: ToolProbe>(backend: BackendKind, probe: &P) -> ProbeResult {
     let spec = command_spec(backend);
     let version = (!spec.executable.is_empty())
         .then(|| probe.probe(&spec.executable))
         .flatten();
     let status = match &version {
-        Some(version) => CapabilityStatus::Supported {
-            tested_with: version.clone(),
-        },
+        Some(_) => CapabilityStatus::NotAssessed,
         None => CapabilityStatus::Unavailable {
             reason: spec.install_hint,
         },
@@ -406,9 +419,9 @@ pub fn probe_backend<P: ToolProbe>(backend: BackendKind, probe: &P) -> ProbeResu
     }
 }
 
-/// Build an explicit capability matrix from probe results. Installed tools
-/// only unlock the protocol-level capabilities listed here; unsupported
-/// platform/architecture claims remain absent or `NotAssessed`.
+/// Build an explicit capability matrix from probe results. Probe outcome is
+/// copied per cell (installed-but-untested stays `NotAssessed`); cells are
+/// never promoted to `Supported` without tested protocol evidence.
 pub fn capability_matrix(
     platform: HostPlatform,
     arch: TargetArch,
@@ -525,7 +538,8 @@ mod tests {
             TargetArch::X86_64,
             &[gdb.clone(), lldb.clone()],
         );
-        assert!(matches!(gdb.status, CapabilityStatus::Supported { .. }));
+        assert_eq!(gdb.status, CapabilityStatus::NotAssessed);
+        assert_eq!(gdb.version.as_deref(), Some("14.2"));
         assert!(matches!(lldb.status, CapabilityStatus::Unavailable { .. }));
         assert!(matches!(
             matrix.status(
@@ -536,6 +550,55 @@ mod tests {
             ),
             CapabilityStatus::Unavailable { .. }
         ));
+        assert_eq!(
+            matrix.status(
+                BackendKind::Gdb,
+                HostPlatform::Linux,
+                TargetArch::X86_64,
+                Capability::Launch
+            ),
+            CapabilityStatus::NotAssessed,
+            "installed must not be promoted to tested/support"
+        );
+    }
+
+    #[test]
+    fn dap_client_rejects_response_with_unknown_request_seq() {
+        let stale = serde_json::json!({
+            "seq": 9,
+            "type": "response",
+            "request_seq": 99,
+            "command": "initialize",
+            "success": true
+        });
+        let fixture = FixtureTransport {
+            writes: Vec::new(),
+            reads: vec![DapCodec::encode(&stale).expect("stale")],
+        };
+        let mut client = DapClient::new(fixture);
+        assert!(client.request("initialize", None).is_err());
+    }
+
+    #[test]
+    fn dap_client_caps_retained_events() {
+        let mut chunk = Vec::new();
+        for seq in 0..=MAX_DAP_EVENTS {
+            let event = serde_json::json!({
+                "seq": seq + 100,
+                "type": "event",
+                "event": "stopped"
+            });
+            chunk.extend(DapCodec::encode(&event).expect("event"));
+        }
+        let fixture = FixtureTransport {
+            writes: Vec::new(),
+            reads: vec![chunk],
+        };
+        let mut client = DapClient::new(fixture);
+        assert!(
+            matches!(client.request("threads", None), Err(AdapterError::Limit(_))),
+            "event flood must hit the retention cap"
+        );
     }
 
     struct FixtureTransport {

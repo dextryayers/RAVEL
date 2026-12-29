@@ -1905,6 +1905,7 @@ dependencies = [
  "app-domain",
  "architecture-arm",
  "architecture-core",
+ "architecture-riscv",
  "architecture-x86",
  "disassembler",
  "serde",

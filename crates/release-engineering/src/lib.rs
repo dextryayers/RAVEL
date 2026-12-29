@@ -23,16 +23,72 @@ pub enum ReleaseChannel {
     Stable,
 }
 
-/// Supported release target platform.
+/// Supported desktop release target platform.
+///
+/// The matrix covers current 32-bit and 64-bit x86 Windows builds, Linux
+/// i686/x86-64/AArch64 builds, and both Intel and Apple Silicon macOS builds.
+/// A target being modelled here is not evidence that a platform runner has
+/// produced or installed an artifact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TargetPlatform {
-    /// Linux x86-64.
-    LinuxX64,
-    /// Windows x86-64.
+    /// Windows 32-bit x86 (`i686-pc-windows-msvc`).
+    WindowsI686,
+    /// Windows x86-64 (`x86_64-pc-windows-msvc`).
     WindowsX64,
-    /// macOS Apple Silicon.
+    /// Windows AArch64 (`aarch64-pc-windows-msvc`).
+    WindowsArm64,
+    /// Linux 32-bit x86 (`i686-unknown-linux-gnu`).
+    LinuxI686,
+    /// Linux x86-64 (`x86_64-unknown-linux-gnu`).
+    LinuxX64,
+    /// Linux AArch64 (`aarch64-unknown-linux-gnu`).
+    LinuxArm64,
+    /// macOS Intel (`x86_64-apple-darwin`).
+    MacosX64,
+    /// macOS Apple Silicon (`aarch64-apple-darwin`).
     MacosArm64,
+}
+
+impl TargetPlatform {
+    /// Every desktop target in the release matrix.
+    pub const ALL_DESKTOP: [Self; 8] = [
+        Self::WindowsI686,
+        Self::WindowsX64,
+        Self::WindowsArm64,
+        Self::LinuxI686,
+        Self::LinuxX64,
+        Self::LinuxArm64,
+        Self::MacosX64,
+        Self::MacosArm64,
+    ];
+
+    /// Canonical Rust target triple for this platform.
+    pub const fn triple(self) -> &'static str {
+        match self {
+            Self::WindowsI686 => "i686-pc-windows-msvc",
+            Self::WindowsX64 => "x86_64-pc-windows-msvc",
+            Self::WindowsArm64 => "aarch64-pc-windows-msvc",
+            Self::LinuxI686 => "i686-unknown-linux-gnu",
+            Self::LinuxX64 => "x86_64-unknown-linux-gnu",
+            Self::LinuxArm64 => "aarch64-unknown-linux-gnu",
+            Self::MacosX64 => "x86_64-apple-darwin",
+            Self::MacosArm64 => "aarch64-apple-darwin",
+        }
+    }
+
+    /// Parse one canonical desktop target triple.
+    pub fn from_triple(triple: &str) -> Result<Self, ReleaseError> {
+        Self::ALL_DESKTOP
+            .into_iter()
+            .find(|platform| platform.triple() == triple)
+            .ok_or_else(|| ReleaseError::UnknownTargetTriple(triple.to_owned()))
+    }
+
+    /// Whether this is a 32-bit x86 desktop target.
+    pub const fn is_32_bit(self) -> bool {
+        matches!(self, Self::WindowsI686 | Self::LinuxI686)
+    }
 }
 
 /// Compact semantic release version.
@@ -546,6 +602,8 @@ pub enum ReleaseError {
     UnsafeSupportPath,
     /// Support-bundle digest does not match its entries.
     SupportIntegrity,
+    /// Target triple is outside the supported desktop matrix.
+    UnknownTargetTriple(String),
 }
 
 impl fmt::Display for ReleaseError {
@@ -560,6 +618,9 @@ impl fmt::Display for ReleaseError {
             Self::SupportLimit => formatter.write_str("support bundle limits must be greater than zero"),
             Self::UnsafeSupportPath => formatter.write_str("unsafe support bundle path"),
             Self::SupportIntegrity => formatter.write_str("support bundle integrity verification failed"),
+            Self::UnknownTargetTriple(value) => {
+                write!(formatter, "unsupported desktop target triple {value:?}")
+            }
         }
     }
 }
@@ -647,6 +708,34 @@ mod tests {
         assert!(!decision.approved);
         assert!(decision.reasons.iter().any(|reason| reason.contains("expired")));
         assert!(decision.reasons.iter().any(|reason| reason.contains("signature")));
+    }
+
+    #[test]
+    fn desktop_platform_matrix_covers_windows_linux_and_macos_architectures() {
+        let expected = [
+            (TargetPlatform::WindowsI686, "i686-pc-windows-msvc"),
+            (TargetPlatform::WindowsX64, "x86_64-pc-windows-msvc"),
+            (TargetPlatform::WindowsArm64, "aarch64-pc-windows-msvc"),
+            (TargetPlatform::LinuxI686, "i686-unknown-linux-gnu"),
+            (TargetPlatform::LinuxX64, "x86_64-unknown-linux-gnu"),
+            (TargetPlatform::LinuxArm64, "aarch64-unknown-linux-gnu"),
+            (TargetPlatform::MacosX64, "x86_64-apple-darwin"),
+            (TargetPlatform::MacosArm64, "aarch64-apple-darwin"),
+        ];
+        assert_eq!(TargetPlatform::ALL_DESKTOP.len(), expected.len());
+        for (platform, triple) in expected {
+            assert_eq!(platform.triple(), triple);
+            assert_eq!(TargetPlatform::from_triple(triple), Ok(platform));
+            assert!(TargetPlatform::ALL_DESKTOP.contains(&platform));
+        }
+        assert!(TargetPlatform::WindowsI686.is_32_bit());
+        assert!(TargetPlatform::LinuxI686.is_32_bit());
+        assert!(!TargetPlatform::WindowsX64.is_32_bit());
+        assert!(!TargetPlatform::MacosArm64.is_32_bit());
+        assert!(matches!(
+            TargetPlatform::from_triple("riscv64gc-unknown-linux-gnu"),
+            Err(ReleaseError::UnknownTargetTriple(_))
+        ));
     }
 
     #[test]

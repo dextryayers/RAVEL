@@ -24,6 +24,20 @@ FORBIDDEN: dict[str, set[str]] = {
     "plugin-api": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
     "app-core": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "app-services"},
     "app-services": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+    # Format seam: trait crate has no parser deps; impls own object/gimli only.
+    "binary-formats": {"tauri", "object", "gimli", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "capstone", "iced-x86"},
+    "binary-elf": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},
+    "binary-pe": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio", "gimli"},
+    "binary-mach-o": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio", "gimli"},
+    "binary-firmware": {"tauri", "object", "gimli", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "capstone", "iced-x86"},
+    "binary-loader": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "tokio"},
+    # Architecture seam (PHASE-03): core is vendor-free; providers own their decoder.
+    "architecture-core": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86"},
+    "architecture-x86": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone"},
+    "architecture-arm": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "iced-x86"},
+    "architecture-riscv": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "iced-x86"},
+    "architecture-misc": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "iced-x86"},
+    "disassembler": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86"},
 }
 # Crates allowed to depend on Tauri (the shell only).
 TAURI_ALLOWED = {"ravel-tauri-app"}

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "RAVEL main window (PLAN App. J.4): core defaults + scoped dialog open only. No shell execution, no fs-write capability for the WebView; folder picking is wrapped by the app's own pick_project_dir command.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

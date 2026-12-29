@@ -2,7 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 use shared_types::{AddrRef, Confidence, FactMeta, RavelError, Rva};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// Backend capability declaration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +175,81 @@ impl BackendConfig {
 pub fn discover_executable(path: impl AsRef<Path>) -> Option<PathBuf> {
     let path = path.as_ref();
     path.is_file().then(|| path.to_path_buf())
+}
+
+/// Run a backend command without shell interpolation and with bounded output.
+pub fn run_bounded(
+    program: &Path,
+    args: &[OsString],
+    policy: &ResourcePolicy,
+) -> Result<Vec<u8>, RavelError> {
+    policy.validate()?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| RavelError::Backend {
+            name: program.display().to_string(),
+            msg: e.to_string(),
+        })?;
+    let stdout = child.stdout.take().ok_or_else(|| RavelError::Internal {
+        bug: "backend stdout pipe unavailable".into(),
+    })?;
+    let stderr = child.stderr.take().ok_or_else(|| RavelError::Internal {
+        bug: "backend stderr pipe unavailable".into(),
+    })?;
+    let max_output = policy.max_output_bytes;
+    let stdout_reader = thread::spawn(move || {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        stdout.take((max_output.saturating_add(1)) as u64).read_to_end(&mut bytes).ok();
+        bytes
+    });
+    let stderr_reader = thread::spawn(move || {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        stderr.take((max_output.saturating_add(1)) as u64).read_to_end(&mut bytes).ok();
+        bytes
+    });
+    let deadline = Instant::now() + Duration::from_millis(policy.timeout_ms);
+    loop {
+        if child.try_wait()?.is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            return Err(RavelError::Timeout {
+                after_ms: policy.timeout_ms,
+            });
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let status = child.wait()?;
+    let stdout = stdout_reader.join().map_err(|_| RavelError::Internal {
+        bug: "backend stdout reader panicked".into(),
+    })?;
+    let stderr = stderr_reader.join().map_err(|_| RavelError::Internal {
+        bug: "backend stderr reader panicked".into(),
+    })?;
+    if stdout.len() > max_output || stderr.len() > max_output {
+        return Err(RavelError::Limit {
+            resource: "backend_output_bytes",
+            limit: max_output as u64,
+            observed: stdout.len().max(stderr.len()) as u64,
+        });
+    }
+    if !status.success() {
+        return Err(RavelError::Backend {
+            name: program.display().to_string(),
+            msg: String::from_utf8_lossy(&stderr).trim().to_string(),
+        });
+    }
+    Ok(stdout)
 }
 
 /// Resolve conflicts while preserving analyst facts over backend facts.

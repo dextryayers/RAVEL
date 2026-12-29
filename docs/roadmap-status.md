@@ -28,7 +28,11 @@ refreshed; **PHASE-03** analyst-owned graph facts survive re-publication (versio
 disassembly publishes progress events and audits failures as well as successes;
 **PHASE-04** native handle façade + seam benchmark delivered (native only wins on
 heavier kernels — see SPIKE-8), CI runs the native smoke on all three OS hosts;
-**PHASE-05** mutation fuzz-smoke extended from ELF to PE + Mach-O fixtures.
+**PHASE-05** mutation fuzz-smoke extended from ELF to PE + Mach-O fixtures;
+**PHASE-06** RISC-V compressed/pseudo jump flow classes and Thumb conditional
+branches (`bhi`/`ble`/…) classified precisely; **PHASE-07** MIPS ALU/load/store
+lifter subset landed (control transfers stay visible SideEffects pending the
+delay-slot block model).
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

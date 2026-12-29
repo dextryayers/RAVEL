@@ -52,6 +52,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "analysis-controlflow"
+version = "0.1.0"
+dependencies = [
+ "intermediate-representation",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
+name = "analysis-dataflow"
+version = "0.1.0"
+dependencies = [
+ "analysis-controlflow",
+ "intermediate-representation",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
+name = "analysis-static"
+version = "0.1.0"
+dependencies = [
+ "app-domain",
+ "architecture-core",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
+name = "analysis-types"
+version = "0.1.0"
+dependencies = [
+ "app-domain",
+ "intermediate-representation",
+ "serde",
+ "serde_json",
+ "shared-types",
+]
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -91,9 +131,12 @@ dependencies = [
 name = "app-services"
 version = "0.1.0"
 dependencies = [
+ "analysis-controlflow",
  "app-core",
  "app-domain",
+ "decompiler-core",
  "event-system",
+ "intermediate-representation",
  "serde",
  "serde_json",
  "shared-types",
@@ -712,6 +755,47 @@ dependencies = [
  "libc",
  "libdbus-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "decompiler-adapter-ghidra"
+version = "0.1.0"
+dependencies = [
+ "decompiler-core",
+ "serde",
+ "serde_json",
+ "shared-types",
+]
+
+[[package]]
+name = "decompiler-adapter-rizin"
+version = "0.1.0"
+dependencies = [
+ "decompiler-core",
+ "serde_json",
+ "shared-types",
+]
+
+[[package]]
+name = "decompiler-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "shared-types",
+]
+
+[[package]]
+name = "decompiler-native"
+version = "0.1.0"
+dependencies = [
+ "analysis-controlflow",
+ "analysis-types",
+ "decompiler-core",
+ "intermediate-representation",
+ "serde",
+ "serde_json",
+ "shared-types",
 ]
 
 [[package]]
@@ -2556,6 +2640,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "program-graph"
+version = "0.1.0"
+dependencies = [
+ "app-domain",
+ "intermediate-representation",
+ "serde",
+ "serde_json",
+ "shared-types",
+]
+
+[[package]]
 name = "project-store"
 version = "0.1.0"
 dependencies = [
@@ -2812,6 +2907,16 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "search-index"
+version = "0.1.0"
+dependencies = [
+ "app-domain",
+ "intermediate-representation",
+ "serde",
+ "shared-types",
+]
 
 [[package]]
 name = "selectors"

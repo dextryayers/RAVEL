@@ -1,0 +1,12 @@
+[package]
+name = "scripting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL bounded automation scripting policy and runner seam"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

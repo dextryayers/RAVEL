@@ -28,6 +28,7 @@ members = [
     "crates/analysis-types",
     "crates/program-graph",
     "crates/search-index",
+    "crates/decompiler-core",
     "crates/app-core",
     "crates/app-services",
     "desktop/tauri-app",
@@ -64,6 +65,7 @@ default-members = [
     "crates/analysis-types",
     "crates/program-graph",
     "crates/search-index",
+    "crates/decompiler-core",
     "crates/app-core",
     "crates/app-services",
 ]

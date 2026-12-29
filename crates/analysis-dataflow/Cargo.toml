@@ -1,0 +1,15 @@
+[package]
+name = "analysis-dataflow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+analysis-controlflow = { path = "../analysis-controlflow" }
+intermediate-representation = { path = "../intermediate-representation" }
+serde.workspace = true
+shared-types = { path = "../shared-types" }
+
+[lints]
+workspace = true

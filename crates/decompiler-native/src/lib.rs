@@ -99,12 +99,28 @@ pub fn simplify_value(value: Value) -> (Value, bool) {
                 Value::Var(VarNode::Const { value: right, .. }),
             ) = (&lhs, &rhs)
             {
+                // Fold modulo the operand width: a 32-bit add must wrap at
+                // 32 bits, never produce a wider phantom value.
+                let mask = |value: u128| -> u128 {
+                    if *width >= 128 {
+                        value
+                    } else if *width == 0 {
+                        0
+                    } else {
+                        value & ((1u128 << *width) - 1)
+                    }
+                };
+                let (left, right) = (mask(*left), mask(*right));
                 let folded = match op {
-                    BinOp::Add => Some(left.wrapping_add(*right)),
-                    BinOp::Sub => Some(left.wrapping_sub(*right)),
-                    BinOp::And => Some(left & right),
-                    BinOp::Or => Some(left | right),
-                    BinOp::Xor => Some(left ^ right),
+                    BinOp::Add => Some(mask(left.wrapping_add(right))),
+                    BinOp::Sub => Some(mask(left.wrapping_sub(right))),
+                    BinOp::Mul => Some(mask(left.wrapping_mul(right))),
+                    BinOp::And => Some(mask(left & right)),
+                    BinOp::Or => Some(mask(left | right)),
+                    BinOp::Xor => Some(mask(left ^ right)),
+                    BinOp::Shl if right < 128 => Some(mask(left << right)),
+                    BinOp::Shr if right < 128 => Some(mask(left >> right)),
+                    BinOp::Shr => Some(0),
                     _ => None,
                 };
                 if let Some(value) = folded {
@@ -128,8 +144,41 @@ pub fn simplify_value(value: Value) -> (Value, bool) {
             )
         }
         Value::UnaryOp { op, value } => {
-            let (value, changed) = simplify_value(*value);
-            (Value::UnaryOp { op, value: Box::new(value) }, changed)
+            let (inner, changed) = simplify_value(*value);
+            if let Value::Var(VarNode::Const { value: bits, width, signed }) = &inner {
+                let mask = |v: u128| -> u128 {
+                    if *width >= 128 {
+                        v
+                    } else if *width == 0 {
+                        0
+                    } else {
+                        v & ((1u128 << *width) - 1)
+                    }
+                };
+                let folded = match op {
+                    intermediate_representation::UnaryOp::Not => Some(mask(!bits)),
+                    intermediate_representation::UnaryOp::Neg => {
+                        Some(mask(0u128.wrapping_sub(*bits)))
+                    }
+                    intermediate_representation::UnaryOp::IsZero => {
+                        Some(u128::from(*bits == 0))
+                    }
+                    intermediate_representation::UnaryOp::IsNotZero => {
+                        Some(u128::from(*bits != 0))
+                    }
+                };
+                if let Some(value) = folded {
+                    return (
+                        Value::Var(VarNode::Const {
+                            value,
+                            width: *width,
+                            signed: *signed,
+                        }),
+                        true,
+                    );
+                }
+            }
+            (Value::UnaryOp { op, value: Box::new(inner) }, changed)
         }
         Value::Cast { cast, to_width, from } => {
             let (from, changed) = simplify_value(*from);
@@ -231,8 +280,31 @@ fn render_op(op: &IrOp, simplified: &mut usize) -> String {
         IrOp::Copy { dst, src } => format!("{} = {};", var_name(dst), render_value(src, simplified)),
         IrOp::Load { dst, src } => format!("{} = *{};", var_name(dst), render_value(src, simplified)),
         IrOp::Store { dst, src } => format!("*{} = {};", render_value(dst, simplified), render_value(src, simplified)),
-        IrOp::Call { target, .. } => format!("call {:?};", target),
-        IrOp::Branch { target, .. } => format!("goto {};", target),
+        IrOp::Call { target, args, rets, .. } => {
+            let callee = match target {
+                intermediate_representation::CallTarget::Direct(addr) => {
+                    format!("sub_{:x}", addr.rva.as_u64())
+                }
+                intermediate_representation::CallTarget::Import { name, .. } => name.clone(),
+                intermediate_representation::CallTarget::Indirect(value) => {
+                    render_value(value, simplified)
+                }
+            };
+            let arg_text = args
+                .iter()
+                .map(|arg| render_value(arg, simplified))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let call_text = format!("{callee}({arg_text})");
+            match rets.first() {
+                Some(dst) => format!("{} = call {};", var_name(dst), call_text),
+                None => format!("call {};", call_text),
+            }
+        }
+        IrOp::Branch { cond, target } => match cond {
+            Some(cond) => format!("if ({}) goto {};", render_value(cond, simplified), target),
+            None => format!("goto {};", target),
+        },
         IrOp::Return { values } => {
             if let Some(value) = values.first() {
                 format!("return {};", render_value(value, simplified))
@@ -245,6 +317,24 @@ fn render_op(op: &IrOp, simplified: &mut usize) -> String {
     }
 }
 
+fn binop_symbol(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mul => "*",
+        BinOp::SDiv | BinOp::UDiv => "/",
+        BinOp::And => "&",
+        BinOp::Or => "|",
+        BinOp::Xor => "^",
+        BinOp::Shl => "<<",
+        BinOp::Shr | BinOp::AShr => ">>",
+        BinOp::Eq => "==",
+        BinOp::Ne => "!=",
+        BinOp::Ult | BinOp::Slt => "<",
+        BinOp::Ule | BinOp::Sle => "<=",
+    }
+}
+
 fn render_value(value: &Value, simplified: &mut usize) -> String {
     let (value, changed) = simplify_value(value.clone());
     if changed {
@@ -252,8 +342,16 @@ fn render_value(value: &Value, simplified: &mut usize) -> String {
     }
     match value {
         Value::Var(var) => var_name(&var),
-        Value::BinOp { op, lhs, rhs } => format!("({} {:?} {})", render_value(&lhs, simplified), op, render_value(&rhs, simplified)),
-        Value::UnaryOp { op, value } => format!("{:?}({})", op, render_value(&value, simplified)),
+        Value::BinOp { op, lhs, rhs } => format!("({} {} {})", render_value(&lhs, simplified), binop_symbol(op), render_value(&rhs, simplified)),
+        Value::UnaryOp { op, value } => {
+            let inner = render_value(&value, simplified);
+            match op {
+                intermediate_representation::UnaryOp::Not => format!("~{inner}"),
+                intermediate_representation::UnaryOp::Neg => format!("-{inner}"),
+                intermediate_representation::UnaryOp::IsZero => format!("({inner} == 0)"),
+                intermediate_representation::UnaryOp::IsNotZero => format!("({inner} != 0)"),
+            }
+        }
         Value::Cast { to_width, from, .. } => format!("cast{to_width}({})", render_value(&from, simplified)),
     }
 }
@@ -321,6 +419,92 @@ mod tests {
             &pseudo.provenance.provenance,
             shared_types::Provenance::Backend { version, .. } if version == "m1-m5"
         ));
+    }
+
+    fn entry_function(blocks: Vec<IrBlock>) -> IrFunction {
+        IrFunction {
+            id: FunctionId::new(),
+            entry: AddrRef::new(ImageId::new(), AddressSpaceId::new(), Rva(0x1000)),
+            blocks,
+            params: vec![],
+            returns: vec![],
+            var_confidence: Confidence::Medium,
+            diagnostics: vec![],
+        }
+    }
+
+    #[test]
+    fn conditional_branch_and_call_render_semantically() {
+        use intermediate_representation::{BinOp, CallTarget, Value as IrValue, VarNode as Vn};
+        let param = Vn::Param { index: 0, width: 64 };
+        let function = entry_function(vec![
+            IrBlock {
+                id: BlockId(0),
+                start_rva: Rva(0x1000),
+                instrs: vec![
+                    IrOp::Call {
+                        target: CallTarget::Direct(AddrRef::new(
+                            ImageId::new(),
+                            AddressSpaceId::new(),
+                            Rva(0x2000),
+                        )),
+                        args: vec![IrValue::var(param.clone())],
+                        rets: vec![],
+                        noreturn: false,
+                    },
+                    IrOp::Branch {
+                        cond: Some(IrValue::BinOp {
+                            op: BinOp::Eq,
+                            lhs: Box::new(IrValue::var(param)),
+                            rhs: Box::new(IrValue::const_u(0, 64)),
+                        }),
+                        target: BlockId(1),
+                    },
+                ],
+                succ: vec![BlockId(1)],
+                pred: vec![],
+            },
+            IrBlock {
+                id: BlockId(1),
+                start_rva: Rva(0x1010),
+                instrs: vec![IrOp::Return { values: vec![] }],
+                succ: vec![],
+                pred: vec![],
+            },
+        ]);
+        let (pseudo, _report) = decompile_native(&function, None).expect("native");
+        assert!(pseudo.text.contains("if ("), "conditional branch must render its condition:\n{}", pseudo.text);
+        assert!(pseudo.text.contains("sub_2000(arg0)"), "call must render target+args:\n{}", pseudo.text);
+        assert!(!pseudo.text.contains("Direct("), "debug enum leak:\n{}", pseudo.text);
+    }
+
+    #[test]
+    fn simplify_masks_to_width_and_folds_more_ops() {
+        use intermediate_representation::{BinOp as B, UnaryOp as U, Value as V};
+        let c = |value: u128, width: u32| V::Var(VarNode::Const { value, width, signed: false });
+        let bin = |op: B, lhs: Value, rhs: Value| Value::BinOp {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        };
+        // 32-bit wraparound: 0xFFFF_FFFF + 1 == 0 (not a 33-bit value).
+        let (value, changed) = simplify_value(bin(B::Add, c(0xFFFF_FFFF, 32), c(1, 32)));
+        assert!(changed);
+        assert_eq!(value, c(0, 32));
+        let (value, _) = simplify_value(bin(B::Mul, c(6, 64), c(7, 64)));
+        assert_eq!(value, c(42, 64));
+        let (value, _) = simplify_value(bin(B::Shl, c(1, 64), c(4, 64)));
+        assert_eq!(value, c(16, 64));
+        let (value, _) = simplify_value(Value::UnaryOp {
+            op: U::Not,
+            value: Box::new(c(0, 8)),
+        });
+        assert_eq!(value, c(0xFF, 8));
+        let (value, _) = simplify_value(Value::UnaryOp {
+            op: U::Neg,
+            value: Box::new(c(1, 8)),
+        });
+        assert_eq!(value, c(0xFF, 8));
     }
 
     #[test]

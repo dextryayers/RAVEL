@@ -1,0 +1,16 @@
+[package]
+name = "binary-mach-o"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL Mach-O 32/64 + fat parser over the object crate (slice selection, symbols/imports)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+binary-formats = { path = "../binary-formats" }
+object = { version = "0.36", features = ["std", "read"] }
+serde.workspace = true

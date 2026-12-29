@@ -11,6 +11,7 @@ import {
   isImageDetailDto,
   isImageSummaryList,
   isImportedImageList,
+  isInvestigationDto,
   isMcpJsonRpcResponse,
   isPingResponse,
   isProjectDto,
@@ -20,6 +21,7 @@ import {
   type ImageDetailDto,
   type ImageSummaryDto,
   type ImportedImageDto,
+  type InvestigationDto,
   type McpJsonRpcRequest,
   type McpJsonRpcResponse,
   type PingResponse,
@@ -216,6 +218,15 @@ export class IpcClient {
       "mcp_dispatch",
       { request },
       isMcpJsonRpcResponse,
+    );
+  }
+
+  /** Prepare bounded evidence context without invoking an AI provider. */
+  aiPrepareBinary(imageId: string): Promise<InvestigationDto> {
+    return this.call(
+      "ai_prepare_binary",
+      { imageId },
+      isInvestigationDto,
     );
   }
 }

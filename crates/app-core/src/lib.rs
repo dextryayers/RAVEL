@@ -5,11 +5,18 @@
 //! nothing about Tauri, the frontend, Ghidra/Rizin, or LLM vendors — those are
 //! adapters over this crate (`app-services`, PHASE-08 MCP, PHASE-09 AI).
 
-use app_domain::{BinaryImage, SectionRecord, StringRecord, SymbolRecord};
+use app_domain::{BinaryImage, FunctionRecord, SectionRecord, StringRecord, SymbolRecord};
+use architecture_core::{
+    provider_id_for_arch, ArchMode, ArchitectureRegistry, Endianness,
+};
+use disassembler::{
+    function_candidates, linear_sweep, recursive_traversal, scan_pointer_tables,
+    BasicBlock, CandidateSeed, FunctionCandidate, ImageView, SeedKind, TraversalLimits,
+};
 use event_system::{DomainEvent, EventBus};
-use project_store::{ProjectDbInfo, ProjectStore};
+use project_store::{AnalysisRunRecord, BasicBlockInsert, ProjectDbInfo, ProjectStore};
 use serde::{Deserialize, Serialize};
-use shared_types::{Confidence, FactMeta, ImageId, Limits, Provenance, RavelError};
+use shared_types::{now_ms, AddrRef, Confidence, FactMeta, FunctionId, ImageId, Limits, Provenance, RavelError, RunId, Rva};
 use std::path::Path;
 use telemetry::AuditEvent;
 
@@ -18,6 +25,56 @@ pub use binary_loader::RawParams;
 /// Page size for detail listings (service DTO caps live in app-services;
 /// this is the store-page size the core walks).
 const DETAIL_PAGE: u32 = 500;
+
+/// Disassembly strategy selector (wire/service boundary).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisassemblyMode {
+    /// Full-coverage linear sweep per executable section.
+    Linear,
+    /// Recursive traversal from entry/symbol/call seeds (primary).
+    Recursive,
+}
+
+/// Outcome of one disassembly run (candidates persisted; instructions
+/// returned for the caller to page/format — DTO caps live in services).
+#[derive(Clone, Debug)]
+pub struct DisassemblyOutcome {
+    /// Run that produced these results (persisted in `analysis_run`).
+    pub run_id: RunId,
+    /// Decoded instructions (sorted).
+    pub instructions: Vec<architecture_core::Instruction>,
+    /// Total instructions decoded (== instructions.len() in PHASE-03 terms;
+    /// kept explicit for DTO honesty fields).
+    pub instruction_total: usize,
+    /// Basic blocks.
+    pub blocks: Vec<BasicBlock>,
+    /// Total blocks.
+    pub block_total: usize,
+    /// Scored function candidates (also persisted as `function_t` rows).
+    pub candidates: Vec<FunctionCandidate>,
+    /// Indirect branch/call sites with unknown targets.
+    pub unresolved_indirect: Vec<Rva>,
+    /// True when traversal hit the instruction cap.
+    pub truncated: bool,
+}
+
+/// Build the PHASE-03 architecture registry (all MVP providers).
+fn architecture_registry() -> ArchitectureRegistry {
+    let mut reg = ArchitectureRegistry::new();
+    reg.register(Box::new(architecture_x86::X86Provider::x86_64()));
+    reg.register(Box::new(architecture_x86::X86Provider::new(32)));
+    reg.register(Box::new(architecture_x86::X86Provider::new(16)));
+    reg.register(Box::new(architecture_arm::Arm64Provider));
+    reg.register(Box::new(architecture_arm::ArmProvider));
+    reg.register(Box::new(architecture_riscv::RiscvProvider::new(64)));
+    reg.register(Box::new(architecture_riscv::RiscvProvider::new(32)));
+    reg.register(Box::new(architecture_misc::MipsProvider::new(64)));
+    reg.register(Box::new(architecture_misc::MipsProvider::new(32)));
+    reg.register(Box::new(architecture_misc::PpcProvider::new(64)));
+    reg.register(Box::new(architecture_misc::PpcProvider::new(32)));
+    reg
+}
 
 /// Summary of one imported image (counts are exact store counts).
 #[derive(Clone, Debug, PartialEq)]
@@ -462,6 +519,294 @@ impl AppCore {
         }
         Ok(bytes)
     }
+
+    /// Disassemble one imported image (PHASE-03 exit: `function.*` data
+    /// end-to-end). Persists an `analysis_run` row, candidate functions,
+    /// and their basic blocks; returns the full decoded stream for the
+    /// service layer to page. Source bytes are hash-verified first.
+    pub fn disassemble(
+        &self,
+        image_id: ImageId,
+        mode: DisassemblyMode,
+        thumb: bool,
+    ) -> Result<DisassemblyOutcome, RavelError> {
+        let image = self
+            .store
+            .image(image_id)?
+            .ok_or(RavelError::NotFound {
+                what: "image",
+                id: image_id.to_string(),
+            })?;
+        let arch = image.arch.clone().ok_or_else(|| RavelError::Unsupported {
+            feature: "disassemble".into(),
+            reason: "image has no recorded architecture (raw imports need an arch parameter)"
+                .into(),
+        })?;
+        let provider_id = provider_id_for_arch(&arch).ok_or_else(|| RavelError::Unsupported {
+            feature: format!("disassemble arch {arch}"),
+            reason: "no decoder provider for this architecture in this build".into(),
+        })?;
+        let registry = architecture_registry();
+        let provider = registry.get(provider_id).ok_or_else(|| RavelError::Unsupported {
+            feature: format!("disassemble provider {provider_id}"),
+            reason: "provider not registered".into(),
+        })?;
+
+        let sections = self.store.list_sections(image_id)?;
+        let bytes = self.image_bytes(image_id)?;
+        let view = ImageView::new(&bytes, &sections);
+        let spaces = self.store.list_address_spaces(image_id)?;
+        let space_id = spaces
+            .first()
+            .map(|s| s.id)
+            .ok_or_else(|| RavelError::Internal {
+                bug: format!("image {image_id} has no address space row"),
+            })?;
+        let template = shared_types::AddrRef::new(image_id, space_id, Rva(0));
+        let arch_mode = if provider_id == "arm" && thumb {
+            ArchMode::Thumb
+        } else {
+            ArchMode::Default
+        };
+        let limits = TraversalLimits::default();
+
+        // Seeds: entry point + defined function symbols.
+        let mut seeds: Vec<CandidateSeed> = Vec::new();
+        if let Some(entry) = image.entry_rva {
+            seeds.push(CandidateSeed {
+                rva: entry,
+                kind: SeedKind::EntryPoint,
+            });
+        }
+        let sym_total = self.store.count_for_image("symbol", image_id)?;
+        let mut offset = 0u32;
+        while (offset as u64) < sym_total {
+            let page = self.store.list_symbols(image_id, DETAIL_PAGE, offset)?;
+            if page.is_empty() {
+                break;
+            }
+            for sym in &page {
+                if sym.kind == "function" {
+                    if let Some(rva) = sym.rva {
+                        seeds.push(CandidateSeed {
+                            rva,
+                            kind: SeedKind::Symbol {
+                                name: sym.name.clone(),
+                            },
+                        });
+                    }
+                }
+            }
+            offset += page.len() as u32;
+        }
+        // Data references: string starts + pointer-table scan.
+        let mut data_refs: std::collections::HashSet<Rva> = std::collections::HashSet::new();
+        let str_total = self.store.count_for_image("string_lit", image_id)?;
+        let mut offset = 0u32;
+        while (offset as u64) < str_total {
+            let page = self.store.list_strings(image_id, DETAIL_PAGE, offset)?;
+            if page.is_empty() {
+                break;
+            }
+            for s in &page {
+                data_refs.insert(s.rva);
+            }
+            offset += page.len() as u32;
+        }
+        let ptr_size = (provider.address_width() / 8) as usize;
+        let little_endian = provider.endianness() == Endianness::Little;
+        for target in scan_pointer_tables(&view, little_endian, ptr_size) {
+            data_refs.insert(target);
+            seeds.push(CandidateSeed {
+                rva: target,
+                kind: SeedKind::PointerTable,
+            });
+        }
+
+        let pass_name = match mode {
+            DisassemblyMode::Linear => "disassemble-linear",
+            DisassemblyMode::Recursive => "disassemble-recursive",
+        };
+        let mut run = AnalysisRunRecord {
+            id: RunId::new(),
+            image_id,
+            pass: pass_name.into(),
+            pass_version: 1,
+            status: "running".into(),
+            started_at_ms: now_ms(),
+            finished_at_ms: None,
+            stats_json: None,
+        };
+        self.store.insert_run(&run)?;
+
+        let alignment: u64 = if provider_id == "x86_64" { 16 } else { 4 };
+        let outcome = self.run_disassembly(
+            run.id,
+            &view,
+            provider,
+            &template,
+            &seeds,
+            &data_refs,
+            mode,
+            arch_mode,
+            &limits,
+            alignment,
+        );
+        match &outcome {
+            Ok(o) => {
+                run.status = "done".into();
+                run.finished_at_ms = Some(now_ms());
+                run.stats_json = Some(
+                    serde_json::json!({
+                        "instructions": o.instructions.len(),
+                        "blocks": o.blocks.len(),
+                        "candidates": o.candidates.len(),
+                        "unresolved_indirect": o.unresolved_indirect.len(),
+                        "truncated": o.truncated,
+                    })
+                    .to_string(),
+                );
+                let _ = self.store.finish_run(&run);
+                let _ = self.record_audit(
+                    &AuditEvent::new("analyst", pass_name, "ok")
+                        .with_tier(1)
+                        .with_detail(serde_json::json!({
+                            "image_id": image_id.to_string(),
+                            "run_id": run.id.to_string(),
+                            "instructions": o.instructions.len(),
+                            "candidates": o.candidates.len(),
+                        })),
+                );
+                self.bus.publish(DomainEvent::GraphInvalidated {
+                    image_id,
+                    affected_nodes: o.candidates.len() as u64,
+                });
+            }
+            Err(e) => {
+                run.status = "failed".into();
+                run.finished_at_ms = Some(now_ms());
+                run.stats_json = Some(serde_json::json!({"error": e.to_string()}).to_string());
+                let _ = self.store.finish_run(&run);
+            }
+        }
+        outcome.map(|o| DisassemblyOutcome {
+            run_id: run.id,
+            instruction_total: o.instructions.len(),
+            block_total: o.blocks.len(),
+            instructions: o.instructions,
+            blocks: o.blocks,
+            candidates: o.candidates,
+            unresolved_indirect: o.unresolved_indirect,
+            truncated: o.truncated,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_disassembly(
+        &self,
+        run_id: RunId,
+        view: &ImageView<'_>,
+        provider: &dyn architecture_core::ArchitectureProvider,
+        template: &AddrRef,
+        seeds: &[CandidateSeed],
+        data_refs: &std::collections::HashSet<Rva>,
+        mode: DisassemblyMode,
+        arch_mode: ArchMode,
+        limits: &TraversalLimits,
+        alignment: u64,
+    ) -> Result<DisassemblyOutcome, RavelError> {
+        let (instructions, blocks, unresolved, truncated) = match mode {
+            DisassemblyMode::Linear => {
+                let mut all = Vec::new();
+                for sec in view.executable_ranges() {
+                    let part = linear_sweep(
+                        view,
+                        provider,
+                        template,
+                        Rva(sec.0),
+                        Rva(sec.1),
+                        arch_mode,
+                        limits,
+                    )?;
+                    all.extend(part);
+                }
+                let seed_set: std::collections::HashSet<u64> =
+                    seeds.iter().map(|s| s.rva.as_u64()).collect();
+                let blocks = disassembler::build_blocks(&all, &seed_set);
+                (all, blocks, Vec::new(), false)
+            }
+            DisassemblyMode::Recursive => {
+                let seed_rvas: Vec<Rva> = seeds.iter().map(|s| s.rva).collect();
+                let result = recursive_traversal(
+                    view,
+                    provider,
+                    template,
+                    &seed_rvas,
+                    arch_mode,
+                    limits,
+                );
+                (
+                    result.instructions,
+                    result.blocks,
+                    result.unresolved_indirect,
+                    result.truncated,
+                )
+            }
+        };
+
+        let candidates = function_candidates(
+            &instructions,
+            &blocks,
+            seeds,
+            data_refs,
+            alignment,
+        );
+
+        // Persist candidates + their blocks under the caller's run id.
+        let mut fn_records: Vec<FunctionRecord> = Vec::with_capacity(candidates.len());
+        let mut block_inserts: Vec<BasicBlockInsert> = Vec::new();
+        for cand in &candidates {
+            let fid = FunctionId::new();
+            let entry = cand.entry_rva;
+            let end = cand.end_rva;
+            fn_records.push(FunctionRecord {
+                id: fid,
+                image_id: template.image,
+                entry_rva: entry,
+                end_rva: end,
+                name: cand.name.clone(),
+                confidence: cand.confidence,
+                rationale: cand.rationale.clone(),
+                run_id: Some(run_id),
+                supersedes: None,
+            });
+            if let Some(end_rva) = end {
+                for block in &blocks {
+                    let bs = block.start_rva.as_u64();
+                    if bs >= entry.as_u64() && bs < end_rva.as_u64() {
+                        block_inserts.push(BasicBlockInsert {
+                            function_id: fid,
+                            start_rva: block.start_rva,
+                            end_rva: block.end_rva,
+                        });
+                    }
+                }
+            }
+        }
+        self.store.insert_functions(&fn_records)?;
+        self.store.insert_blocks(&block_inserts)?;
+
+        Ok(DisassemblyOutcome {
+            run_id,
+            instruction_total: instructions.len(),
+            block_total: blocks.len(),
+            instructions,
+            blocks,
+            candidates,
+            unresolved_indirect: unresolved,
+            truncated,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -528,6 +873,56 @@ mod tests {
             .image_detail(shared_types::ImageId::new())
             .expect_err("missing image");
         assert_eq!(err.wire_code().as_str(), "NOT_FOUND");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn disassemble_recursive_persists_candidates() {
+        let dir = temp_dir("disasm");
+        let core = AppCore::create_project(
+            &dir,
+            "disasm-demo",
+            "0.1.0",
+            Config::default(),
+            EventBus::new(16),
+        )
+        .expect("create");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/bin/hello-elf");
+        let summaries = core.import_binary(&fixture, None).expect("import");
+        let image_id = summaries[0].image.id;
+
+        let outcome = core
+            .disassemble(image_id, DisassemblyMode::Recursive, false)
+            .expect("disassemble");
+        assert!(outcome.instructions.len() > 10, "instructions decoded");
+        assert!(!outcome.candidates.is_empty(), "candidates scored");
+        assert!(
+            outcome
+                .candidates
+                .iter()
+                .any(|c| c.name.as_deref() == Some("main")
+                    && c.confidence == Confidence::Confirmed),
+            "main is a Confirmed symbol candidate: {:?}",
+            outcome.candidates.iter().map(|c| (&c.name, c.confidence)).collect::<Vec<_>>()
+        );
+        // Persisted under the run id.
+        let stored = core
+            .store()
+            .list_functions(image_id, Some(outcome.run_id))
+            .expect("stored functions");
+        assert_eq!(stored.len(), outcome.candidates.len());
+        assert!(stored.iter().any(|f| f.name.as_deref() == Some("main")));
+
+        // Linear mode also works end-to-end (counts differ by strategy:
+        // a desynced sweep can decode fewer, longer bogus instructions).
+        let linear = core
+            .disassemble(image_id, DisassemblyMode::Linear, false)
+            .expect("linear");
+        assert!(linear.instructions.len() > 10);
+        // Note: a desynced linear sweep may miss the exact `main` entry
+        // instruction, so no candidate assertion here (honest limitation —
+        // recursive traversal is the primary producer, PLAN §18).
         let _ = std::fs::remove_dir_all(&dir);
     }
 

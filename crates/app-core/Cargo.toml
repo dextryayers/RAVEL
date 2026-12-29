@@ -15,6 +15,12 @@ project-store = { path = "../project-store" }
 event-system = { path = "../event-system" }
 telemetry = { path = "../telemetry" }
 binary-loader = { path = "../binary-loader" }
+architecture-core = { path = "../architecture-core" }
+architecture-x86 = { path = "../architecture-x86" }
+architecture-arm = { path = "../architecture-arm" }
+architecture-riscv = { path = "../architecture-riscv" }
+architecture-misc = { path = "../architecture-misc" }
+disassembler = { path = "../disassembler" }
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

@@ -11,6 +11,7 @@ import { customElement, state } from "lit/decorators.js";
 import { uiStore } from "../stores/ui-store.js";
 
 type CapabilityState = "supported" | "unavailable" | "not-assessed";
+type RuntimeSurface = "registers" | "stack" | "threads" | "modules" | "breakpoints" | "memory" | "trace";
 
 interface CapabilityRow {
   backend: string;
@@ -24,6 +25,7 @@ interface CapabilityRow {
 @customElement("ravel-debugger-panel")
 export class RavelDebuggerPanel extends LitElement {
   @state() private consentOpen = false;
+  @state() private surface: RuntimeSurface = "registers";
 
   static override styles = css`
     :host {
@@ -125,6 +127,38 @@ export class RavelDebuggerPanel extends LitElement {
       font-size: var(--fs-sm);
     }
     .side-item span:last-child { color: var(--text-2); text-align: right; }
+    .surfaces { margin-top: var(--sp-4); }
+    .surface-tabs {
+      display: flex;
+      gap: 6px;
+      margin-top: var(--sp-3);
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .surface-tab {
+      min-height: 32px;
+      margin: 0;
+      padding: 0 10px;
+      color: var(--text-2);
+      font: var(--fs-xs) var(--font-mono);
+      white-space: nowrap;
+    }
+    .surface-tab.active {
+      border-color: var(--accent-dim);
+      background: var(--accent-wash);
+      color: var(--text-1);
+    }
+    .surface-empty {
+      min-height: 120px;
+      display: grid;
+      place-items: center;
+      margin-top: var(--sp-3);
+      border: 1px dashed var(--border);
+      border-radius: var(--r-control);
+      color: var(--text-2);
+      text-align: center;
+      font-size: var(--fs-sm);
+    }
     .notice {
       border-left: 3px solid var(--accent);
       background: var(--accent-wash);
@@ -224,7 +258,20 @@ export class RavelDebuggerPanel extends LitElement {
     this.closeConsent();
   }
 
+  private surfaceTitle(): string {
+    return this.surface.slice(0, 1).toUpperCase() + this.surface.slice(1);
+  }
+
   override render(): TemplateResult {
+    const surfaces: RuntimeSurface[] = [
+      "registers",
+      "stack",
+      "threads",
+      "modules",
+      "breakpoints",
+      "memory",
+      "trace",
+    ];
     return html`
       <div class="wrap">
         <header>
@@ -252,6 +299,27 @@ export class RavelDebuggerPanel extends LitElement {
                 </div>
               `)}
             </div>
+            <section class="surfaces" aria-labelledby="surface-title">
+              <h3 id="surface-title">Runtime inspection</h3>
+              <p>Views are session-backed. Empty means no verified runtime snapshot exists; it is not a failed or synthetic analysis result.</p>
+              <div class="surface-tabs" role="tablist" aria-label="Runtime inspection views">
+                ${surfaces.map((surface) => html`
+                  <button
+                    class="surface-tab ${surface === this.surface ? "active" : ""}"
+                    type="button"
+                    role="tab"
+                    aria-selected=${surface === this.surface ? "true" : "false"}
+                    @click=${() => { this.surface = surface; }}
+                  >${surface}</button>
+                `)}
+              </div>
+              <div class="surface-empty" role="tabpanel">
+                <div>
+                  <strong>${this.surfaceTitle()}</strong>
+                  <div>No attached process or consented runtime snapshot.</div>
+                </div>
+              </div>
+            </section>
           </section>
           <aside>
             <section class="card notice" aria-live="polite">

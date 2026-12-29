@@ -7,6 +7,7 @@
 //! for paired x86/AArch64 snippets (App. D.2).
 
 pub mod arm;
+pub mod mips;
 pub mod riscv;
 pub mod x86;
 
@@ -35,6 +36,7 @@ pub fn lift(provider_id: &str, input: &LiftInput<'_>) -> IrFunction {
     match provider_id {
         "x86_64" | "x86" | "x86_16" => x86::lift(input),
         "aarch64" | "arm" => arm::lift(input),
+        "mips" | "mips64" => mips::lift_mips(provider_id, input),
         _ => riscv::lift_generic(provider_id, input),
     }
 }
@@ -224,7 +226,7 @@ pub fn reg_varnode(name: &str, default_width: u32) -> VarNode {
 pub fn is_stack_base(name: &str) -> bool {
     matches!(
         name,
-        "rbp" | "ebp" | "bp" | "rsp" | "esp" | "sp" | "x29" | "fp"
+        "rbp" | "ebp" | "bp" | "rsp" | "esp" | "sp" | "x29" | "fp" | "$sp" | "$fp"
     )
 }
 

@@ -30,6 +30,7 @@ members = [
     "crates/search-index",
     "crates/decompiler-core",
     "crates/decompiler-adapter-ghidra",
+    "crates/decompiler-adapter-rizin",
     "crates/app-core",
     "crates/app-services",
     "desktop/tauri-app",
@@ -68,6 +69,7 @@ default-members = [
     "crates/search-index",
     "crates/decompiler-core",
     "crates/decompiler-adapter-ghidra",
+    "crates/decompiler-adapter-rizin",
     "crates/app-core",
     "crates/app-services",
 ]

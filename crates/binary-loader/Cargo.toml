@@ -1,0 +1,23 @@
+[package]
+name = "binary-loader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL safe binary loading: bounded reads, SHA-256 identity, format dispatch, archive expansion, string extraction"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+binary-formats = { path = "../binary-formats" }
+binary-elf = { path = "../binary-elf" }
+binary-pe = { path = "../binary-pe" }
+binary-mach-o = { path = "../binary-mach-o" }
+binary-firmware = { path = "../binary-firmware" }
+sha2 = "0.10"
+serde.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

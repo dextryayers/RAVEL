@@ -2155,6 +2155,8 @@ name = "mcp-server"
 version = "0.1.0"
 dependencies = [
  "app-services",
+ "binary-diff",
+ "binary-intelligence",
  "mcp-protocol",
  "serde",
  "serde_json",

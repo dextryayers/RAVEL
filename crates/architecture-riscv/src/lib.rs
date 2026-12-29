@@ -8,6 +8,7 @@ use architecture_core::{
     decode_error, AbiInfo, ArchMode, ArchitectureProvider, Endianness, FlowKind, Instruction,
     Operand,
 };
+use capstone::arch::ArchOperand;
 use capstone::prelude::*;
 use shared_types::{AddrRef, Confidence, RavelError, Rva};
 
@@ -99,18 +100,17 @@ impl ArchitectureProvider for RiscvProvider {
             for op in detail.arch_detail().operands() {
                 operands.push(map_riscv_operand(&cs, &op, &op_str));
             }
-            if matches!(flow, FlowKind::Jump { .. } | FlowKind::Call { conditional: false }) {
-                branch_target = operands.iter().find_map(|o| match o {
-                    Operand::Immediate { value } if *value >= 0 => Some(Rva(*value as u64)),
-                    _ => None,
-                });
-                if let Some(t) = branch_target {
-                    for o in operands.iter_mut() {
-                        if let Operand::Immediate { value } = o {
-                            if *value >= 0 && *value as u64 == t.as_u64() {
-                                *o = Operand::RelativeBranch { target: t };
-                                break;
-                            }
+            if matches!(flow, FlowKind::Jump { .. } | FlowKind::Call { .. }) {
+                // Capstone RISC-V branch immediates are PC-relative offsets
+                // (unlike AArch64 absolutes) — absolutise against ip=RVA.
+                if let Some(idx) = operands.iter().position(|o| {
+                    matches!(o, Operand::Immediate { .. })
+                }) {
+                    if let Operand::Immediate { value } = operands[idx] {
+                        if let Ok(abs) = u64::try_from(at.rva.as_u64() as i128 + value) {
+                            let t = Rva(abs);
+                            branch_target = Some(t);
+                            operands[idx] = Operand::RelativeBranch { target: t };
                         }
                     }
                 }
@@ -146,7 +146,7 @@ fn reg_name(cs: &Capstone, id: capstone::RegId) -> String {
 fn map_riscv_operand(cs: &Capstone, op: &ArchOperand, op_str: &str) -> Operand {
     use capstone::arch::riscv::RiscVOperand;
     match op {
-        ArchOperand::RiscV(o) => match &o.op_type {
+        ArchOperand::RiscVOperand(o) => match o {
             RiscVOperand::Reg(id) => Operand::Register {
                 name: reg_name(cs, *id),
             },

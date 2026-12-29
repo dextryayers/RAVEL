@@ -17,6 +17,7 @@ use architecture_core::{
     decode_error, AbiInfo, ArchMode, ArchitectureProvider, Endianness, FlowKind, Instruction,
     Operand,
 };
+use capstone::arch::ArchOperand;
 use capstone::prelude::*;
 use shared_types::{AddrRef, Confidence, RavelError, Rva};
 
@@ -105,14 +106,14 @@ impl ArchitectureProvider for MipsProvider {
             return Err(decode_error(self.id(), at, "empty decode window"));
         }
         let cap_mode = if self.bits == 64 {
-            capstone::arch::mips::ArchMode::Mips64R6
+            capstone::arch::mips::ArchMode::Mips64
         } else {
             capstone::arch::mips::ArchMode::Mips32R6
         };
         let cs = Capstone::new()
             .mips()
             .mode(cap_mode)
-            .endian(Endian::Big)
+            .endian(capstone::Endian::Big)
             .detail(true)
             .build()
             .map_err(|e| decode_error(self.id(), at, format!("capstone build: {e}")))?;
@@ -172,7 +173,7 @@ impl ArchitectureProvider for MipsProvider {
 fn map_mips_operand(cs: &Capstone, op: &ArchOperand, op_str: &str) -> Operand {
     use capstone::arch::mips::MipsOperand;
     match op {
-        ArchOperand::Mips(o) => match &o.op_type {
+        ArchOperand::MipsOperand(o) => match o {
             MipsOperand::Reg(id) => Operand::Register {
                 name: reg_name(cs, *id),
             },
@@ -238,7 +239,7 @@ impl ArchitectureProvider for PpcProvider {
         let cs = Capstone::new()
             .ppc()
             .mode(cap_mode)
-            .endian(Endian::Big)
+            .endian(capstone::Endian::Big)
             .detail(true)
             .build()
             .map_err(|e| decode_error(self.id(), at, format!("capstone build: {e}")))?;
@@ -297,7 +298,7 @@ impl ArchitectureProvider for PpcProvider {
 fn map_ppc_operand(cs: &Capstone, op: &ArchOperand, op_str: &str) -> Operand {
     use capstone::arch::ppc::PpcOperand;
     match op {
-        ArchOperand::Ppc(o) => match &o.op_type {
+        ArchOperand::PpcOperand(o) => match o {
             PpcOperand::Reg(id) => Operand::Register {
                 name: reg_name(cs, *id),
             },

@@ -263,7 +263,7 @@ pub fn recursive_traversal(
         let target = insn.branch_target;
         visited.insert(rva, insn);
 
-        let mut enqueue = |t: u64, visited: &HashMap<u64, Instruction>, queued: &mut HashSet<u64>, queue: &mut VecDeque<u64>| {
+        let enqueue = |t: u64, visited: &HashMap<u64, Instruction>, queued: &mut HashSet<u64>, queue: &mut VecDeque<u64>| {
             if !visited.contains_key(&t) && queued.insert(t) {
                 queue.push_back(t);
             }
@@ -727,7 +727,6 @@ pub fn function_candidates(
 mod tests {
     use super::*;
     use architecture_x86::X86Provider;
-    use architecture_core::ArchitectureProvider as _;
     use shared_types::{AddressSpaceId, ImageId};
 
     fn template() -> AddrRef {
@@ -832,9 +831,9 @@ mod tests {
             sections: vec![
                 SectionView {
                     rva: Rva(0x1000),
-                    vsize: 6,
+                    vsize: 8,
                     file_off: 0,
-                    file_size: 6,
+                    file_size: 8,
                     executable: true,
                 },
                 SectionView {

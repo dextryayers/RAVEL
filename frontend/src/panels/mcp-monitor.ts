@@ -1,0 +1,214 @@
+/**
+ * MCP monitor surface (PHASE-08).
+ *
+ * The Rust headless server is real, but this desktop shell does not claim an
+ * embedded session until the Tauri command/event bridge is connected. The
+ * monitor therefore reports capability boundaries rather than fake clients,
+ * latency, or approval history.
+ */
+
+import { LitElement, css, html, type TemplateResult } from "lit";
+import { customElement } from "lit/decorators.js";
+import { uiStore } from "../stores/ui-store.js";
+
+interface CapabilityRow {
+  label: string;
+  detail: string;
+  state: "available" | "off" | "guarded";
+}
+
+@customElement("ravel-mcp-monitor")
+export class RavelMcpMonitor extends LitElement {
+  static override styles = css`
+    :host {
+      display: block;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      background: var(--bg-0);
+      color: var(--text-1);
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: var(--sp-6); }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: var(--sp-4);
+      margin-bottom: var(--sp-6);
+    }
+    .eyebrow {
+      margin: 0 0 var(--sp-2);
+      color: var(--accent);
+      font: 600 var(--fs-xs) var(--font-mono);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    h2, h3 { margin: 0; }
+    h2 { font-size: 18px; }
+    h3 { font-size: 13px; }
+    .badge {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--text-2);
+      font: var(--fs-xs) var(--font-mono);
+      padding: 6px 10px;
+      white-space: nowrap;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: var(--sp-4);
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: var(--r-dialog);
+      background: var(--bg-1);
+      padding: var(--sp-4);
+    }
+    .card + .card { margin-top: var(--sp-4); }
+    .card p {
+      margin: var(--sp-2) 0 0;
+      color: var(--text-2);
+      line-height: 1.55;
+      font-size: var(--fs-sm);
+    }
+    .rows { margin-top: var(--sp-3); }
+    .row {
+      display: grid;
+      grid-template-columns: 14px 140px 1fr;
+      align-items: start;
+      gap: 10px;
+      padding: 11px 0;
+      border-top: 1px solid var(--border);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      margin-top: 4px;
+      border-radius: 50%;
+      background: var(--text-3);
+    }
+    .dot.available { background: var(--ok, #55c78b); }
+    .dot.guarded { background: var(--warn, #e2b45c); }
+    .label { font-weight: 600; }
+    .detail { color: var(--text-2); font-size: var(--fs-sm); }
+    dl { margin: var(--sp-3) 0 0; }
+    dt {
+      margin-top: var(--sp-3);
+      color: var(--text-3);
+      font: var(--fs-xs) var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: .06em;
+    }
+    dd { margin: 4px 0 0; color: var(--text-1); font: var(--fs-sm) var(--font-mono); }
+    .notice {
+      border-left: 3px solid var(--accent);
+      background: var(--accent-wash);
+      padding: var(--sp-3);
+    }
+    .notice p { margin: 4px 0 0; }
+    button {
+      min-height: var(--control-h);
+      margin-top: var(--sp-4);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-3);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { border-color: var(--accent-dim); background: var(--accent-wash); }
+    @media (max-width: 760px) {
+      .wrap { padding: var(--sp-4); }
+      .layout { grid-template-columns: 1fr; }
+      header { display: block; }
+      .badge { display: inline-block; margin-top: var(--sp-3); }
+    }
+  `;
+
+  private readonly capabilities: CapabilityRow[] = [
+    {
+      label: "STDIO",
+      detail: "Headless ravel-mcp binary is available with a T1 analysis ceiling by default.",
+      state: "available",
+    },
+    {
+      label: "Loopback HTTP",
+      detail: "Off by default; no listener is created by this desktop shell.",
+      state: "off",
+    },
+    {
+      label: "Tool gate",
+      detail: "T2+ requests require exact analyst approval; client-forged tiers are ignored.",
+      state: "guarded",
+    },
+    {
+      label: "Audit",
+      detail: "Every initialize, call, denial, and approval is emitted to the server audit sink.",
+      state: "available",
+    },
+  ];
+
+  private logBoundary(): void {
+    uiStore.log(
+      "mcp.monitor",
+      "info",
+      "Embedded MCP event bridge is not connected; no client session is assumed",
+    );
+  }
+
+  override render(): TemplateResult {
+    return html`
+      <div class="wrap">
+        <header>
+          <div>
+            <p class="eyebrow">Phase 08 · protocol boundary</p>
+            <h2>MCP monitor</h2>
+          </div>
+          <span class="badge">Embedded session: not attached</span>
+        </header>
+        <div class="layout">
+          <section class="card" aria-labelledby="capability-title">
+            <h3 id="capability-title">Transport and safety surface</h3>
+            <p>These states describe implemented boundaries, not a fabricated live connection or latency measurement.</p>
+            <div class="rows">
+              ${this.capabilities.map((row) => html`
+                <div class="row">
+                  <span class="dot ${row.state}" aria-hidden="true"></span>
+                  <span class="label">${row.label}</span>
+                  <span class="detail">${row.detail}</span>
+                </div>
+              `)}
+            </div>
+          </section>
+          <aside>
+            <section class="card notice" aria-live="polite">
+              <h3>Trust boundary</h3>
+              <p>Tool output is untrusted data for AI. Findings must cite RAVEL evidence ids before they can be persisted or shown as supported claims.</p>
+            </section>
+            <section class="card">
+              <h3>Session facts</h3>
+              <dl>
+                <dt>Pending approvals</dt>
+                <dd>Not observable in this shell</dd>
+                <dt>Connected clients</dt>
+                <dd>Not observable in this shell</dd>
+                <dt>Protocol revision</dt>
+                <dd>2025-06-18</dd>
+              </dl>
+              <button type="button" @click=${this.logBoundary}>Record boundary note</button>
+            </section>
+          </aside>
+        </div>
+      </div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "ravel-mcp-monitor": RavelMcpMonitor;
+  }
+}

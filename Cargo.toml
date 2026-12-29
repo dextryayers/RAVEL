@@ -31,6 +31,7 @@ members = [
     "crates/decompiler-core",
     "crates/decompiler-adapter-ghidra",
     "crates/decompiler-adapter-rizin",
+    "crates/decompiler-native",
     "crates/app-core",
     "crates/app-services",
     "desktop/tauri-app",
@@ -70,6 +71,7 @@ default-members = [
     "crates/decompiler-core",
     "crates/decompiler-adapter-ghidra",
     "crates/decompiler-adapter-rizin",
+    "crates/decompiler-native",
     "crates/app-core",
     "crates/app-services",
 ]

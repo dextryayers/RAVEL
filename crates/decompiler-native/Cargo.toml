@@ -1,0 +1,18 @@
+[package]
+name = "decompiler-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+analysis-controlflow = { path = "../analysis-controlflow" }
+analysis-types = { path = "../analysis-types" }
+decompiler-core = { path = "../decompiler-core" }
+intermediate-representation = { path = "../intermediate-representation" }
+serde.workspace = true
+serde_json.workspace = true
+shared-types = { path = "../shared-types" }
+
+[lints]
+workspace = true

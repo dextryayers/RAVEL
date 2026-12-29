@@ -26,6 +26,7 @@ members = [
     "crates/analysis-dataflow",
     "crates/analysis-static",
     "crates/analysis-types",
+    "crates/program-graph",
     "crates/app-core",
     "crates/app-services",
     "desktop/tauri-app",
@@ -60,6 +61,7 @@ default-members = [
     "crates/analysis-dataflow",
     "crates/analysis-static",
     "crates/analysis-types",
+    "crates/program-graph",
     "crates/app-core",
     "crates/app-services",
 ]

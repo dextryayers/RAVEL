@@ -27,6 +27,15 @@ FORBIDDEN: dict[str, set[str]] = {
     # PHASE-01 spike (ADR-0013): native seam evidence only — must never grow
     # upward dependencies into services, storage, MCP, or the shell.
     "native-probe": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "app-services", "app-core", "mcp-server", "project-store"},
+    # PLAN-1 pure policy engines: deterministic, IO-free cores. They may gain
+    # serde-class deps only; execution/storage/transport stays in adapters.
+    "performance-core": {"tauri", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "app-services", "app-core"},
+    "security-audit": {"tauri", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "app-services", "app-core"},
+    "release-engineering": {"tauri", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "app-services", "app-core"},
+    "case-bundle": {"tauri", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "app-services", "app-core"},
+    "scripting": {"tauri", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "app-services", "app-core"},
+    # Plugin host policy may own wasmtime in PHASE-17, but never storage/shell/MCP.
+    "plugin-runtime": {"tauri", "rusqlite", "sqlx", "tokio", "rmcp", "app-services", "app-core", "mcp-server"},
     # Format seam: trait crate has no parser deps; impls own object/gimli only.
     "binary-formats": {"tauri", "object", "gimli", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "capstone", "iced-x86"},
     "binary-elf": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},

@@ -915,12 +915,14 @@ impl AppServices {
         &self,
         req: &ImageBytesWindowRequest,
     ) -> Result<ImageBytesWindowDto, ApiError> {
-        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        // Request-shape validation precedes state checks so malformed calls
+        // fail identically with or without an open project.
         if req.length == 0 || req.length > MAX_HEX_WINDOW_BYTES {
             return Err(bad_request(&format!(
                 "length must be 1..={MAX_HEX_WINDOW_BYTES}"
             )));
         }
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
         let id = ImageId::from_str(req.image_id.trim())
             .map_err(|_| bad_request("image_id must be a UUID"))?;
         let rva = parse_rva_value(&req.rva)?;

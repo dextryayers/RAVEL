@@ -6,8 +6,9 @@
 //! audit, and output caps identical across embedded and headless clients.
 
 use app_services::{
-    AppServices, DisassembleRequest, DisassemblyDto, ImageDetailDto, ImageSummaryDto,
-    ImportedImageDto, ImportBinaryRequest, PingResponse, ProjectDto,
+    AppServices, DisassembleRequest, DisassemblyDto, ImageBytesWindowDto,
+    ImageBytesWindowRequest, ImageDetailDto, ImageSummaryDto, ImportedImageDto,
+    ImportBinaryRequest, PingResponse, ProjectDto,
 };
 use binary_diff::{BinarySnapshot, DiffEngine};
 use binary_intelligence::{IndicatorEngine, IntelligenceInput};
@@ -41,6 +42,11 @@ pub trait McpBackend {
         -> Result<Vec<ImportedImageDto>, ApiError>;
     /// Disassemble one image.
     fn disassemble(&mut self, request: DisassembleRequest) -> Result<DisassemblyDto, ApiError>;
+    /// Bounded byte window by RVA (hex viewer parity; capped at 4096 bytes).
+    fn image_bytes_window(
+        &mut self,
+        request: &ImageBytesWindowRequest,
+    ) -> Result<ImageBytesWindowDto, ApiError>;
     /// Persist an adapter audit event when the backend has a project store.
     fn record_audit(&mut self, _event: &AuditEvent) -> Result<(), ApiError> {
         Ok(())
@@ -68,6 +74,12 @@ impl McpBackend for AppServices {
     }
     fn disassemble(&mut self, request: DisassembleRequest) -> Result<DisassemblyDto, ApiError> {
         AppServices::disassemble(self, request)
+    }
+    fn image_bytes_window(
+        &mut self,
+        request: &ImageBytesWindowRequest,
+    ) -> Result<ImageBytesWindowDto, ApiError> {
+        AppServices::image_bytes_window(self, request)
     }
     fn record_audit(&mut self, event: &AuditEvent) -> Result<(), ApiError> {
         AppServices::record_external_audit(self, event)
@@ -369,6 +381,10 @@ impl<B: McpBackend> McpServer<B> {
                 let input: ImageIdArgs = parse_params(Some(arguments))?;
                 to_value(&self.backend.image_detail(&input.image_id))
             }
+            "image.bytes_window" => {
+                let input: ImageBytesWindowRequest = parse_params(Some(arguments))?;
+                to_value(&self.backend.image_bytes_window(&input))
+            }
             "image.disassemble" => {
                 let input: DisassembleArgs = parse_params(Some(arguments))?;
                 to_value(&self.backend.disassemble(DisassembleRequest {
@@ -551,6 +567,21 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 "required": ["image_id"],
                 "additionalProperties": false,
                 "properties": { "image_id": { "type": "string", "format": "uuid" } }
+            }),
+        ),
+        tool(
+            "image.bytes_window",
+            "Return one bounded byte window (max 4096 bytes) by RVA with file offset and truncation flag.",
+            PermissionTier::ReadOnly,
+            serde_json::json!({
+                "type": "object",
+                "required": ["image_id", "rva", "length"],
+                "additionalProperties": false,
+                "properties": {
+                    "image_id": { "type": "string", "format": "uuid" },
+                    "rva": { "type": "string" },
+                    "length": { "type": "integer", "minimum": 1, "maximum": 4096 }
+                }
             }),
         ),
         tool(
@@ -766,6 +797,46 @@ mod tests {
             ))
             .expect("response");
         assert_eq!(response.error.expect("error").code, -32003);
+    }
+
+    #[test]
+    fn bytes_window_tool_is_listed_and_bounded() {
+        let mut server = McpServer::new(AppServices::new());
+        let _ = server.handle(request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "clientInfo": {"name": "client", "version": "1"}
+            }),
+        ));
+        let list = server
+            .handle(request(2, "tools/list", json!({})))
+            .expect("response");
+        let tools = list.result.expect("result")["tools"].clone();
+        let win = tools
+            .as_array()
+            .expect("tools array")
+            .iter()
+            .find(|tool| tool["name"] == "image.bytes_window")
+            .expect("image.bytes_window must be listed");
+        assert_eq!(win["inputSchema"]["properties"]["length"]["maximum"], 4096);
+
+        let oversized = server
+            .handle(request(
+                3,
+                "tools/call",
+                json!({
+                    "name": "image.bytes_window",
+                    "arguments": {"image_id": "bad", "rva": "0x0", "length": 4097}
+                }),
+            ))
+            .expect("response");
+        assert!(oversized.error.is_none(), "backend errors are tool results, not JSON-RPC errors: {oversized:?}");
+        assert_eq!(
+            oversized.result.expect("result")["Err"]["code"], "PARSE",
+            "length above the 4096 cap must be a typed backend error"
+        );
     }
 
     #[test]

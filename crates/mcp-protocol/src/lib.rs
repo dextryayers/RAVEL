@@ -102,6 +102,9 @@ pub struct ToolDef {
     /// Permission tier enforced server-side.
     pub tier: PermissionTier,
     /// JSON-Schema for arguments (must be a JSON object schema).
+    /// Wire name follows the MCP specification (`inputSchema`); the legacy
+    /// snake_case name is still accepted on deserialization.
+    #[serde(rename = "inputSchema", alias = "input_schema")]
     pub input_schema: serde_json::Value,
     /// True when the tool mutates project state (idempotency expectations apply).
     #[serde(default)]

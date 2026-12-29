@@ -5,12 +5,53 @@
 //! nothing about Tauri, the frontend, Ghidra/Rizin, or LLM vendors — those are
 //! adapters over this crate (`app-services`, PHASE-08 MCP, PHASE-09 AI).
 
+use app_domain::{BinaryImage, SectionRecord, StringRecord, SymbolRecord};
 use event_system::{DomainEvent, EventBus};
 use project_store::{ProjectDbInfo, ProjectStore};
 use serde::{Deserialize, Serialize};
-use shared_types::{Limits, RavelError};
+use shared_types::{Confidence, FactMeta, ImageId, Limits, Provenance, RavelError};
 use std::path::Path;
 use telemetry::AuditEvent;
+
+pub use binary_loader::RawParams;
+
+/// Page size for detail listings (service DTO caps live in app-services;
+/// this is the store-page size the core walks).
+const DETAIL_PAGE: u32 = 500;
+
+/// Summary of one imported image (counts are exact store counts).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportedImageSummary {
+    /// Stored image record.
+    pub image: BinaryImage,
+    /// Sections persisted.
+    pub sections: usize,
+    /// Symbols persisted (incl. imports/exports).
+    pub symbols: usize,
+    /// Strings extracted + persisted.
+    pub strings: usize,
+    /// Relocations counted at parse time (not persisted as records).
+    pub relocation_count: u64,
+    /// Honest parser notes (slice choice, deferred formats…).
+    pub notes: Vec<String>,
+}
+
+/// Bounded detail view of one image for inspectors (first page + totals).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageDetail {
+    /// Image record.
+    pub image: BinaryImage,
+    /// All sections (bounded by the sections cap at import).
+    pub sections: Vec<SectionRecord>,
+    /// First page of symbols.
+    pub symbols: Vec<SymbolRecord>,
+    /// Total symbols stored.
+    pub symbols_total: u64,
+    /// First page of strings.
+    pub strings: Vec<StringRecord>,
+    /// Total strings stored.
+    pub strings_total: u64,
+}
 
 /// Runtime configuration (defaults are the PLAN App. J.2 caps).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -286,6 +327,141 @@ impl AppCore {
     pub fn record_audit(&self, event: &AuditEvent) -> Result<(), RavelError> {
         self.store.append_audit(event)
     }
+
+    /// Import a binary file into the open project (PHASE-02): bounded
+    /// load + parse + persist sections/symbols/strings. The source file is
+    /// referenced by SHA-256, never copied wholesale. Re-importing the
+    /// same hash is a typed `Conflict`, never a silent duplicate.
+    pub fn import_binary(
+        &self,
+        path: &Path,
+        raw: Option<&RawParams>,
+    ) -> Result<Vec<ImportedImageSummary>, RavelError> {
+        let project = self.store.project()?;
+        let loaded = binary_loader::load_file(path, project.id, &self.config.limits, raw)?;
+        let existing = self.store.list_images()?;
+        let mut summaries = Vec::with_capacity(loaded.len());
+        for item in loaded {
+            if existing.iter().any(|e| e.sha256 == item.image.sha256) {
+                let meta = FactMeta::new(
+                    Provenance::Parser {
+                        format: "binary-loader".into(),
+                        version: env!("CARGO_PKG_VERSION").into(),
+                    },
+                    Confidence::Confirmed,
+                    "image already imported (same SHA-256)",
+                );
+                return Err(RavelError::Conflict {
+                    fact: format!("image sha256={}", item.image.sha256),
+                    existing: meta.clone(),
+                    incoming: meta,
+                });
+            }
+            self.store.insert_image(&item.image)?;
+            self.store.insert_address_space(&item.parsed.space)?;
+            self.store.insert_sections(&item.parsed.sections)?;
+            self.store.insert_symbols(&item.parsed.symbols)?;
+            self.store.insert_strings(&item.strings)?;
+            let _ = self.record_audit(
+                &AuditEvent::new("analyst", "binary.import", "ok")
+                    .with_tier(2)
+                    .with_detail(serde_json::json!({
+                        "image_id": item.image.id.to_string(),
+                        "sha256": item.image.sha256,
+                        "format": item.parsed.format,
+                        "arch": item.image.arch,
+                        "sections": item.parsed.sections.len(),
+                        "symbols": item.parsed.symbols.len(),
+                        "strings": item.strings.len(),
+                        "relocations": item.parsed.relocation_count,
+                    })),
+            );
+            self.bus.publish(DomainEvent::ImageImported {
+                image_id: item.image.id,
+                format: item.parsed.format.clone(),
+            });
+            summaries.push(ImportedImageSummary {
+                sections: item.parsed.sections.len(),
+                symbols: item.parsed.symbols.len(),
+                strings: item.strings.len(),
+                relocation_count: item.parsed.relocation_count,
+                notes: item.parsed.notes.clone(),
+                image: item.image.clone(),
+            });
+        }
+        Ok(summaries)
+    }
+
+    /// All images in the open project (insertion order).
+    pub fn list_images(&self) -> Result<Vec<BinaryImage>, RavelError> {
+        self.store.list_images()
+    }
+
+    /// Bounded detail for one image (sections complete, symbols/strings
+    /// first page + exact totals for honest truncation flags).
+    pub fn image_detail(&self, image_id: ImageId) -> Result<ImageDetail, RavelError> {
+        let image = self
+            .store
+            .image(image_id)?
+            .ok_or(RavelError::NotFound {
+                what: "image",
+                id: image_id.to_string(),
+            })?;
+        Ok(ImageDetail {
+            sections: self.store.list_sections(image_id)?,
+            symbols: self.store.list_symbols(image_id, DETAIL_PAGE, 0)?,
+            symbols_total: self.store.count_for_image("symbol", image_id)?,
+            strings: self.store.list_strings(image_id, DETAIL_PAGE, 0)?,
+            strings_total: self.store.count_for_image("string_lit", image_id)?,
+            image,
+        })
+    }
+
+    /// Exact store counts for one image (sections/symbols/strings).
+    pub fn image_counts(
+        &self,
+        image_id: ImageId,
+    ) -> Result<(u64, u64, u64), RavelError> {
+        Ok((
+            self.store.count_for_image("segment", image_id)?,
+            self.store.count_for_image("symbol", image_id)?,
+            self.store.count_for_image("string_lit", image_id)?,
+        ))
+    }
+
+    /// Read + hash-verify the source bytes for a stored image. A moved or
+    /// mutated source file is a typed error — analysis must never silently
+    /// switch to different bytes than the ones that were imported.
+    pub fn image_bytes(&self, image_id: ImageId) -> Result<Vec<u8>, RavelError> {
+        let image = self
+            .store
+            .image(image_id)?
+            .ok_or(RavelError::NotFound {
+                what: "image",
+                id: image_id.to_string(),
+            })?;
+        let path = Path::new(&image.source_path);
+        let len = std::fs::metadata(path)?.len();
+        if len > self.config.limits.max_file_bytes {
+            return Err(RavelError::Limit {
+                resource: "file_bytes",
+                limit: self.config.limits.max_file_bytes,
+                observed: len,
+            });
+        }
+        let bytes = std::fs::read(path)?;
+        if binary_loader::sha256_hex(&bytes) != image.sha256 {
+            return Err(RavelError::Parse {
+                kind: "source changed".into(),
+                offset: None,
+                msg: format!(
+                    "source file {} no longer matches imported sha256 {}",
+                    image.source_path, image.sha256
+                ),
+            });
+        }
+        Ok(bytes)
+    }
 }
 
 #[cfg(test)]
@@ -309,6 +485,50 @@ mod tests {
         let mut bad2 = Config::default();
         bad2.limits.max_symbols = 0;
         assert!(bad2.validate().is_err());
+    }
+
+    #[tokio::test]
+    async fn import_fixture_persists_and_detects_duplicates() {
+        let dir = temp_dir("import");
+        let core = AppCore::create_project(
+            &dir,
+            "import-demo",
+            "0.1.0",
+            Config::default(),
+            EventBus::new(16),
+        )
+        .expect("create");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/bin/hello-elf.o");
+        let summaries = core.import_binary(&fixture, None).expect("import");
+        assert_eq!(summaries.len(), 1);
+        let s = &summaries[0];
+        assert_eq!(s.image.format, "elf");
+        assert!(s.sections >= 1, "sections persisted");
+        assert!(
+            core.store()
+                .list_symbols(s.image.id, 500, 0)
+                .expect("symbols")
+                .iter()
+                .any(|x| x.name == "main"),
+            "main symbol persisted"
+        );
+        let detail = core.image_detail(s.image.id).expect("detail");
+        assert_eq!(detail.symbols_total as usize, s.symbols);
+        assert_eq!(detail.image.sha256, s.image.sha256);
+        let bytes = core.image_bytes(s.image.id).expect("bytes");
+        assert_eq!(bytes.len() as u64, s.image.size_bytes);
+
+        // Same hash again: typed Conflict, not a duplicate row.
+        let err = core.import_binary(&fixture, None).expect_err("duplicate");
+        assert_eq!(err.wire_code().as_str(), "CONFLICT", "{err:?}");
+
+        // Unknown image detail: typed NotFound.
+        let err = core
+            .image_detail(shared_types::ImageId::new())
+            .expect_err("missing image");
+        assert_eq!(err.wire_code().as_str(), "NOT_FOUND");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

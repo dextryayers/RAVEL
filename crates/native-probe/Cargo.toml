@@ -13,3 +13,7 @@ description = "RAVEL PHASE-01 native seam spike: Rust safe wrapper over a C++ TU
 
 [build-dependencies]
 cc = "1"
+
+[[bench]]
+name = "ffi"
+harness = false

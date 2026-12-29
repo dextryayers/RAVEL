@@ -7,10 +7,16 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import {
+  isImageDetailDto,
+  isImageSummaryList,
+  isImportedImageList,
   isPingResponse,
   isProjectDto,
   toApiError,
   type ApiError,
+  type ImageDetailDto,
+  type ImageSummaryDto,
+  type ImportedImageDto,
   type PingResponse,
   type ProjectDto,
 } from "../contracts/dto.js";
@@ -151,6 +157,37 @@ export class IpcClient {
   /** Native folder picker; null when the analyst cancels. */
   pickProjectDir(): Promise<string | null> {
     return this.call("pick_project_dir", undefined, isStringOrNull);
+  }
+
+  /** Import a binary file into the open project (never executed). */
+  importBinary(
+    path: string,
+    rawBase?: string,
+    rawArch?: string,
+  ): Promise<ImportedImageDto[]> {
+    const request: Record<string, unknown> = { path };
+    if (rawBase !== undefined && rawBase.trim() !== "") {
+      request["raw_base"] = rawBase.trim();
+    }
+    if (rawArch !== undefined && rawArch.trim() !== "") {
+      request["raw_arch"] = rawArch.trim();
+    }
+    return this.call("import_binary", { request }, isImportedImageList);
+  }
+
+  /** Image summaries for the open project. */
+  listImages(): Promise<ImageSummaryDto[]> {
+    return this.call("list_images", undefined, isImageSummaryList);
+  }
+
+  /** Bounded detail (sections + first pages) for one image. */
+  imageDetail(imageId: string): Promise<ImageDetailDto> {
+    return this.call("image_detail", { imageId }, isImageDetailDto);
+  }
+
+  /** Native file picker for binary import; null on cancel. */
+  pickBinaryFile(): Promise<string | null> {
+    return this.call("pick_binary_file", undefined, isStringOrNull);
   }
 }
 

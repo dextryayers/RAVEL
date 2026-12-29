@@ -60,6 +60,187 @@ export interface ProjectDto {
   dir: string;
 }
 
+/** One imported image (import-command response row). */
+export interface ImportedImageDto {
+  id: string;
+  sha256: string;
+  source_path: string;
+  size_bytes: number;
+  format: string;
+  arch?: string;
+  entry_rva?: string;
+  sections_count: number;
+  symbols_count: number;
+  strings_count: number;
+  relocation_count: number;
+  notes: string[];
+}
+
+/** Compact image row for project image lists. */
+export interface ImageSummaryDto {
+  id: string;
+  sha256: string;
+  source_path: string;
+  size_bytes: number;
+  format: string;
+  arch?: string;
+  entry_rva?: string;
+  preferred_base: string;
+  sections_count: number;
+  symbols_count: number;
+  strings_count: number;
+}
+
+/** Section/segment row for the metadata inspector. */
+export interface SectionDto {
+  name: string;
+  rva: string;
+  vsize: number;
+  file_off: number;
+  file_size: number;
+  perms: number;
+  kind: string;
+  executable: boolean;
+}
+
+/** Symbol row for the metadata inspector. */
+export interface SymbolDto {
+  name: string;
+  demangled?: string;
+  rva?: string;
+  kind: string;
+  binding: string;
+  confidence: string;
+  rationale: string;
+}
+
+/** Extracted string row. */
+export interface StringDto {
+  rva: string;
+  len: number;
+  encoding: string;
+  text: string;
+  entropy: number;
+}
+
+/** Bounded image detail with mandatory truncation flags. */
+export interface ImageDetailDto {
+  image: ImageSummaryDto;
+  sections: SectionDto[];
+  symbols: SymbolDto[];
+  symbols_total: number;
+  symbols_truncated: boolean;
+  strings: StringDto[];
+  strings_total: number;
+  strings_truncated: boolean;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
+export function isImportedImageDto(value: unknown): value is ImportedImageDto {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["sha256"] === "string" &&
+    typeof value["source_path"] === "string" &&
+    typeof value["size_bytes"] === "number" &&
+    typeof value["format"] === "string" &&
+    isOptionalString(value["arch"]) &&
+    isOptionalString(value["entry_rva"]) &&
+    typeof value["sections_count"] === "number" &&
+    typeof value["symbols_count"] === "number" &&
+    typeof value["strings_count"] === "number" &&
+    typeof value["relocation_count"] === "number" &&
+    isStringArray(value["notes"])
+  );
+}
+
+export function isImportedImageList(
+  value: unknown,
+): value is ImportedImageDto[] {
+  return Array.isArray(value) && value.every(isImportedImageDto);
+}
+
+export function isImageSummaryDto(value: unknown): value is ImageSummaryDto {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["sha256"] === "string" &&
+    typeof value["source_path"] === "string" &&
+    typeof value["size_bytes"] === "number" &&
+    typeof value["format"] === "string" &&
+    isOptionalString(value["arch"]) &&
+    isOptionalString(value["entry_rva"]) &&
+    typeof value["preferred_base"] === "string" &&
+    typeof value["sections_count"] === "number" &&
+    typeof value["symbols_count"] === "number" &&
+    typeof value["strings_count"] === "number"
+  );
+}
+
+export function isImageSummaryList(
+  value: unknown,
+): value is ImageSummaryDto[] {
+  return Array.isArray(value) && value.every(isImageSummaryDto);
+}
+
+export function isSectionDto(value: unknown): value is SectionDto {
+  return (
+    isRecord(value) &&
+    typeof value["name"] === "string" &&
+    typeof value["rva"] === "string" &&
+    typeof value["vsize"] === "number" &&
+    typeof value["file_off"] === "number" &&
+    typeof value["file_size"] === "number" &&
+    typeof value["perms"] === "number" &&
+    typeof value["kind"] === "string" &&
+    typeof value["executable"] === "boolean"
+  );
+}
+
+export function isSymbolDto(value: unknown): value is SymbolDto {
+  return (
+    isRecord(value) &&
+    typeof value["name"] === "string" &&
+    isOptionalString(value["demangled"]) &&
+    isOptionalString(value["rva"]) &&
+    typeof value["kind"] === "string" &&
+    typeof value["binding"] === "string" &&
+    typeof value["confidence"] === "string" &&
+    typeof value["rationale"] === "string"
+  );
+}
+
+export function isStringDto(value: unknown): value is StringDto {
+  return (
+    isRecord(value) &&
+    typeof value["rva"] === "string" &&
+    typeof value["len"] === "number" &&
+    typeof value["encoding"] === "string" &&
+    typeof value["text"] === "string" &&
+    typeof value["entropy"] === "number"
+  );
+}
+
+export function isImageDetailDto(value: unknown): value is ImageDetailDto {
+  return (
+    isRecord(value) &&
+    isImageSummaryDto(value["image"]) &&
+    Array.isArray(value["sections"]) &&
+    value["sections"].every(isSectionDto) &&
+    Array.isArray(value["symbols"]) &&
+    value["symbols"].every(isSymbolDto) &&
+    typeof value["symbols_total"] === "number" &&
+    typeof value["symbols_truncated"] === "boolean" &&
+    Array.isArray(value["strings"]) &&
+    value["strings"].every(isStringDto) &&
+    typeof value["strings_total"] === "number" &&
+    typeof value["strings_truncated"] === "boolean"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

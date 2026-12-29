@@ -18,7 +18,10 @@ export type WorkspaceViewId =
   | "diff"
   | "intelligence"
   | "plugins"
-  | "health";
+  | "health"
+  | "release"
+  | "onboarding"
+  | "evidence";
 
 export interface WorkspaceTab {
   id: WorkspaceViewId;
@@ -72,6 +75,9 @@ const VIEW_META: Record<WorkspaceViewId, Omit<WorkspaceTab, "id">> = {
   intelligence: { label: "Intelligence", icon: "shield", closable: true },
   plugins: { label: "Plugin manager", icon: "puzzle", closable: true },
   health: { label: "Engineering health", icon: "pulse", closable: true },
+  release: { label: "Release center", icon: "seal", closable: true },
+  onboarding: { label: "First run", icon: "compass", closable: true },
+  evidence: { label: "Evidence cabinet", icon: "archive", closable: true },
 };
 
 const INITIAL: WorkspaceState = {

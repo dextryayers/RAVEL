@@ -1,0 +1,15 @@
+[package]
+name = "native-probe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL PHASE-01 native seam spike: Rust safe wrapper over a C++ TU behind a C ABI (not production engine code)"
+
+# Deliberately no [lints] workspace table: this spike isolates the single
+# unsafe FFI boundary so PHASE-04 can decide the production lint exception
+# policy with evidence (see ADR-0013). No other crate may copy this exemption.
+
+[dependencies]
+
+[build-dependencies]
+cc = "1"

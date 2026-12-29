@@ -129,6 +129,8 @@ export class RavelCommandPalette extends LitElement {
       { id: "graph", label: "Open graph view", hint: "Ctrl+4", view: "graph", run: () => workspaceStore.openView("graph") },
       { id: "ai", label: "Open AI investigator", hint: "Evidence", view: "ai", run: () => workspaceStore.openView("ai") },
       { id: "mcp", label: "Open MCP monitor", hint: "Protocol", view: "mcp", run: () => workspaceStore.openView("mcp") },
+      { id: "plugins", label: "Open plugin manager", hint: "Trust", view: "plugins", run: () => workspaceStore.openView("plugins") },
+      { id: "health", label: "Open engineering health", hint: "Perf + security", view: "health", run: () => workspaceStore.openView("health") },
       { id: "debugger", label: "Open debugger centre", hint: "Consent", view: "debugger", run: () => workspaceStore.openView("debugger") },
       { id: "diff", label: "Open binary diff", hint: "Structural", view: "diff", run: () => workspaceStore.openView("diff") },
       { id: "intelligence", label: "Open indicators and signatures", hint: "Evidence", view: "intelligence", run: () => workspaceStore.openView("intelligence") },

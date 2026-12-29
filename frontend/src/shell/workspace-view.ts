@@ -19,6 +19,7 @@ import "../panels/debugger-panel.js";
 import "../panels/diff-panel.js";
 import "../panels/intelligence-panel.js";
 import "../panels/plugin-manager.js";
+import "../panels/engineering-health.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -162,6 +163,8 @@ export class RavelWorkspaceView extends LitElement {
         return html`<ravel-intelligence-panel></ravel-intelligence-panel>`;
       case "plugins":
         return html`<ravel-plugin-manager></ravel-plugin-manager>`;
+      case "health":
+        return html`<ravel-engineering-health></ravel-engineering-health>`;
       case "overview":
       default:
         return html`<ravel-centre-panel></ravel-centre-panel>`;

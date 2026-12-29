@@ -5,11 +5,12 @@
 //! mapping, and audit logging of mutating actions. No Tauri types here — the
 //! desktop shell is a thin translation layer over these methods.
 
-use app_core::{AppCore, Config};
+use app_core::{AppCore, Config, RawParams};
 use event_system::EventBus;
 use serde::{Deserialize, Serialize};
-use shared_types::{ApiError, RavelError};
+use shared_types::{ApiError, Confidence, ImageId, RavelError};
 use std::path::Path;
+use std::str::FromStr;
 use telemetry::AuditEvent;
 
 /// Wire/IPC contract version (bump on DTO breaking changes).
@@ -60,6 +61,159 @@ pub struct ProjectDto {
     pub integrity_ok: bool,
     /// Project directory path (analyst-chosen; display only).
     pub dir: String,
+}
+
+/// Request to import a binary file into the open project (PHASE-02).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportBinaryRequest {
+    /// Analyst-chosen file path (display identity; SHA-256 is the identity).
+    pub path: String,
+    /// Raw-firmware load base as hex (`0x08000000`) or decimal. Present
+    /// (with or without `raw_arch`) selects the raw loader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_base: Option<String>,
+    /// Analyst-selected arch for raw loads (`arm`, `riscv32`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_arch: Option<String>,
+}
+
+/// One imported image (import-command response row).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportedImageDto {
+    /// Image id (UUID string).
+    pub id: String,
+    /// SHA-256 hex of the source bytes.
+    pub sha256: String,
+    /// Source path as imported.
+    pub source_path: String,
+    /// Source size in bytes.
+    pub size_bytes: u64,
+    /// Normalised format id.
+    pub format: String,
+    /// Normalised arch id, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+    /// Entry RVA as hex (`0x…`), when the format provides one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_rva: Option<String>,
+    /// Sections persisted.
+    pub sections_count: usize,
+    /// Symbols persisted.
+    pub symbols_count: usize,
+    /// Strings extracted + persisted.
+    pub strings_count: usize,
+    /// Relocations counted at parse time.
+    pub relocation_count: u64,
+    /// Honest parser notes.
+    pub notes: Vec<String>,
+}
+
+/// Compact image row for project image lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageSummaryDto {
+    /// Image id (UUID string).
+    pub id: String,
+    /// SHA-256 hex.
+    pub sha256: String,
+    /// Source path as imported.
+    pub source_path: String,
+    /// Source size in bytes.
+    pub size_bytes: u64,
+    /// Normalised format id.
+    pub format: String,
+    /// Normalised arch id, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+    /// Entry RVA hex, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_rva: Option<String>,
+    /// Preferred base as hex (VA derivation only).
+    pub preferred_base: String,
+    /// Stored section count.
+    pub sections_count: u64,
+    /// Stored symbol count.
+    pub symbols_count: u64,
+    /// Stored string count.
+    pub strings_count: u64,
+}
+
+/// Section/segment row for the metadata inspector.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectionDto {
+    /// Section name.
+    pub name: String,
+    /// RVA as hex.
+    pub rva: String,
+    /// Virtual size.
+    pub vsize: u64,
+    /// File offset.
+    pub file_off: u64,
+    /// File-backed size.
+    pub file_size: u64,
+    /// Permission bits (1=r, 2=w, 4=x).
+    pub perms: u8,
+    /// Classification (`text`, `data`, `rodata`, `bss`, …).
+    pub kind: String,
+    /// Executable flag (perms & 4).
+    pub executable: bool,
+}
+
+/// Symbol row for the metadata inspector.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SymbolDto {
+    /// Raw name.
+    pub name: String,
+    /// Demangled name, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demangled: Option<String>,
+    /// Defined RVA as hex; absent for imports/undefined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rva: Option<String>,
+    /// Kind (`function`, `object`, …).
+    pub kind: String,
+    /// Binding (`global`, `local`, `import`, `export`, `debug`, …).
+    pub binding: String,
+    /// Confidence label (snake_case, App. B.3).
+    pub confidence: String,
+    /// Producer rationale.
+    pub rationale: String,
+}
+
+/// Extracted string row.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StringDto {
+    /// RVA as hex.
+    pub rva: String,
+    /// Byte length.
+    pub len: u64,
+    /// Encoding (`ascii` / `utf-16le`).
+    pub encoding: String,
+    /// Decoded text.
+    pub text: String,
+    /// Shannon entropy (bits/byte).
+    pub entropy: f32,
+}
+
+/// Bounded image detail: complete sections, first pages of
+/// symbols/strings, exact totals, mandatory truncation honesty flags.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImageDetailDto {
+    /// Image summary row.
+    pub image: ImageSummaryDto,
+    /// All sections.
+    pub sections: Vec<SectionDto>,
+    /// First page of symbols.
+    pub symbols: Vec<SymbolDto>,
+    /// Total stored symbols.
+    pub symbols_total: u64,
+    /// True when `symbols` is a page, not the whole set.
+    pub symbols_truncated: bool,
+    /// First page of strings.
+    pub strings: Vec<StringDto>,
+    /// Total stored strings.
+    pub strings_total: u64,
+    /// True when `strings` is a page, not the whole set.
+    pub strings_truncated: bool,
 }
 
 /// Request to persist the workspace layout JSON (Dockview serialisation in
@@ -215,6 +369,147 @@ impl AppServices {
         core.store().workspace_layout().map_err(ApiError::from)
     }
 
+    /// Import a binary file into the open project (tier 2; audited in
+    /// app-core). One summary per loaded image (archives expand).
+    pub fn import_binary(
+        &self,
+        req: ImportBinaryRequest,
+    ) -> Result<Vec<ImportedImageDto>, ApiError> {
+        let path = req.path.trim();
+        if path.is_empty() {
+            return Err(bad_request("path must be non-empty"));
+        }
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let raw = match (&req.raw_base, &req.raw_arch) {
+            (None, None) => None,
+            (base, arch) => {
+                let base_value = match base {
+                    Some(s) => parse_u64_flexible(s)?,
+                    None => 0,
+                };
+                Some(RawParams {
+                    base: base_value,
+                    arch: arch.clone(),
+                })
+            }
+        };
+        let summaries = core
+            .import_binary(Path::new(path), raw.as_ref())
+            .map_err(ApiError::from)?;
+        Ok(summaries
+            .iter()
+            .map(|s| ImportedImageDto {
+                id: s.image.id.to_string(),
+                sha256: s.image.sha256.clone(),
+                source_path: s.image.source_path.clone(),
+                size_bytes: s.image.size_bytes,
+                format: s.image.format.clone(),
+                arch: s.image.arch.clone(),
+                entry_rva: s.image.entry_rva.map(|r| hex_addr(r.as_u64())),
+                sections_count: s.sections,
+                symbols_count: s.symbols,
+                strings_count: s.strings,
+                relocation_count: s.relocation_count,
+                notes: s.notes.clone(),
+            })
+            .collect())
+    }
+
+    /// Image summaries for the open project.
+    pub fn list_images(&self) -> Result<Vec<ImageSummaryDto>, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let images = core.list_images().map_err(ApiError::from)?;
+        let mut out = Vec::with_capacity(images.len());
+        for image in &images {
+            let (sections, symbols, strings) =
+                core.image_counts(image.id).map_err(ApiError::from)?;
+            out.push(ImageSummaryDto {
+                id: image.id.to_string(),
+                sha256: image.sha256.clone(),
+                source_path: image.source_path.clone(),
+                size_bytes: image.size_bytes,
+                format: image.format.clone(),
+                arch: image.arch.clone(),
+                entry_rva: image.entry_rva.map(|r| hex_addr(r.as_u64())),
+                preferred_base: hex_addr(image.preferred_base),
+                sections_count: sections,
+                symbols_count: symbols,
+                strings_count: strings,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Bounded detail for one image by UUID string id.
+    pub fn image_detail(&self, image_id: &str) -> Result<ImageDetailDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let detail = core.image_detail(id).map_err(ApiError::from)?;
+        let (sections, symbols, strings) =
+            core.image_counts(id).map_err(ApiError::from)?;
+        let img = &detail.image;
+        Ok(ImageDetailDto {
+            image: ImageSummaryDto {
+                id: img.id.to_string(),
+                sha256: img.sha256.clone(),
+                source_path: img.source_path.clone(),
+                size_bytes: img.size_bytes,
+                format: img.format.clone(),
+                arch: img.arch.clone(),
+                entry_rva: img.entry_rva.map(|r| hex_addr(r.as_u64())),
+                preferred_base: hex_addr(img.preferred_base),
+                sections_count: sections,
+                symbols_count: symbols,
+                strings_count: strings,
+            },
+            sections: detail
+                .sections
+                .iter()
+                .map(|s| SectionDto {
+                    name: s.name.clone(),
+                    rva: hex_addr(s.rva.as_u64()),
+                    vsize: s.vsize,
+                    file_off: s.file_off,
+                    file_size: s.file_size,
+                    perms: s.perms,
+                    kind: s.kind.clone(),
+                    executable: s.is_executable(),
+                })
+                .collect(),
+            symbols_truncated: detail.symbols.len() as u64 > 0
+                && (detail.symbols.len() as u64) < detail.symbols_total,
+            symbols: detail
+                .symbols
+                .iter()
+                .map(|s| SymbolDto {
+                    name: s.name.clone(),
+                    demangled: s.demangled.clone(),
+                    rva: s.rva.map(|r| hex_addr(r.as_u64())),
+                    kind: s.kind.clone(),
+                    binding: s.binding.clone(),
+                    confidence: confidence_label(s.meta.confidence).into(),
+                    rationale: s.meta.rationale.clone(),
+                })
+                .collect(),
+            symbols_total: detail.symbols_total,
+            strings_truncated: detail.strings.len() as u64 > 0
+                && (detail.strings.len() as u64) < detail.strings_total,
+            strings: detail
+                .strings
+                .iter()
+                .map(|s| StringDto {
+                    rva: hex_addr(s.rva.as_u64()),
+                    len: s.len,
+                    encoding: s.encoding.clone(),
+                    text: s.text.clone(),
+                    entropy: s.entropy,
+                })
+                .collect(),
+            strings_total: detail.strings_total,
+        })
+    }
+
     /// Whether a project is open.
     pub fn has_project(&self) -> bool {
         self.core.is_some()
@@ -237,6 +532,30 @@ fn dto_of(core: &AppCore) -> Result<ProjectDto, ApiError> {
         integrity_ok: info.integrity_ok,
         dir: core.store().dir().to_string_lossy().into_owned(),
     })
+}
+
+fn hex_addr(v: u64) -> String {
+    format!("{v:#x}")
+}
+
+fn confidence_label(c: Confidence) -> &'static str {
+    match c {
+        Confidence::Confirmed => "confirmed",
+        Confidence::High => "high",
+        Confidence::Medium => "medium",
+        Confidence::Low => "low",
+        Confidence::Unknown => "unknown",
+    }
+}
+
+fn parse_u64_flexible(s: &str) -> Result<u64, ApiError> {
+    let t = s.trim();
+    let value = if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+    } else {
+        t.parse::<u64>()
+    };
+    value.map_err(|_| bad_request(&format!("raw_base {s:?} is not a valid integer")))
 }
 
 fn no_project_error() -> ApiError {
@@ -307,6 +626,76 @@ mod tests {
         let ping = svc.ping();
         assert!(ping.project_open);
         assert_eq!(ping.schema_version, Some(2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_list_and_detail_flow() {
+        let dir = temp_dir("importsvc");
+        let mut svc = AppServices::new();
+        // No project: NOT_FOUND.
+        let e = svc
+            .import_binary(ImportBinaryRequest {
+                path: "/tmp/x".into(),
+                raw_base: None,
+                raw_arch: None,
+            })
+            .expect_err("no project");
+        assert_eq!(e.code.as_str(), "NOT_FOUND");
+
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "import-demo".into(),
+        })
+        .expect("create");
+
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/bin/hello-elf.o")
+            .to_string_lossy()
+            .into_owned();
+        let imported = svc
+            .import_binary(ImportBinaryRequest {
+                path: fixture,
+                raw_base: None,
+                raw_arch: None,
+            })
+            .expect("import");
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].format, "elf");
+        assert!(imported[0].symbols_count >= 1);
+
+        let list = svc.list_images().expect("list");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, imported[0].id);
+        assert_eq!(list[0].symbols_count as usize, imported[0].symbols_count);
+
+        let detail = svc.image_detail(&imported[0].id).expect("detail");
+        assert_eq!(detail.image.id, imported[0].id);
+        assert!(!detail.sections.is_empty());
+        assert!(
+            detail.symbols.iter().any(|s| s.name == "main"),
+            "main in detail symbols"
+        );
+        assert_eq!(detail.symbols_total as usize, imported[0].symbols_count);
+        assert!(!detail.symbols_truncated);
+
+        // Bad image id is a PARSE request error, missing UUID is NOT_FOUND.
+        let e = svc.image_detail("not-a-uuid").expect_err("bad id");
+        assert_eq!(e.code.as_str(), "PARSE");
+        let e = svc
+            .image_detail(&shared_types::ImageId::new().to_string())
+            .expect_err("missing image");
+        assert_eq!(e.code.as_str(), "NOT_FOUND");
+
+        // Bad raw_base is rejected before touching the loader.
+        let e = svc
+            .import_binary(ImportBinaryRequest {
+                path: "/tmp/whatever".into(),
+                raw_base: Some("banana".into()),
+                raw_arch: Some("arm".into()),
+            })
+            .expect_err("bad raw base");
+        assert_eq!(e.code.as_str(), "PARSE");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

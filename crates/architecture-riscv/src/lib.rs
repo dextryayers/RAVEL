@@ -82,14 +82,18 @@ impl ArchitectureProvider for RiscvProvider {
         let mnemonic = insn.mnemonic().unwrap_or_default().to_lowercase();
         let op_str = insn.op_str().unwrap_or_default().to_string();
 
-        let flow = match mnemonic.as_str() {
+        // Compressed forms arrive as `c.*`; classify on the base mnemonic.
+        // Branch classification uses an explicit set: bitmanip mnemonics such
+        // as `bext`/`bclr`/`bset` start with `b` but are not branches.
+        let base = mnemonic.strip_prefix("c.").unwrap_or(mnemonic.as_str());
+        let flow = match base {
             "jal" => FlowKind::Call { conditional: false },
             "j" => FlowKind::Jump { conditional: false },
             "ret" => FlowKind::Return,
             "jalr" => FlowKind::IndirectCall,
-            m if m.starts_with('b') && m.len() <= 4 && !m.contains('x') => {
-                FlowKind::Jump { conditional: true }
-            }
+            "jr" => FlowKind::IndirectJump,
+            "beq" | "bne" | "blt" | "bge" | "bltu" | "bgeu" | "beqz" | "bnez" | "bgt" | "ble"
+            | "bgtu" | "bleu" => FlowKind::Jump { conditional: true },
             "ecall" | "ebreak" => FlowKind::Trap,
             _ => FlowKind::Fallthrough,
         };
@@ -199,5 +203,30 @@ mod tests {
         let p32 = RiscvProvider::new(32);
         assert_eq!(p32.id(), "riscv32");
         assert!(p32.decode(&[], &at(0), ArchMode::Default).is_err());
+    }
+
+    #[test]
+    fn compressed_and_pseudo_jump_flows_are_classified() {
+        let p = RiscvProvider::new(64);
+        // c.jr a0 (0x8a02): compressed indirect jump through a0.
+        let c_jr = p
+            .decode(&[0x02, 0x8a], &at(0x2000), ArchMode::Default)
+            .expect("c.jr decode");
+        assert_eq!(c_jr.flow, FlowKind::IndirectJump, "mnemonic={}", c_jr.mnemonic);
+        // c.jalr a0 (0x9a02): compressed indirect call through a0.
+        let c_jalr = p
+            .decode(&[0x02, 0x9a], &at(0x2002), ArchMode::Default)
+            .expect("c.jalr decode");
+        assert_eq!(
+            c_jalr.flow,
+            FlowKind::IndirectCall,
+            "mnemonic={}",
+            c_jalr.mnemonic
+        );
+        // jalr x0, 0(a0) (0x00050067): uncompressed `jr a0` pseudo-instruction.
+        let jr = p
+            .decode(&[0x67, 0x00, 0x05, 0x00], &at(0x2004), ArchMode::Default)
+            .expect("jr decode");
+        assert_eq!(jr.flow, FlowKind::IndirectJump, "mnemonic={}", jr.mnemonic);
     }
 }

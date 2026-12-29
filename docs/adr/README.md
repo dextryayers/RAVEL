@@ -19,5 +19,7 @@ toolchain bumps, and any change to a §9 capability tier claim.
 | 0010 | Plugins: WASM/WASI sandboxed default; native = trusted+approved | Accepted |
 | 0011 | CodeMirror 6 for code views; custom virtualised hex view | Accepted |
 | 0012 | Typed, paginated, validated IPC/MCP payloads (no whole-dump JSON) | Accepted |
+| 0013 | Native language boundaries: Rust owns canonical state; C++/C behind tested seams (`cxx` preferred, C ABI audited) | Accepted (spike: `native-probe`) |
+| 0014 | LLVM integration is spike-gated — no adoption without build/size/differential evidence | Accepted (not adopted) |
 
 PLAN.md §13 carries the same decisions in summary form; this directory is normative detail.

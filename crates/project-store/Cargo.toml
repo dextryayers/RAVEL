@@ -19,3 +19,6 @@ rusqlite.workspace = true
 [[bench]]
 name = "smoke"
 harness = false
+
+[dev-dependencies]
+rusqlite.workspace = true

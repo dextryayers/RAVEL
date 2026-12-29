@@ -106,6 +106,60 @@ fn downgrade_then_upgrade_again() {
 }
 
 #[test]
+fn create_makes_project_directory_layout() {
+    let dir = temp_project_dir("layout");
+    let _store = ProjectStore::create_in(&dir, "layout", "0.1.0").expect("create");
+    // PLAN App. F.1: artifacts/sha256/<aa>/<hash>.bin, backups/, exports/.
+    assert!(dir.join("artifacts").join("sha256").is_dir());
+    assert!(dir.join("backups").is_dir());
+    assert!(dir.join("exports").is_dir());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn newer_schema_is_refused_not_downgraded() {
+    let dir = temp_project_dir("newer");
+    let store = ProjectStore::create_in(&dir, "newer", "0.1.0").expect("create");
+    drop(store);
+    // Simulate a project written by a future RAVEL build (schema v99).
+    let conn = rusqlite::Connection::open(dir.join("project.sqlite")).expect("raw open");
+    conn.execute(
+        "INSERT INTO schema_version (version, applied_at) VALUES (99, 0)",
+        [],
+    )
+    .expect("bump version");
+    drop(conn);
+    let err = match ProjectStore::open(&dir) {
+        Ok(_) => panic!("newer schema must be refused"),
+        Err(e) => e,
+    };
+    let msg = err.to_string();
+    assert!(msg.contains("newer"), "{msg}");
+    assert!(msg.contains("upgrade RAVEL"), "{msg}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn partial_schema_state_fails_typed_not_panic() {
+    let dir = temp_project_dir("partial");
+    let store = ProjectStore::create_in(&dir, "partial", "0.1.0").expect("create");
+    drop(store);
+    // Tables exist but version bookkeeping was lost (corrupt/partial state):
+    // migration must fail with a typed error and leave data untouched.
+    let conn = rusqlite::Connection::open(dir.join("project.sqlite")).expect("raw open");
+    conn.execute("DELETE FROM schema_version", []).expect("clear versions");
+    drop(conn);
+    assert!(ProjectStore::open(&dir).is_err());
+    // The project row survived the failed open (no destructive repair).
+    let conn = rusqlite::Connection::open(dir.join("project.sqlite")).expect("raw reopen");
+    let name: String = conn
+        .query_row("SELECT name FROM project LIMIT 1", [], |r| r.get(0))
+        .expect("project row intact");
+    assert_eq!(name, "partial");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn backup_is_a_valid_database() {
     let dir = temp_project_dir("backup");
     let store = ProjectStore::create_in(&dir, "backup-me", "0.1.0").expect("create");

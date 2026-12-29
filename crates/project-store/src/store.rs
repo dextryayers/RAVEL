@@ -64,6 +64,11 @@ impl ProjectStore {
     /// Fails with `Conflict` if a project database already exists there.
     pub fn create_in(dir: &Path, name: &str, app_version: &str) -> Result<Self, RavelError> {
         std::fs::create_dir_all(dir)?;
+        // Project directory layout (PLAN App. F.1): hash-addressed artifacts,
+        // pre-migration backups, and exports always exist inside a project.
+        for sub in ["artifacts/sha256", "backups", "exports"] {
+            std::fs::create_dir_all(dir.join(sub))?;
+        }
         let db_path = dir.join("project.sqlite");
         if db_path.exists() {
             return Err(RavelError::Conflict {
@@ -153,10 +158,28 @@ impl ProjectStore {
     }
 
     /// Apply all migrations up to `SCHEMA_VERSION` (transactional per step).
+    ///
+    /// Rules (PLAN App. F.4): before stepping away from an existing schema
+    /// version a pre-migration backup is taken (`backups/<ts>-pre-v<N>.sqlite`,
+    /// last 3 kept); a project with a *newer* schema than this build knows
+    /// is refused with `Unsupported` ("upgrade RAVEL") — never destructively
+    /// downgraded.
     pub fn migrate_up(&mut self) -> Result<(), RavelError> {
         ensure_version_table(&self.conn)?;
         let mut current = self.schema_version()?;
+        if current > SCHEMA_VERSION {
+            return Err(RavelError::Unsupported {
+                feature: format!("open project with schema v{current}"),
+                reason: format!(
+                    "project schema v{current} is newer than this RAVEL build supports \
+                     (v{SCHEMA_VERSION}); upgrade RAVEL"
+                ),
+            });
+        }
         while current < SCHEMA_VERSION {
+            if current >= 1 {
+                self.backup_before_migration(current)?;
+            }
             match current {
                 0 => {
                     let tx = self.conn.transaction().map_err(store_err)?;
@@ -299,7 +322,8 @@ impl ProjectStore {
 
     /// Append one audit event (append-only; never updated or deleted).
     pub fn append_audit(&self, event: &AuditEvent) -> Result<(), RavelError> {
-        let detail = serde_json::to_string(&event.detail).map_err(|e| RavelError::Store(e.to_string()))?;
+        let detail = serde_json::to_string(&event.detail)
+            .map_err(|e| RavelError::Store(e.to_string()))?;
         self.conn
             .execute(
                 "INSERT INTO audit_log (at, actor, action, tier, decision, detail_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -393,6 +417,19 @@ impl ProjectStore {
         std::fs::copy(self.dir.join("project.sqlite"), dest)?;
         Ok(())
     }
+
+    /// Snapshot the current DB before a migration step moves away from
+    /// `from_version` (App. F.1/F.4). No-op for in-memory stores.
+    fn backup_before_migration(&self, from_version: u32) -> Result<(), RavelError> {
+        if self.dir.to_string_lossy() == ":memory:" {
+            return Ok(());
+        }
+        let backups = self.dir.join("backups");
+        std::fs::create_dir_all(&backups)?;
+        let dest = backups.join(format!("{}-pre-v{from_version}.sqlite", now_ms()));
+        self.backup_to(&dest)?;
+        prune_backups(&backups, 3)
+    }
 }
 
 fn row_to_image(r: &rusqlite::Row<'_>) -> rusqlite::Result<BinaryImage> {
@@ -409,11 +446,63 @@ fn row_to_image(r: &rusqlite::Row<'_>) -> rusqlite::Result<BinaryImage> {
     })
 }
 
+/// Keep only the newest `keep` `<ts>-pre-v<N>.sqlite` backups in `dir`
+/// (lexicographic order == chronological for equal-length unix-ms stamps).
+fn prune_backups(dir: &Path, keep: usize) -> Result<(), RavelError> {
+    let mut backups: Vec<PathBuf> = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".sqlite") && name.contains("-pre-v") {
+            backups.push(entry.path());
+        }
+    }
+    backups.sort();
+    let excess = backups.len().saturating_sub(keep);
+    for old in backups.iter().take(excess) {
+        std::fs::remove_file(old)?;
+    }
+    Ok(())
+}
+
 fn ensure_version_table(conn: &Connection) -> Result<(), RavelError> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);",
     )
     .map_err(store_err)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prune_keeps_newest_backups() {
+        let dir = std::env::temp_dir().join(format!("ravel-prune-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        for ts in ["1700000000000", "1700000001000", "1700000002000", "1700000003000"] {
+            std::fs::write(dir.join(format!("{ts}-pre-v1.sqlite")), b"x").expect("write");
+        }
+        // Unrelated files are never pruned.
+        std::fs::write(dir.join("keep-me.txt"), b"x").expect("write");
+        prune_backups(&dir, 2).expect("prune");
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .expect("read")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                "1700000002000-pre-v1.sqlite",
+                "1700000003000-pre-v1.sqlite",
+                "keep-me.txt"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 fn existing_meta() -> shared_types::FactMeta {
@@ -423,6 +512,6 @@ fn existing_meta() -> shared_types::FactMeta {
             version: env!("CARGO_PKG_VERSION").into(),
         },
         shared_types::Confidence::Confirmed,
-        "existing project database".into(),
+        "existing project database",
     )
 }

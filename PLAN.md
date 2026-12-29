@@ -1461,6 +1461,34 @@ Each phase header covers: Objective · Rationale · Prerequisites · Architectur
 
 ---
 
+### PHASE-15 — Sustained Operations and Advanced Analyst Workbench
+
+| Dimension | Content |
+|---|---|
+| Objective | Operate RAVEL after release with durable evidence, supportable case artifacts, rollback discipline, and advanced analyst workflow |
+| Rationale | Reverse-engineering decisions must remain reproducible, exportable, supportable, and honest after the binary is closed |
+| Prerequisites | PHASE-14 release contracts and PHASE-13 evidence gates |
+| Decisions | Local-first case bundles; no marketplace/cloud dependency; export/import schema versioned independently |
+| Deliverables | release evidence ledger; support bundle contract; evidence notebook/case bundle; compatibility checks; user/support operations docs; evidence cabinet UI |
+| Crates | release-engineering, case-bundle, app-services integration |
+| UI | Release Center, first-run onboarding, Evidence Cabinet, rollback/support disclosures |
+| Dependencies | Signed artifact runners and platform matrix remain external evidence producers |
+| Risks | RISK-21 evidence export leakage; RISK-22 schema drift; RISK-23 support bundle over-collection |
+| Testing | Canonical export/import, duplicate and schema rejection, redaction, integrity, rollback, and recovery contract tests |
+| Performance | Bounded export size/count; deterministic serialization; large evidence lists paginated |
+| Security | Secret/path redaction, signed-only stable updates, no silent network or upload, support manifest least privilege |
+| Acceptance | Case bundle round-trip is deterministic; release policy fails closed; UI exposes verified and unavailable states |
+| Completion/Exit | Operational runbook, support policy, evidence schema, and release/case acceptance reports are versioned in-repo |
+
+| Subphase | Tasks |
+|---|---|
+| 15.01 Operations contracts | TASK-15.01.001 Release evidence ledger · TASK-15.01.002 Support bundle manifest · TASK-15.01.003 Rollback and channel policy |
+| 15.02 Evidence workbench | TASK-15.02.001 Evidence entry/provenance model · TASK-15.02.002 Case export/import · TASK-15.02.003 Integrity and schema migration |
+| 15.03 Product surfaces | TASK-15.03.001 Evidence Cabinet · TASK-15.03.002 Release Center · TASK-15.03.003 First-run onboarding |
+| 15.04 Sustained quality | TASK-15.04.001 Support redaction drills · TASK-15.04.002 Case compatibility corpus · TASK-15.04.003 Maintenance and deprecation review |
+
+---
+
 ## 43. Acceptance Criteria
 
 **MVP gate (end PHASE-07/08):** REQ-G1…G6, G10 demonstrated on fixture corpus; NFR-G2 fuzz-smoke green; MCP tier tests pass; no §32.1 state missing for shipped panels.

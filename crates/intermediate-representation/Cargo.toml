@@ -18,3 +18,4 @@ serde.workspace = true
 [dev-dependencies]
 architecture-x86 = { path = "../architecture-x86" }
 architecture-arm = { path = "../architecture-arm" }
+architecture-riscv = { path = "../architecture-riscv" }

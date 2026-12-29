@@ -516,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn riscv_hook_preserves_everything_as_side_effect() {
+    fn riscv_empty_slice_has_no_hook_diagnostic() {
         let f = lift(
             "riscv64",
             &LiftInput {
@@ -527,10 +527,33 @@ mod tests {
                 abi: None,
             },
         );
-        assert!(f
+        assert!(!f
             .diagnostics
             .iter()
             .any(|d| d.contains("no IR lifter for riscv64")));
+    }
+
+    #[test]
+    fn riscv_rv64i_subset_lifts_without_side_effects() {
+        // addi a0,a0,1; add a0,a0,a1; lw a2,0(a0); sw a2,4(a0);
+        // beq a0,zero,+8; addi a0,a0,2; ret
+        let bytes: &[u8] = &[
+            0x13, 0x05, 0x15, 0x00, 0x33, 0x05, 0xb5, 0x00, 0x03, 0x26, 0x05, 0x00, 0x23, 0x22,
+            0xc5, 0x00, 0x63, 0x04, 0x05, 0x00, 0x13, 0x05, 0x25, 0x00, 0x67, 0x80, 0x00, 0x00,
+        ];
+        let f = lift_bytes(
+            &architecture_riscv::RiscvProvider::new(64),
+            bytes,
+            0x1000,
+        );
+        assert_eq!(f.coverage().side_effects, 0, "coverage: {f:?}");
+        let ops: Vec<&IrOp> = f.blocks.iter().flat_map(|block| &block.instrs).collect();
+        assert!(ops.iter().any(|op| matches!(op, IrOp::Load { .. })));
+        assert!(ops.iter().any(|op| matches!(op, IrOp::Store { .. })));
+        assert!(ops
+            .iter()
+            .any(|op| matches!(op, IrOp::Branch { cond: Some(_), .. })));
+        assert!(ops.iter().any(|op| matches!(op, IrOp::Return { .. })));
     }
 
     #[test]

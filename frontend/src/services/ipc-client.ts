@@ -11,6 +11,7 @@ import {
   isImageDetailDto,
   isImageSummaryList,
   isImportedImageList,
+  isMcpJsonRpcResponse,
   isPingResponse,
   isProjectDto,
   toApiError,
@@ -19,6 +20,8 @@ import {
   type ImageDetailDto,
   type ImageSummaryDto,
   type ImportedImageDto,
+  type McpJsonRpcRequest,
+  type McpJsonRpcResponse,
   type PingResponse,
   type ProjectDto,
 } from "../contracts/dto.js";
@@ -202,6 +205,17 @@ export class IpcClient {
       "disassemble",
       { request: { image_id: imageId, mode, thumb } },
       isDisassemblyDto,
+    );
+  }
+
+  /** Dispatch one embedded MCP JSON-RPC request through the Tauri shell. */
+  mcpDispatch(
+    request: McpJsonRpcRequest,
+  ): Promise<McpJsonRpcResponse | null> {
+    return this.call(
+      "mcp_dispatch",
+      { request },
+      isMcpJsonRpcResponse,
     );
   }
 }

@@ -14,5 +14,8 @@ app-domain = { path = "../app-domain" }
 app-core = { path = "../app-core" }
 event-system = { path = "../event-system" }
 telemetry = { path = "../telemetry" }
+analysis-controlflow = { path = "../analysis-controlflow" }
+decompiler-core = { path = "../decompiler-core" }
+intermediate-representation = { path = "../intermediate-representation" }
 serde.workspace = true
 serde_json.workspace = true

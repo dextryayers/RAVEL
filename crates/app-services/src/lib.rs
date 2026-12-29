@@ -30,6 +30,152 @@ pub struct PingResponse {
     pub project_open: bool,
 }
 
+/// Serializable IR block response for data-service consumers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IrBlockDto {
+    /// Dense block id.
+    pub id: u32,
+    /// Start RVA.
+    pub start_rva: String,
+    /// IR operations as schema-versioned JSON.
+    pub ops: Vec<serde_json::Value>,
+    /// Successor block ids.
+    pub successors: Vec<u32>,
+    /// Predecessor block ids.
+    pub predecessors: Vec<u32>,
+}
+
+/// Serializable IR function response.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IrFunctionDto {
+    /// IR schema version.
+    pub schema_version: u32,
+    /// Function id.
+    pub function_id: String,
+    /// Entry address.
+    pub entry_rva: String,
+    /// Blocks.
+    pub blocks: Vec<IrBlockDto>,
+    /// Parameters as JSON varnodes.
+    pub params: Vec<serde_json::Value>,
+    /// Returns as JSON varnodes.
+    pub returns: Vec<serde_json::Value>,
+    /// Coverage ratio.
+    pub lifted_fraction: f64,
+    /// Diagnostics.
+    pub diagnostics: Vec<String>,
+}
+
+/// Serializable CFG analysis response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlFlowDto {
+    /// Function id.
+    pub function_id: String,
+    /// Dominator map (`block` → sorted dominators).
+    pub dominators: std::collections::BTreeMap<u32, Vec<u32>>,
+    /// Natural loops as block-id lists.
+    pub loops: Vec<Vec<u32>>,
+}
+
+/// Serializable pseudocode response with backend provenance.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PseudocodeDto {
+    /// Function entry RVA.
+    pub entry_rva: String,
+    /// Pseudocode text.
+    pub text: String,
+    /// Backend provenance metadata.
+    pub provenance: serde_json::Value,
+    /// Source map.
+    pub source_map: Vec<decompiler_core::SourceMapEntry>,
+    /// Experimental native flag.
+    pub experimental: bool,
+}
+
+/// Analysis status event snapshot for UI task/state surfaces.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisStatusDto {
+    /// Run id.
+    pub run_id: String,
+    /// Image id.
+    pub image_id: String,
+    /// Pass name.
+    pub pass: String,
+    /// Progress 0–100.
+    pub percent: u8,
+    /// Status (`queued`, `running`, `done`, `failed`).
+    pub status: String,
+    /// Human-readable message.
+    pub message: String,
+}
+
+impl IrFunctionDto {
+    /// Convert a native IR function to an IPC-safe DTO.
+    pub fn from_ir(function: &intermediate_representation::IrFunction) -> Result<Self, RavelError> {
+        let coverage = function.coverage();
+        Ok(Self {
+            schema_version: intermediate_representation::IR_SCHEMA_VERSION,
+            function_id: function.id.to_string(),
+            entry_rva: format!("{:#x}", function.entry.rva.as_u64()),
+            blocks: function
+                .blocks
+                .iter()
+                .map(|block| {
+                    Ok(IrBlockDto {
+                        id: block.id.0,
+                        start_rva: format!("{:#x}", block.start_rva.as_u64()),
+                        ops: block.instrs.iter().map(to_json).collect::<Result<_, _>>()?,
+                        successors: block.succ.iter().map(|id| id.0).collect(),
+                        predecessors: block.pred.iter().map(|id| id.0).collect(),
+                    })
+                })
+                .collect::<Result<_, RavelError>>()?,
+            params: function.params.iter().map(to_json).collect::<Result<_, _>>()?,
+            returns: function.returns.iter().map(to_json).collect::<Result<_, _>>()?,
+            lifted_fraction: coverage.lifted_fraction(),
+            diagnostics: function.diagnostics.clone(),
+        })
+    }
+}
+
+fn to_json<T: Serialize>(value: &T) -> Result<serde_json::Value, RavelError> {
+    serde_json::to_value(value).map_err(|e| RavelError::Internal { bug: e.to_string() })
+}
+
+impl ControlFlowDto {
+    /// Convert CFG facts to an IPC-safe DTO.
+    pub fn from_cfg(
+        function_id: shared_types::FunctionId,
+        cfg: &analysis_controlflow::ControlFlowGraph,
+    ) -> Self {
+        Self {
+            function_id: function_id.to_string(),
+            dominators: cfg
+                .dominators
+                .iter()
+                .map(|(id, doms)| (id.0, doms.iter().map(|dom| dom.0).collect()))
+                .collect(),
+            loops: cfg.loops.iter().map(|l| l.body.iter().map(|id| id.0).collect()).collect(),
+        }
+    }
+}
+
+impl PseudocodeDto {
+    /// Convert normalized pseudocode to an IPC-safe DTO.
+    pub fn from_pseudocode(
+        value: &decompiler_core::Pseudocode,
+    ) -> Result<Self, RavelError> {
+        Ok(Self {
+            entry_rva: format!("{:#x}", value.function.rva.as_u64()),
+            text: value.text.clone(),
+            provenance: serde_json::to_value(&value.provenance)
+                .map_err(|e| RavelError::Internal { bug: e.to_string() })?,
+            source_map: value.source_map.clone(),
+            experimental: value.experimental,
+        })
+    }
+}
+
 /// Request to create a project in a directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateProjectRequest {

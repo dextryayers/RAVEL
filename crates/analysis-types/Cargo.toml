@@ -1,0 +1,16 @@
+[package]
+name = "analysis-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+app-domain = { path = "../app-domain" }
+intermediate-representation = { path = "../intermediate-representation" }
+serde.workspace = true
+serde_json.workspace = true
+shared-types = { path = "../shared-types" }
+
+[lints]
+workspace = true

@@ -8,7 +8,8 @@
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
-import { customElement } from "lit/decorators.js";
+import { customElement, state } from "lit/decorators.js";
+import { IpcError, ipc } from "../services/ipc-client.js";
 import { uiStore } from "../stores/ui-store.js";
 
 interface CapabilityRow {
@@ -19,6 +20,10 @@ interface CapabilityRow {
 
 @customElement("ravel-mcp-monitor")
 export class RavelMcpMonitor extends LitElement {
+  @state() private connection: "checking" | "connected" | "unavailable" = "checking";
+  @state() private toolCount: number | null = null;
+  @state() private connectionDetail = "Negotiating with the embedded MCP server…";
+
   static override styles = css`
     :host {
       display: block;
@@ -159,6 +164,54 @@ export class RavelMcpMonitor extends LitElement {
     );
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    void this.probeEmbeddedServer();
+  }
+
+  private async probeEmbeddedServer(): Promise<void> {
+    try {
+      const initialized = await ipc.mcpDispatch({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "ravel-desktop-monitor", version: "0.1.0" },
+        },
+      });
+      if (initialized === null || initialized.error !== undefined) {
+        throw new Error(initialized?.error?.message ?? "MCP initialize returned no response");
+      }
+      const tools = await ipc.mcpDispatch({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/list",
+        params: {},
+      });
+      const result = tools?.result;
+      const records = typeof result === "object" && result !== null
+        ? result as Record<string, unknown>
+        : null;
+      const list = Array.isArray(records?.["tools"]) ? records["tools"] : null;
+      if (tools === null || tools.error !== undefined || list === null) {
+        throw new Error(tools?.error?.message ?? "MCP tools/list returned an invalid result");
+      }
+      this.connection = "connected";
+      this.toolCount = list.length;
+      this.connectionDetail = "Embedded JSON-RPC session negotiated successfully.";
+    } catch (error) {
+      this.connection = "unavailable";
+      this.toolCount = null;
+      this.connectionDetail = error instanceof IpcError
+        ? error.api.message
+        : error instanceof Error
+          ? error.message
+          : "Embedded MCP session could not be verified.";
+    }
+  }
+
   override render(): TemplateResult {
     return html`
       <div class="wrap">
@@ -167,12 +220,12 @@ export class RavelMcpMonitor extends LitElement {
             <p class="eyebrow">Phase 08 · protocol boundary</p>
             <h2>MCP monitor</h2>
           </div>
-          <span class="badge">Embedded session: not attached</span>
+          <span class="badge">Embedded session: ${this.connection}</span>
         </header>
         <div class="layout">
           <section class="card" aria-labelledby="capability-title">
             <h3 id="capability-title">Transport and safety surface</h3>
-            <p>These states describe implemented boundaries, not a fabricated live connection or latency measurement.</p>
+              <p>${this.connectionDetail}</p>
             <div class="rows">
               ${this.capabilities.map((row) => html`
                 <div class="row">
@@ -194,9 +247,11 @@ export class RavelMcpMonitor extends LitElement {
                 <dt>Pending approvals</dt>
                 <dd>Not observable in this shell</dd>
                 <dt>Connected clients</dt>
-                <dd>Not observable in this shell</dd>
+                <dd>${this.connection === "connected" ? "1 embedded monitor session" : "Not observable"}</dd>
                 <dt>Protocol revision</dt>
                 <dd>2025-06-18</dd>
+                <dt>Registered tools</dt>
+                <dd>${this.toolCount === null ? "Not verified" : this.toolCount}</dd>
               </dl>
               <button type="button" @click=${this.logBoundary}>Record boundary note</button>
             </section>

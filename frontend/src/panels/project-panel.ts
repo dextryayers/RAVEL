@@ -25,6 +25,9 @@ export class RavelProjectPanel extends LitElement {
   @state() private createDir = "";
   @state() private createName = "";
   @state() private openDirValue = "";
+  @state() private importPath = "";
+  @state() private rawBase = "";
+  @state() private rawArch = "";
   @state() private busy = false;
   @state() private formError: ApiError | null = null;
 
@@ -189,6 +192,46 @@ export class RavelProjectPanel extends LitElement {
     .dot.warn {
       background: var(--warn);
     }
+    details.raw {
+      margin-top: var(--sp-3);
+    }
+    details.raw summary {
+      cursor: pointer;
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+    }
+    details.raw summary:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .image-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .image-item {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+      height: auto;
+      padding: var(--sp-2);
+      text-align: left;
+      white-space: normal;
+    }
+    .image-item[aria-current="true"] {
+      border-color: var(--accent);
+    }
+    .image-name {
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    .image-meta {
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+      color: var(--text-3);
+      overflow-wrap: anywhere;
+    }
   `;
 
   override connectedCallback(): void {
@@ -305,6 +348,73 @@ export class RavelProjectPanel extends LitElement {
     }
   }
 
+  private async pickBinaryIntoImport(): Promise<void> {
+    let picked: string | null;
+    try {
+      picked = await ipc.pickBinaryFile();
+    } catch (error) {
+      uiStore.log(
+        "binary.pick_file",
+        "error",
+        error instanceof Error ? error.message : "file picker failed",
+      );
+      return;
+    }
+    if (picked !== null) {
+      this.importPath = picked;
+    }
+  }
+
+  private async onImport(event: Event): Promise<void> {
+    event.preventDefault();
+    const path = this.importPath.trim();
+    if (path === "") {
+      this.formError = {
+        code: "PARSE",
+        message: "Binary file path is required.",
+        retryable: false,
+      };
+      return;
+    }
+    this.busy = true;
+    this.formError = null;
+    const base = this.rawBase.trim();
+    const arch = this.rawArch.trim();
+    const result = await projectStore.importBinary(
+      path,
+      base === "" ? undefined : base,
+      arch === "" ? undefined : arch,
+    );
+    this.busy = false;
+    if (result.ok) {
+      for (const img of result.value) {
+        uiStore.log(
+          "binary.import",
+          "ok",
+          `${img.format}${img.arch !== undefined ? "/" + img.arch : ""} ${img.sha256.slice(0, 12)}… (${img.symbols_count} symbols, ${img.strings_count} strings)`,
+        );
+        for (const note of img.notes) {
+          uiStore.log("binary.import", "info", note);
+        }
+      }
+    } else {
+      this.formError = result.error;
+      uiStore.log("binary.import", "error", result.error.message);
+    }
+  }
+
+  private async onSelectImage(id: string): Promise<void> {
+    const next =
+      this.projectState.selectedImageId === id ? null : id;
+    this.busy = true;
+    const result = await projectStore.selectImage(next);
+    this.busy = false;
+    if (!result.ok) {
+      this.formError = result.error;
+      uiStore.log("image.select", "error", result.error.message);
+    }
+  }
+
   private async onRetryConnect(): Promise<void> {
     this.busy = true;
     this.formError = null;
@@ -377,6 +487,134 @@ export class RavelProjectPanel extends LitElement {
     `;
   }
 
+  private importSection(): TemplateResult {
+    if (this.projectState.project === null) {
+      return html``;
+    }
+    const canImport = this.connected && !this.busy;
+    const browseTitle = ipc.isTauri
+      ? "Browse for a binary file"
+      : "File picker is available in the desktop app only";
+    return html`
+      <section aria-label="Import binary">
+        <h3>Import binary</h3>
+        <p class="hint">
+          Loaded statically (never executed) with size/count caps.
+          ELF/PE/Mach-O detected by magic; archives expand to members.
+        </p>
+        <form @submit=${this.onImport}>
+          <label for="import-path">File path</label>
+          <input
+            id="import-path"
+            class="mono"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="/path/to/binary"
+            .value=${this.importPath}
+            ?disabled=${!canImport}
+            @input=${(e: Event) => {
+              this.importPath = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <details class="raw">
+            <summary>Raw firmware (analyst-supplied)</summary>
+            <label for="raw-base">Load base (hex, e.g. 0x08000000)</label>
+            <input
+              id="raw-base"
+              class="mono"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="0x08000000"
+              .value=${this.rawBase}
+              ?disabled=${!canImport}
+              @input=${(e: Event) => {
+                this.rawBase = (e.target as HTMLInputElement).value;
+              }}
+            />
+            <label for="raw-arch">Architecture</label>
+            <input
+              id="raw-arch"
+              class="mono"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="arm / riscv32 / x86_64…"
+              .value=${this.rawArch}
+              ?disabled=${!canImport}
+              @input=${(e: Event) => {
+                this.rawArch = (e.target as HTMLInputElement).value;
+              }}
+            />
+          </details>
+          <div class="row">
+            <button
+              type="button"
+              title=${browseTitle}
+              ?disabled=${!ipc.isTauri || this.busy}
+              @click=${() => void this.pickBinaryIntoImport()}
+            >
+              Browse…
+            </button>
+            <button type="submit" class="primary grow" ?disabled=${!canImport}>
+              Import binary
+            </button>
+          </div>
+        </form>
+      </section>
+    `;
+  }
+
+  private imagesSection(): TemplateResult {
+    if (this.projectState.project === null) {
+      return html``;
+    }
+    const images = this.projectState.images;
+    if (images === null) {
+      return html`<section aria-label="Imported images">
+        <h3>Images</h3>
+        <p class="hint" role="status">Loading images…</p>
+      </section>`;
+    }
+    if (images.length === 0) {
+      return html`<section aria-label="Imported images">
+        <h3>Images</h3>
+        <p class="hint">No binaries imported yet.</p>
+      </section>`;
+    }
+    return html`
+      <section aria-label="Imported images">
+        <h3>Images (${images.length})</h3>
+        <div class="image-list">
+          ${images.map((img) => {
+            const base =
+              img.source_path.split(/[\\/]/).filter((p) => p !== "").pop() ??
+              img.source_path;
+            const selected = this.projectState.selectedImageId === img.id;
+            return html`<button
+              type="button"
+              class="image-item"
+              aria-current=${selected ? "true" : "false"}
+              ?disabled=${this.busy}
+              @click=${() => void this.onSelectImage(img.id)}
+            >
+              <span class="image-name">${base}</span>
+              <span class="image-meta">
+                ${img.format}${img.arch !== undefined ? "/" + img.arch : ""} ·
+                ${img.size_bytes} B · sha ${img.sha256.slice(0, 10)}…
+              </span>
+              <span class="image-meta">
+                ${img.sections_count} sect · ${img.symbols_count} sym ·
+                ${img.strings_count} str
+              </span>
+            </button>`;
+          })}
+        </div>
+      </section>
+    `;
+  }
+
   override render(): TemplateResult {
     const canUseForms = this.connected && !this.busy;
     const browseTitle = ipc.isTauri
@@ -399,7 +637,8 @@ export class RavelProjectPanel extends LitElement {
               </button>
             </div>`}
       </section>
-      ${this.errorBox()} ${this.currentProjectCard()}
+      ${this.errorBox()} ${this.currentProjectCard()} ${this.importSection()}
+      ${this.imagesSection()}
       <section aria-label="Create project">
         <h3>Create project</h3>
         <p class="hint">

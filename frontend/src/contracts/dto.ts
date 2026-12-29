@@ -79,6 +79,35 @@ export function isMcpJsonRpcResponse(
   );
 }
 
+/** Provider-neutral evidence context prepared by the Rust investigator. */
+export interface InvestigationDto {
+  kind: string;
+  image_id: string;
+  context: {
+    items: unknown[];
+    byte_budget: number;
+    truncated: boolean;
+    rendered: string;
+  };
+  limitations: string[];
+  question: string;
+}
+
+export function isInvestigationDto(value: unknown): value is InvestigationDto {
+  return (
+    isRecord(value) &&
+    typeof value["kind"] === "string" &&
+    typeof value["image_id"] === "string" &&
+    isRecord(value["context"]) &&
+    Array.isArray(value["context"]["items"]) &&
+    typeof value["context"]["byte_budget"] === "number" &&
+    typeof value["context"]["truncated"] === "boolean" &&
+    typeof value["context"]["rendered"] === "string" &&
+    isStringArray(value["limitations"]) &&
+    typeof value["question"] === "string"
+  );
+}
+
 /** Response to the `ping` command. */
 export interface PingResponse {
   api_version: number;

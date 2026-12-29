@@ -23,6 +23,7 @@ serde.workspace = true
 shared-types = { path = "../../crates/shared-types" }
 app-core = { path = "../../crates/app-core" }
 app-services = { path = "../../crates/app-services" }
+ai-agents = { path = "../../crates/ai-agents" }
 mcp-protocol = { path = "../../crates/mcp-protocol" }
 mcp-server = { path = "../../crates/mcp-server" }
 telemetry = { path = "../../crates/telemetry" }

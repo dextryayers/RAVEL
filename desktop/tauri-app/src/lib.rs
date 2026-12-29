@@ -12,6 +12,7 @@ use app_services::{
     ImageSummaryDto, ImportBinaryRequest, ImportedImageDto, OpenProjectRequest, PingResponse,
     ProjectDto, SetWorkspaceLayoutRequest,
 };
+use ai_agents::Investigation;
 use mcp_protocol::{JsonRpcRequest, JsonRpcResponse, PermissionTier};
 use mcp_server::McpServer;
 use shared_types::{ApiError, RavelError};
@@ -154,6 +155,21 @@ fn mcp_dispatch(
     Ok(lock(&state)?.handle(request))
 }
 
+/// Prepare a bounded, provider-neutral AI context from real image facts.
+/// This command never calls a model and never returns an AI claim.
+#[tauri::command]
+fn ai_prepare_binary(
+    state: State<'_, AppState>,
+    image_id: String,
+) -> Result<Investigation, ApiError> {
+    ai_agents::investigate_binary(lock(&state)?.backend_mut(), &image_id).map_err(|error| {
+        ApiError::from(RavelError::Backend {
+            name: "ai-agents".into(),
+            msg: error.to_string(),
+        })
+    })
+}
+
 /// Native file picker for binary import; `None` on cancel.
 #[tauri::command]
 fn pick_binary_file(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
@@ -199,7 +215,8 @@ pub fn run_with_services(services: AppServices) {
             image_detail,
             pick_binary_file,
             disassemble,
-            mcp_dispatch
+            mcp_dispatch,
+            ai_prepare_binary
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

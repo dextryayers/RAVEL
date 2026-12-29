@@ -40,7 +40,10 @@ width (M2 correctness); **PHASE-10** executable store contract tests
 (`npm run test:stores` in CI: layout-corruption fallback, width clamps, bounded
 session log); **PHASE-11** hex viewer now renders real bounded byte windows
 (`image_bytes_window` service → IPC → virtualized 4 KiB window UI with
-truncation honesty) instead of the former pending stub.
+truncation honesty) instead of the former pending stub; **PHASE-12** CFG graph
+search/highlight + zoom controls; **PHASE-13** `image.bytes_window` MCP tool
+(parity with the hex viewer), spec-correct `inputSchema` wire name, and bounded
+STDIO request lines (1 MiB cap with frame resync, smoke-tested binary).
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

@@ -6,7 +6,9 @@
 | PHASE-01 Foundation & infrastructure | ✅ Complete 2026-12-29 | Workspace (23 manifests, boundary-checked), crates shared-types→app-services, project-store schema v1→v2 migrations, telemetry+audit+secret seam, bounded scheduler/event bus, Tauri shell + Lit frontend (typecheck/build green), CI workflow (fmt/clippy/test ×3 OS, cargo-deny, shell compile) |
 | PHASE-02 Binary ingestion | ✅ Complete 2026-12-29 | binary-formats registry, ELF (symtab/dynsym/DWARF) / PE+COFF / Mach-O fat+thin / raw / ar-archive parsers over `object`, SHA-256 loader with caps, string extraction+entropy, golden fixtures (ELF/PE/Mach-O/COFF/raw) + malformed corpus + 600-case mutation fuzz-smoke (`crates/binary-loader/tests`), import flow end-to-end (shell dialog → service → store → inspector UI) |
 | PHASE-03 Architecture & disassembly | ✅ Complete 2026-12-29 | architecture-core normalised model + registry, iced-x86 provider (16/32/64, Capstone-differential golden), Capstone AArch64/ARM-Thumb/RISC-V/MIPS/PPC providers, linear+recursive traversal, basic blocks, App. E.1-scored candidates persisted per run, assembly UI section (`docs/architecture/architecture-support.md` capability matrix) |
-| PHASE-04…14 | Planned | `PLAN.md` §42 |
+| PHASE-04 Intermediate representation & static analysis | ✅ Core delivered 2026-12-29 | `intermediate-representation` (versioned non-SSA IR, x86/ARM lifters, explicit SideEffect coverage); `analysis-controlflow` (CFG/dominators/natural loops/call graph); `analysis-dataflow` (reaching-defs + SSA view); `analysis-static` (typed xrefs + unresolved indirect honesty); `analysis-types` (demangling/variables/type/signature hypotheses); `program-graph` (deterministic provenance publication/invalidation); `search-index`; `app-services` IR/CFG DTOs |
+| PHASE-05 Decompiler & backend integration | ✅ Core delivered 2026-12-29 | `decompiler-core` contract/source-map/provenance/conflict model + bounded subprocess policy; `decompiler-adapter-ghidra` headless JSON normalizer + `resources/RavelExport.java`; `decompiler-adapter-rizin` argv-safe CLI adapter; `decompiler-native` experimental M1–M3 regions/expressions/variables; `app-services` pseudocode/status DTOs |
+| PHASE-06…14 | Planned | `PLAN.md` §42 |
 
 ## PHASE-01 exit checklist
 
@@ -32,6 +34,30 @@
 - [x] Capstone AArch64 + ARM/Thumb providers (explicit mode), golden tests (03.03)
 - [x] Linear sweep, recursive traversal, block builder, reconciliation+confidence, pointer-table heuristics, E.1 candidates (03.04)
 - [x] RISC-V (RV32/64+C), MIPS (delay-slot contract), PowerPC providers + capability matrix (03.05)
+
+## PHASE-04 exit checklist
+
+- [x] Versioned non-SSA `VarNode`/`IrOp` model with source-address-bearing side effects and coverage.
+- [x] x86/x86-64 and ARM/Thumb/AArch64 lifters; unsupported RISC-V path preserves instructions as `SideEffect`.
+- [x] CFG shells, dominators, natural-loop detection, direct/indirect call graph facts.
+- [x] Def-use/reaching definitions, immutable SSA view with explicit `Phi`, xref scanner, and indirect-target honesty.
+- [x] Symbol demangling, stack/global/register variable hypotheses, conservative type/signature inference.
+- [x] Deterministic program graph publication/invalidation, bounded string/constant search index, and IPC DTOs.
+
+## PHASE-05 exit checklist
+
+- [x] Backend trait, capability discovery shape, pseudocode/source-map model, provenance and analyst-conflict handling.
+- [x] Ghidra headless JSON export script/normalizer with versioned backend provenance.
+- [x] Rizin argv-safe CLI adapter and normalized output contract.
+- [x] Timeout, output-size, pseudocode-size limits; missing backend returns typed `UNSUPPORTED` while the project remains usable.
+- [x] Native M1–M3 path is available behind an explicit `experimental` flag and emits a quality/coverage report.
+
+## PHASE-04/05 verification evidence
+
+- [x] `python3 scripts/check_boundaries.py` — `34 manifests checked`.
+- [x] `cargo test --workspace --exclude ravel-tauri-app --all-targets` — all non-desktop workspace tests passed.
+- [x] Focused PHASE-04/05 crate tests and `app-services` tests passed.
+- [!] Full workspace + desktop shell remains CI-gated: local Rust 1.85.1 cannot build current Tauri/GTK dependency versions; local `rustfmt`/`clippy` components are unavailable.
 
 ## Known caveats carried forward
 

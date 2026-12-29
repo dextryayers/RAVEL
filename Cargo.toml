@@ -24,6 +24,7 @@ members = [
     "crates/intermediate-representation",
     "crates/analysis-controlflow",
     "crates/analysis-dataflow",
+    "crates/analysis-static",
     "crates/app-core",
     "crates/app-services",
     "desktop/tauri-app",
@@ -56,6 +57,7 @@ default-members = [
     "crates/intermediate-representation",
     "crates/analysis-controlflow",
     "crates/analysis-dataflow",
+    "crates/analysis-static",
     "crates/app-core",
     "crates/app-services",
 ]

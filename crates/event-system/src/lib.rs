@@ -45,6 +45,13 @@ pub enum DomainEvent {
         /// Project id.
         project_id: ProjectId,
     },
+    /// A binary was imported and parsed into the project (PHASE-02).
+    ImageImported {
+        /// Imported image.
+        image_id: ImageId,
+        /// Normalised format id (`elf`, `pe`, …).
+        format: String,
+    },
     /// Project persisted (savepoint completed).
     ProjectSaved {
         /// Project id.

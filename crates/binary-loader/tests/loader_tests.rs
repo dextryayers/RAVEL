@@ -199,6 +199,46 @@ fn load_file_and_unknown_and_truncated_are_typed() {
     // (Ok or typed Err both acceptable; panic is the failure mode.)
 }
 
+/// PLAN-1 PHASE-05 extension: the same seeded mutation discipline applied to
+/// the PE and Mach-O fixtures (300 mutations each, never panic, caps hold).
+#[test]
+fn fuzz_smoke_pe_and_macho_mutations_never_panic() {
+    let limits = Limits::default();
+    for (name, seed) in [("hello-pe.exe", 0x5241_5645_4C32u64), ("hello-mach-o.o", 0x5241_5645_4C33u64)] {
+        let base = std::fs::read(fixture_path(name)).expect("fixture readable");
+        let mut state: u64 = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut next = move || {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            state.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        };
+        let mut oks = 0u32;
+        for _ in 0..300 {
+            let mut buf = base.clone();
+            let flips = 1 + (next() % 8) as usize;
+            for _ in 0..flips {
+                let idx = (next() as usize) % buf.len();
+                buf[idx] ^= (next() as u8).max(1);
+            }
+            if next() % 4 == 0 && buf.len() > 32 {
+                let cut = 16 + (next() as usize) % (buf.len() - 16);
+                buf.truncate(cut);
+            }
+            if let Ok(loaded) = load_bytes(&buf, name, ProjectId::new(), &limits, None) {
+                oks += 1;
+                for img in &loaded {
+                    assert_eq!(img.image.sha256.len(), 64);
+                    assert!(img.parsed.symbols.len() as u64 <= limits.max_symbols);
+                    assert!(img.parsed.sections.len() as u64 <= limits.max_sections);
+                    assert!(img.strings.len() as u64 <= limits.max_strings);
+                }
+            }
+        }
+        assert!(oks > 0, "expected some mutated {name} fixtures to still parse");
+    }
+}
+
 /// Deterministic mutation smoke (TASK-02.05.004): 600 seeded mutations of
 /// the hello ELF must never panic; any Ok result must honour invariants.
 /// The 10-minute fuzz campaign gate lives in PHASE-13 CI (PLAN §37).

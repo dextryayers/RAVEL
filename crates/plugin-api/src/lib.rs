@@ -263,6 +263,32 @@ licence = "MIT"
     }
 
     #[test]
+    fn manifest_mutations_never_panic() {
+        // Deterministic 600-case mutation smoke (PHASE-12/13 fuzz gate):
+        // every mutated/truncated manifest must return Ok or a typed Err.
+        let base = EXAMPLE.as_bytes();
+        let mut state: u32 = 0x1234_5678;
+        let mut next = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state
+        };
+        for _case in 0..600 {
+            let mut mutated = base.to_vec();
+            let keep = (next() as usize) % (mutated.len() + 1);
+            mutated.truncate(keep);
+            for _ in 0..(next() % 8 + 1) {
+                if mutated.is_empty() {
+                    break;
+                }
+                let idx = (next() as usize) % mutated.len();
+                mutated[idx] ^= (next() as u8).max(1);
+            }
+            let text = String::from_utf8_lossy(&mutated);
+            let _ = PluginManifest::parse_toml_str(&text);
+        }
+    }
+
+    #[test]
     fn rejects_bad_api_and_native_without_ack() {
         let bad_api = EXAMPLE.replace("1.x", "2.x");
         assert!(PluginManifest::parse_toml_str(&bad_api).is_err());

@@ -66,6 +66,24 @@ fn case_bundle_preview(
     lock(&state)?.backend_mut().case_bundle_preview(&request)
 }
 
+/// Save a verified case bundle under the open project's exports/cases/.
+#[tauri::command]
+fn save_case_bundle(
+    state: State<'_, AppState>,
+    request: CaseBundlePreviewRequest,
+) -> Result<CaseBundlePreviewDto, ApiError> {
+    lock(&state)?.backend_mut().save_case_bundle(&request)
+}
+
+/// Load and integrity-verify a saved case bundle by case id.
+#[tauri::command]
+fn load_case_bundle(
+    state: State<'_, AppState>,
+    case_id: String,
+) -> Result<CaseBundlePreviewDto, ApiError> {
+    lock(&state)?.backend_mut().load_case_bundle(&case_id)
+}
+
 /// Create a new project in an analyst-chosen directory (migrated + persisted).
 #[tauri::command]
 fn create_project(
@@ -242,7 +260,9 @@ pub fn run_with_services(services: AppServices) {
             ai_prepare_binary,
             release_status,
             onboarding_status,
-            case_bundle_preview
+            case_bundle_preview,
+            save_case_bundle,
+            load_case_bundle
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

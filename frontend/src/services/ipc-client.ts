@@ -249,6 +249,26 @@ export class IpcClient {
     );
   }
 
+  /** Save a verified case bundle under the open project's exports/cases/. */
+  saveCaseBundle(
+    request: CaseBundlePreviewRequest,
+  ): Promise<CaseBundlePreviewDto> {
+    return this.call(
+      "save_case_bundle",
+      { request },
+      isCaseBundlePreviewDto,
+    );
+  }
+
+  /** Load and integrity-verify a saved case bundle by case id. */
+  loadCaseBundle(caseId: string): Promise<CaseBundlePreviewDto> {
+    return this.call(
+      "load_case_bundle",
+      { caseId },
+      isCaseBundlePreviewDto,
+    );
+  }
+
   /** Prepare bounded evidence context without invoking an AI provider. */
   aiPrepareBinary(imageId: string): Promise<InvestigationDto> {
     return this.call(

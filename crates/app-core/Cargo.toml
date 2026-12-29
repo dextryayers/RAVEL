@@ -1,0 +1,17 @@
+[package]
+name = "app-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL use-case core: configuration + project lifecycle over project-store/event-system (no UI types)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+project-store = { path = "../project-store" }
+event-system = { path = "../event-system" }
+telemetry = { path = "../telemetry" }
+serde.workspace = true

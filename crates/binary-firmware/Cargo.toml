@@ -1,0 +1,15 @@
+[package]
+name = "binary-firmware"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL raw firmware loader (analyst-supplied base/arch; no auto-assumptions)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+binary-formats = { path = "../binary-formats" }
+serde.workspace = true

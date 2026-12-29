@@ -284,10 +284,10 @@ export class IpcClient {
   }
 
   /** Prepare bounded evidence context without invoking an AI provider. */
-  aiPrepareBinary(imageId: string): Promise<InvestigationDto> {
+  aiPrepareBinary(imageId: string, question: string): Promise<InvestigationDto> {
     return this.call(
       "ai_prepare_binary",
-      { imageId },
+      { imageId, question },
       isInvestigationDto,
     );
   }

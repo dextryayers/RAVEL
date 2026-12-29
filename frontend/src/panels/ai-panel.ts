@@ -1,9 +1,10 @@
 /**
- * Evidence-first AI investigator host (PHASE-09).
+ * Evidence-first AI investigator host (PLAN-1 PHASE-14).
  *
- * The panel intentionally does not fabricate provider status or answers. Until
- * the Tauri AI command is connected, it exposes the selected static evidence,
- * the disclosure contract, and a clear unavailable state.
+ * The Tauri command prepares bounded static evidence and the analyst's own
+ * question; it never calls a model. The panel therefore exposes the prepared
+ * context and an honest not-connected provider state instead of fabricating
+ * answers, confidence, or provider health.
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
@@ -209,7 +210,7 @@ export class RavelAiPanel extends LitElement {
     this.preparing = true;
     this.preparationError = null;
     try {
-      this.investigation = await ipc.aiPrepareBinary(imageId);
+      this.investigation = await ipc.aiPrepareBinary(imageId, this.question);
       uiStore.log(
         "ai.context.prepare",
         "ok",
@@ -231,16 +232,19 @@ export class RavelAiPanel extends LitElement {
     if (this.investigation === null) {
       return html``;
     }
+    const renderedBytes = new TextEncoder().encode(this.investigation.context.rendered).length;
     return html`
       <section class="card" aria-labelledby="context-title">
         <h3 id="context-title">Prepared evidence context</h3>
         <dl>
           <dt>Evidence items</dt>
           <dd>${this.investigation.context.items.length}</dd>
-          <dt>Context bytes</dt>
-          <dd>${this.investigation.context.byte_budget}</dd>
+          <dt>Rendered context</dt>
+          <dd>${renderedBytes} bytes (budget ${this.investigation.context.byte_budget})</dd>
           <dt>Truncated</dt>
           <dd>${this.investigation.context.truncated ? "Yes — scope is bounded" : "No"}</dd>
+          <dt>Investigator question</dt>
+          <dd>${this.investigation.question}</dd>
         </dl>
         ${this.investigation.limitations.length > 0
           ? html`<p class="empty">Limitations: ${this.investigation.limitations.join(" ")}</p>`
@@ -277,7 +281,7 @@ export class RavelAiPanel extends LitElement {
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">Phase 09 · evidence workspace</p>
+            <p class="eyebrow">PLAN-1 PHASE-14 · evidence workspace</p>
             <h2>AI investigator</h2>
           </div>
           <span class="status" aria-label="AI provider not connected">Provider not connected</span>
@@ -287,8 +291,10 @@ export class RavelAiPanel extends LitElement {
             <h3 id="question-title">Ask about observed evidence</h3>
             <p>Questions are prepared against bounded RAVEL facts. A provider response will be shown only after it cites evidence ids and passes the validation gate.</p>
             <label for="investigator-question">Question</label>
+            <p id="question-hint">Bounded to 2000 bytes. It becomes the investigator question for the prepared context; no provider is called from this panel.</p>
             <textarea
               id="investigator-question"
+              aria-describedby="question-hint"
               .value=${this.question}
               placeholder="Example: What does the selected instruction directly establish?"
               @input=${(event: Event) => {
@@ -316,7 +322,7 @@ export class RavelAiPanel extends LitElement {
             </section>
             <section class="card disclosure" aria-labelledby="disclosure-title" aria-live="polite">
               <strong id="disclosure-title">Honest availability</strong>
-              <p>The AI provider command is not attached to this shell yet. No answer, confidence, address, or provider health is fabricated.</p>
+              <p>Evidence preparation is connected, but no AI provider is configured in this shell, so no model answer exists yet. No answer, confidence, address, or provider health is fabricated.</p>
             </section>
           </aside>
         </div>

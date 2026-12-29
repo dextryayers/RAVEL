@@ -1,0 +1,16 @@
+[package]
+name = "ai-providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL local and OpenAI-compatible provider adapters"
+
+[lints]
+workspace = true
+
+[dependencies]
+ai-core = { path = "../ai-core" }
+shared-types = { path = "../shared-types" }
+telemetry = { path = "../telemetry" }
+serde.workspace = true
+serde_json.workspace = true

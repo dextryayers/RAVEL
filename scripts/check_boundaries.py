@@ -38,6 +38,19 @@ FORBIDDEN: dict[str, set[str]] = {
     "architecture-riscv": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "iced-x86"},
     "architecture-misc": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "iced-x86"},
     "disassembler": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86"},
+    # IR + analysis (PHASE-04): vendor-free; petgraph only in controlflow.
+    "intermediate-representation": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},
+    "analysis-controlflow": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},
+    "analysis-dataflow": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio", "petgraph"},
+    "analysis-static": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio", "petgraph"},
+    "analysis-types": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio", "petgraph"},
+    "program-graph": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},
+    "search-index": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio", "petgraph"},
+    # Decompiler seam (PHASE-05): core/native vendor-free; adapters own subprocesses.
+    "decompiler-core": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},
+    "decompiler-native": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio", "petgraph"},
+    "decompiler-adapter-ghidra": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},
+    "decompiler-adapter-rizin": {"tauri", "object", "gimli", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},
 }
 # Crates allowed to depend on Tauri (the shell only).
 TAURI_ALLOWED = {"ravel-tauri-app"}

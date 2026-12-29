@@ -299,6 +299,81 @@ impl StringRecord {
     }
 }
 
+/// One cross-reference (PLAN App. E.2): typed, provenance-stamped.
+/// `to_rva` is `None` only for the honest indirect-site record kind.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XrefRecord {
+    /// Owning image.
+    pub image_id: ImageId,
+    /// Source instruction RVA.
+    pub from_rva: Rva,
+    /// Target RVA (`None` = unresolved indirect site, never invented).
+    pub to_rva: Option<Rva>,
+    /// Kind: `call` / `jump` / `data` / `string` / `indirect-site`.
+    pub kind: String,
+    /// Provenance/confidence/rationale of this xref.
+    pub meta: FactMeta,
+}
+
+/// One knowledge-graph node (PLAN §23 shapes, persisted in `graph_node`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphNodeRecord {
+    /// Stable node id (conventions in `program-graph`).
+    pub id: String,
+    /// Project id.
+    pub project_id: ProjectId,
+    /// Node kind (`Function`, `StringLit`, `Import`, …).
+    pub kind: String,
+    /// Owning image, when image-scoped.
+    pub image_id: Option<ImageId>,
+    /// Address RVA for address-anchored nodes.
+    pub ref_rva: Option<Rva>,
+    /// Writer type tag (node versioning handled by `version`).
+    pub provenance_json: String,
+    /// Producing run.
+    pub run_id: Option<RunId>,
+    /// Node version (bump on supersede).
+    pub version: u32,
+}
+
+/// One knowledge-graph edge (persisted in `graph_edge`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphEdgeRecord {
+    /// Source node id.
+    pub src: String,
+    /// Destination node id.
+    pub dst: String,
+    /// Edge kind (`CALLS`, `CONTAINS`, `STRING_REFERENCE`, …).
+    pub kind: String,
+    /// Provenance JSON (FactMeta serialised).
+    pub provenance_json: String,
+    /// Confidence label (snake_case).
+    pub confidence: String,
+    /// Producing run.
+    pub run_id: Option<RunId>,
+}
+
+/// One recovered stack/global variable hypothesis (App. E.4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VarRecord {
+    /// Owning function.
+    pub function_id: FunctionId,
+    /// Kind: `stack` / `global` / `register`.
+    pub kind: String,
+    /// Display name hypothesis (`var_8`, `arg1`, …).
+    pub name: Option<String>,
+    /// Type hypothesis JSON (`{"type":"i32","confidence":"low"}`).
+    pub type_json: Option<String>,
+    /// Stack offset (stack vars) or 0.
+    pub offset: i64,
+    /// Access width in bits (max observed).
+    pub width: u32,
+    /// Provenance JSON (FactMeta serialised).
+    pub provenance_json: String,
+    /// Confidence label.
+    pub confidence: String,
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

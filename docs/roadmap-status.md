@@ -8,7 +8,12 @@
 | PHASE-03 Architecture & disassembly | ✅ Complete 2026-12-29 | architecture-core normalised model + registry, iced-x86 provider (16/32/64, Capstone-differential golden), Capstone AArch64/ARM-Thumb/RISC-V/MIPS/PPC providers, linear+recursive traversal, basic blocks, App. E.1-scored candidates persisted per run, assembly UI section (`docs/architecture/architecture-support.md` capability matrix) |
 | PHASE-04 Intermediate representation & static analysis | ✅ Core delivered 2026-12-29 | `intermediate-representation` (versioned non-SSA IR, x86/ARM lifters, explicit SideEffect coverage); `analysis-controlflow` (CFG/dominators/natural loops/call graph); `analysis-dataflow` (reaching-defs + SSA view); `analysis-static` (typed xrefs + unresolved indirect honesty); `analysis-types` (demangling/variables/type/signature hypotheses); `program-graph` (deterministic provenance publication/invalidation); `search-index`; `app-services` IR/CFG DTOs |
 | PHASE-05 Decompiler & backend integration | ✅ Core delivered 2026-12-29 | `decompiler-core` contract/source-map/provenance/conflict model + bounded subprocess policy; `decompiler-adapter-ghidra` headless JSON normalizer + `resources/RavelExport.java`; `decompiler-adapter-rizin` argv-safe CLI adapter; `decompiler-native` experimental M1–M3 regions/expressions/variables; `app-services` pseudocode/status DTOs |
-| PHASE-06…14 | Planned | `PLAN.md` §42 |
+| PHASE-06…09 | Core delivered 2026-12-29 | MCP contracts/server, evidence-first AI core/providers/agents, embedded MCP/AI IPC, investigator and monitor panels; see phase commits and prior evidence |
+| PHASE-10 | Foundation delivered 2026-12-29 | Consent/sandbox/instrumentation contracts, DAP codec/client/probes, runtime evidence controller, debugger UI; real multi-platform backend execution remains unverified |
+| PHASE-11 | Foundation delivered 2026-12-29 | Structural diff, evidence-backed indicators/signatures, Intel HEX/S-record, Wasm and managed metadata parsers, MCP tools and UI; semantic/release corpus gates remain open |
+| PHASE-12 | Policy foundation delivered 2026-12-29 | `plugin-runtime`, scripting policy seam, Plugin Manager UI, SDK policy docs; Wasmtime/native/Python execution remains unclaimed |
+| PHASE-13 | Measurement foundation delivered 2026-12-29 | `performance-core`, `security-audit`, Engineering Health UI, acceptance evidence; cross-platform/fuzz/recovery/release gates remain open |
+| PHASE-14 | Planned | `PLAN.md` §42 |
 
 ## PHASE-01 exit checklist
 

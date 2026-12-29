@@ -156,7 +156,20 @@ impl BinaryFormat for ElfFormat {
             .unwrap_or(0);
         let to_rva = |va: u64| Rva(va.saturating_sub(base));
 
-        let arch = arch_id(file.architecture());
+        let mut arch = arch_id(file.architecture());
+        // Little-endian MIPS/PPC have no provider variant yet (BE engines
+        // only): suffix the arch id so disassembly refuses honestly
+        // instead of silently mis-decoding (architecture-support.md).
+        if let Some(a) = &arch {
+            if matches!(a.as_str(), "mips" | "mips64" | "powerpc" | "powerpc64")
+                && file.is_little_endian()
+            {
+                notes.push(format!(
+                    "little-endian {a} image: no LE provider yet (arch recorded as {a}le)"
+                ));
+                arch = Some(format!("{a}le"));
+            }
+        }
         if arch.is_none() {
             notes.push(format!(
                 "unrecognised ELF architecture {:?} recorded as unknown",

@@ -89,7 +89,7 @@ impl BinaryFormat for PeFormat {
             }
         };
 
-        let arch = match file.architecture() {
+        let mut arch = match file.architecture() {
             object::Architecture::X86_64 => Some("x86_64".into()),
             object::Architecture::I386 => Some("x86".into()),
             object::Architecture::Aarch64 | object::Architecture::Aarch64_Ilp32 => {
@@ -98,6 +98,19 @@ impl BinaryFormat for PeFormat {
             object::Architecture::Arm => Some("arm".into()),
             other => Some(format!("{other:?}").to_lowercase()),
         };
+        // LE MIPS/PPC: no provider variant yet — suffix so disassembly
+        // refuses honestly instead of mis-decoding with the BE engine.
+        let mut endian_note: Option<String> = None;
+        if let Some(a) = &arch {
+            if matches!(a.as_str(), "mips" | "mips64" | "powerpc" | "powerpc64")
+                && file.is_little_endian()
+            {
+                endian_note = Some(format!(
+                    "little-endian {a} image: no LE provider yet (arch recorded as {a}le)"
+                ));
+                arch = Some(format!("{a}le"));
+            }
+        }
 
         let raw_sections: Vec<_> = file.sections().collect();
         check_count(
@@ -211,6 +224,9 @@ impl BinaryFormat for PeFormat {
 
         let entry = file.entry();
         let mut notes: Vec<String> = Vec::new();
+        if let Some(note) = endian_note {
+            notes.push(note);
+        }
         match file.pdb_info() {
             Ok(Some(codeview)) => {
                 let pdb_path = String::from_utf8_lossy(codeview.path()).into_owned();

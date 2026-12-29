@@ -1,8 +1,9 @@
-//! Experimental native decompiler milestones M1–M3 (PHASE-05.04).
+//! Experimental native decompiler milestones M1–M5 (PHASE-05.04/13.03).
 //!
 //! M1 recovers explicit regions from CFG facts, M2 simplifies safe constant
-//! expressions and emits readable expressions, and M3 publishes variable
-//! hypotheses from the shared type/variable pass. Every result is marked
+//! expressions and emits readable expressions, M3 publishes variable
+//! hypotheses, M4 publishes conservative scalar/pointer type hypotheses, and
+//! M5 publishes an ABI signature hypothesis. Every result is marked
 //! experimental and carries diagnostics instead of hiding unsupported cases.
 
 use analysis_controlflow::{ControlFlowGraph, NaturalLoop};
@@ -40,6 +41,14 @@ pub struct NativeQualityReport {
     pub simplified_expressions: usize,
     /// M3 variable hypotheses emitted.
     pub recovered_variables: usize,
+    /// M4 type hypotheses emitted (excluding the signature record itself).
+    pub type_hypotheses: usize,
+    /// M5 inferred signature argument count.
+    pub signature_args: usize,
+    /// M5 whether a return type was inferred.
+    pub signature_has_return: bool,
+    /// IR ops preserved as visible SideEffects.
+    pub side_effects: usize,
     /// Unsupported/ambiguous cases kept visible.
     pub diagnostics: Vec<String>,
 }
@@ -140,7 +149,7 @@ pub fn decompile_native(
     let mut text = String::new();
     let mut source_map = Vec::new();
     let mut simplified = 0;
-    writeln!(text, "/* RAVEL native decompiler: experimental M1-M3 */").map_err(internal)?;
+    writeln!(text, "/* RAVEL native decompiler: experimental M1-M5 */").map_err(internal)?;
     writeln!(text, "function sub_{:x}() {{", function.entry.rva.as_u64()).map_err(internal)?;
     for block in &function.blocks {
         let line = text.lines().count() as u32 + 1;
@@ -157,14 +166,21 @@ pub fn decompile_native(
     }
     writeln!(text, "}}").map_err(internal)?;
     let variables = recover_variables(function, run_id);
-    let types = infer_types(function, 64, run_id)
+    let type_facts = infer_types(function, 64, run_id);
+    let type_hypotheses = type_facts.len();
+    let types = type_facts
         .into_iter()
         .map(|fact| serde_json::to_value(fact).map_err(|e| RavelError::Internal { bug: e.to_string() }))
         .collect::<Result<Vec<_>, _>>()?;
-    let signature = serde_json::to_value(infer_signature(function, 64))
+    let signature_hypothesis = infer_signature(function, 64);
+    let signature_args = signature_hypothesis.args.len();
+    let signature_has_return = signature_hypothesis.ret.is_some();
+    let signature = serde_json::to_value(signature_hypothesis)
         .map_err(|e| RavelError::Internal { bug: e.to_string() })?;
+    let side_effects = function.coverage().side_effects;
     let mut diagnostics = vec![
         "native output is experimental and not a backend parity claim".into(),
+        "M4/M5 type and signature hypotheses are conservative storage-width inferences".into(),
     ];
     diagnostics.extend(function.diagnostics.clone());
     let variable_count = variables.len();
@@ -182,7 +198,7 @@ pub fn decompile_native(
             values.push(signature);
             values
         },
-        provenance: backend_meta("ravel-native", "m1-m3", run_id),
+        provenance: backend_meta("ravel-native", "m1-m5", run_id),
         experimental: true,
     };
     let request = decompiler_core::DecompileRequest {
@@ -197,6 +213,10 @@ pub fn decompile_native(
             regions: regions.len(),
             simplified_expressions: simplified,
             recovered_variables: variable_count,
+            type_hypotheses,
+            signature_args,
+            signature_has_return,
+            side_effects,
             diagnostics,
         },
     ))
@@ -260,6 +280,48 @@ mod tests {
     use super::*;
     use intermediate_representation::{BlockId, IrBlock};
     use shared_types::{AddressSpaceId, Confidence, FunctionId, ImageId, Rva};
+
+    #[test]
+    fn native_report_counts_type_and_signature_hypotheses() {
+        let image = ImageId::new();
+        let space = AddressSpaceId::new();
+        let param = VarNode::Param { index: 0, width: 64 };
+        let function = IrFunction {
+            id: FunctionId::new(),
+            entry: AddrRef::new(image, space, Rva(0x1000)),
+            blocks: vec![IrBlock {
+                id: BlockId(0),
+                start_rva: Rva(0x1000),
+                instrs: vec![
+                    IrOp::Copy {
+                        dst: param.clone(),
+                        src: Value::const_u(1, 64),
+                    },
+                    IrOp::Return {
+                        values: vec![Value::var(param.clone())],
+                    },
+                ],
+                succ: vec![],
+                pred: vec![],
+            }],
+            params: vec![param.clone()],
+            returns: vec![VarNode::Ret { index: 0, width: 64 }],
+            var_confidence: Confidence::Medium,
+            diagnostics: vec![],
+        };
+
+        let (pseudo, report) = decompile_native(&function, None).expect("native");
+        assert!(report.type_hypotheses >= 1, "{report:?}");
+        assert_eq!(report.signature_args, 1);
+        assert!(report.signature_has_return);
+        assert_eq!(report.side_effects, 0);
+        assert_eq!(pseudo.types.len(), report.type_hypotheses + 1);
+        assert!(pseudo.text.contains("M1-M5"), "{}", pseudo.text);
+        assert!(matches!(
+            &pseudo.provenance.provenance,
+            shared_types::Provenance::Backend { version, .. } if version == "m1-m5"
+        ));
+    }
 
     #[test]
     fn native_path_is_experimental_and_emits_quality_report() {

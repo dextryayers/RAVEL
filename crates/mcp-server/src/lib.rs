@@ -9,6 +9,8 @@ use app_services::{
     AppServices, DisassembleRequest, DisassemblyDto, ImageDetailDto, ImageSummaryDto,
     ImportedImageDto, ImportBinaryRequest, PingResponse, ProjectDto,
 };
+use binary_diff::{BinarySnapshot, DiffEngine};
+use binary_intelligence::{IndicatorEngine, IntelligenceInput};
 use mcp_protocol::{
     CallToolParams, CallToolResult, GateDecision, InitializeParams, InitializeResult, JsonRpcError,
     JsonRpcRequest, JsonRpcResponse, PeerInfo, PermissionTier, PromptArgument,
@@ -375,6 +377,20 @@ impl<B: McpBackend> McpServer<B> {
                     thumb: input.thumb,
                 }))
             }
+            "binary.diff" => {
+                let input: BinaryDiffArgs = parse_params(Some(arguments))?;
+                let report = DiffEngine
+                    .compare(&input.left, &input.right)
+                    .map_err(|error| JsonRpcError::invalid_params(error.to_string()))?;
+                to_value(&report)
+            }
+            "binary.indicators" => {
+                let input: IndicatorsArgs = parse_params(Some(arguments))?;
+                let report = IndicatorEngine::new()
+                    .scan(&input.input)
+                    .map_err(|error| JsonRpcError::invalid_params(error.to_string()))?;
+                to_value(&report)
+            }
             _ => Err(JsonRpcError::method_not_found(name)),
         }?;
         Ok(result)
@@ -470,6 +486,17 @@ struct DisassembleArgs {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+struct BinaryDiffArgs {
+    left: BinarySnapshot,
+    right: BinarySnapshot,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct IndicatorsArgs {
+    input: IntelligenceInput,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 struct ResourceReadParams {
     uri: String,
 }
@@ -553,6 +580,33 @@ pub fn tool_defs() -> Vec<ToolDef> {
                     "path": { "type": "string", "minLength": 1 },
                     "raw_base": { "type": "string" },
                     "raw_arch": { "type": "string" }
+                }
+            }),
+        ),
+        tool(
+            "binary.diff",
+            "Compare two bounded structural snapshots with entry-RVA and CFG-aware matching.",
+            PermissionTier::Analysis,
+            serde_json::json!({
+                "type": "object",
+                "required": ["left", "right"],
+                "additionalProperties": false,
+                "properties": {
+                    "left": { "type": "object" },
+                    "right": { "type": "object" }
+                }
+            }),
+        ),
+        tool(
+            "binary.indicators",
+            "Produce evidence-backed static indicators; never a malware or packer verdict.",
+            PermissionTier::Analysis,
+            serde_json::json!({
+                "type": "object",
+                "required": ["input"],
+                "additionalProperties": false,
+                "properties": {
+                    "input": { "type": "object" }
                 }
             }),
         ),
@@ -712,5 +766,54 @@ mod tests {
             ))
             .expect("response");
         assert_eq!(response.error.expect("error").code, -32003);
+    }
+
+    #[test]
+    fn advanced_findings_tools_share_bounded_report_contracts() {
+        let mut server = McpServer::new(AppServices::new());
+        server.set_max_tier(PermissionTier::Analysis);
+        let _ = server.handle(request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "clientInfo": {"name": "client", "version": "1"}
+            }),
+        ));
+        let response = server
+            .handle(request(
+                2,
+                "tools/call",
+                json!({
+                    "name": "binary.diff",
+                    "arguments": {
+                        "left": {
+                            "image_id": "left",
+                            "functions": [{
+                                "function_id": "f-left",
+                                "entry_rva": "0x1000",
+                                "instruction_tokens": ["ret"],
+                                "cfg_edges": [],
+                                "string_refs": [],
+                                "call_targets": []
+                            }]
+                        },
+                        "right": {
+                            "image_id": "right",
+                            "functions": [{
+                                "function_id": "f-right",
+                                "entry_rva": "0x1000",
+                                "instruction_tokens": ["ret"],
+                                "cfg_edges": [],
+                                "string_refs": [],
+                                "call_targets": []
+                            }]
+                        }
+                    }
+                }),
+            ))
+            .expect("response");
+        assert!(response.error.is_none());
+        assert_eq!(response.result.expect("result")["algorithm"], "structural-cfg-v1");
     }
 }

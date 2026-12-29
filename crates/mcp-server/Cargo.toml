@@ -10,6 +10,8 @@ workspace = true
 
 [dependencies]
 app-services = { path = "../app-services" }
+binary-diff = { path = "../binary-diff" }
+binary-intelligence = { path = "../binary-intelligence" }
 mcp-protocol = { path = "../mcp-protocol" }
 shared-types = { path = "../shared-types" }
 telemetry = { path = "../telemetry" }

@@ -1,0 +1,136 @@
+name: CI
+
+# PHASE-01 CI (TASK-01.05.001, PLAN §37/§39): fmt/clippy/test on three OSes,
+# crate-boundary architecture check, cargo-deny supply-chain gate, frontend
+# typecheck/build/npm-audit, and a Tauri shell compile on every OS.
+# Locally (no WebKitGTK) the shell crate is excluded from default-members;
+# this workflow is where it actually gets compiled.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.85.1 (pinned toolchain)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85.1"
+          components: rustfmt, clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        run: cargo fmt --all --check
+
+      - name: Clippy (warnings are errors)
+        run: cargo clippy --workspace --exclude ravel-tauri-app --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace --exclude ravel-tauri-app --locked
+
+      - name: Bench smoke (Linux)
+        if: runner.os == 'Linux'
+        run: cargo bench -p project-store --locked
+
+      - name: Set up Python for boundary check
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Crate boundary architecture check
+        run: python3 scripts/check_boundaries.py
+
+      - name: cargo-deny (advisories, licences, bans, sources)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: advisories licenses bans sources
+
+  shell:
+    name: Tauri shell compile (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.85.1 (pinned toolchain)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85.1"
+          components: clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux WebView dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend (shell embeds dist/)
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+
+      - name: Compile Tauri shell
+        run: cargo check -p ravel-tauri-app --locked
+
+      - name: Clippy Tauri shell (warnings are errors)
+        run: cargo clippy -p ravel-tauri-app --all-targets --locked -- -D warnings
+
+  frontend:
+    name: Frontend (typecheck, build, audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies (locked)
+        run: npm ci --prefix frontend
+
+      - name: Typecheck (strict TypeScript)
+        run: npm run typecheck --prefix frontend
+
+      - name: Build
+        run: npm run build --prefix frontend
+
+      - name: npm audit (high+ fails)
+        run: npm audit --prefix frontend --audit-level=high

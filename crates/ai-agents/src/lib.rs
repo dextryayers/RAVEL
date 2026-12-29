@@ -16,6 +16,8 @@ use shared_types::{Confidence, FactMeta, Provenance};
 
 /// Context budget used by the default investigator.
 pub const DEFAULT_CONTEXT_BYTES: usize = 64 * 1024;
+/// Maximum bytes accepted for one analyst question (TASK-14.01.002).
+pub const MAX_ANALYST_QUESTION_BYTES: usize = 2000;
 
 /// Static-analysis source used by investigator workflows.
 pub trait AnalysisSource {
@@ -95,10 +97,23 @@ pub struct InvestigationReport {
 }
 
 /// Assemble a binary overview from actual service DTOs.
+///
+/// `question` is the analyst's own bounded question; blank or absent input
+/// falls back to the standard overview question. Oversized input is rejected
+/// before any source access.
 pub fn investigate_binary<S: AnalysisSource>(
     source: &mut S,
     image_id: &str,
+    question: Option<&str>,
 ) -> Result<Investigation, AiError> {
+    let analyst_question = question.map(str::trim).filter(|value| !value.is_empty());
+    if let Some(value) = analyst_question {
+        if value.len() > MAX_ANALYST_QUESTION_BYTES {
+            return Err(AiError::InvalidEvidence(format!(
+                "analyst question exceeds {MAX_ANALYST_QUESTION_BYTES} bytes"
+            )));
+        }
+    }
     let detail = source
         .image_detail(image_id)
         .map_err(|message| AiError::Provider(format!("image detail unavailable: {message}")))?;
@@ -118,7 +133,11 @@ pub fn investigate_binary<S: AnalysisSource>(
         image_id: image_id.into(),
         context,
         limitations,
-        question: "Summarize the image's statically observed structure and identify the most useful next inspection targets. Every factual sentence must cite evidence ids.".into(),
+        question: analyst_question
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                "Summarize the image's statically observed structure and identify the most useful next inspection targets. Every factual sentence must cite evidence ids.".into()
+            }),
     })
 }
 
@@ -454,9 +473,32 @@ mod tests {
     }
 
     #[test]
+    fn binary_workflow_uses_bounded_analyst_question() {
+        let mut source = fixture();
+        let investigation = investigate_binary(
+            &mut source,
+            "image-1",
+            Some("  What directly establishes the entry?  "),
+        )
+        .expect("investigation");
+        assert_eq!(investigation.question, "What directly establishes the entry?");
+        assert_eq!(
+            investigation.provider_request().user,
+            "What directly establishes the entry?"
+        );
+    }
+
+    #[test]
+    fn binary_workflow_rejects_oversized_analyst_question() {
+        let mut source = fixture();
+        let oversized = "x".repeat(MAX_ANALYST_QUESTION_BYTES + 1);
+        assert!(investigate_binary(&mut source, "image-1", Some(&oversized)).is_err());
+    }
+
+    #[test]
     fn binary_workflow_contains_real_dto_evidence_and_disclosure() {
         let mut source = fixture();
-        let investigation = investigate_binary(&mut source, "image-1").expect("investigation");
+        let investigation = investigate_binary(&mut source, "image-1", None).expect("investigation");
         assert_eq!(investigation.context.items.len(), 1);
         assert!(investigation.context.rendered.contains("instruction:image-1:0x1000"));
         assert!(investigation.provider_request().system.contains("Never invent"));

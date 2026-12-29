@@ -212,8 +212,9 @@ fn mcp_dispatch(
 fn ai_prepare_binary(
     state: State<'_, AppState>,
     image_id: String,
+    question: Option<String>,
 ) -> Result<Investigation, ApiError> {
-    ai_agents::investigate_binary(lock(&state)?.backend_mut(), &image_id).map_err(|error| {
+    ai_agents::investigate_binary(lock(&state)?.backend_mut(), &image_id, question.as_deref()).map_err(|error| {
         ApiError::from(RavelError::Backend {
             name: "ai-agents".into(),
             msg: error.to_string(),

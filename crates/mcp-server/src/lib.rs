@@ -181,6 +181,16 @@ impl<B: McpBackend> McpServer<B> {
         params: Option<serde_json::Value>,
     ) -> Result<serde_json::Value, JsonRpcError> {
         let params: InitializeParams = parse_params(params)?;
+        if params.protocol_version != MCP_PROTOCOL_VERSION {
+            return Err(JsonRpcError::application(
+                -32602,
+                "unsupported MCP protocol revision",
+                serde_json::json!({
+                    "requested": params.protocol_version,
+                    "supported": [MCP_PROTOCOL_VERSION]
+                }),
+            ));
+        }
         let client_name = bounded_label(&params.client_info.name);
         let client_version = bounded_label(&params.client_info.version);
         self.client = Some(PeerInfo {
@@ -633,6 +643,23 @@ mod tests {
             .handle(request(3, "project.current", json!({})))
             .expect("response");
         assert_eq!(response.error.expect("error").code, -32601);
+    }
+
+    #[test]
+    fn initialization_rejects_unpinned_protocol_revision() {
+        let mut server = McpServer::new(AppServices::new());
+        let response = server
+            .handle(request(
+                1,
+                "initialize",
+                json!({
+                    "protocolVersion": "future-revision",
+                    "clientInfo": {"name": "test-client", "version": "1"}
+                }),
+            ))
+            .expect("response");
+        assert_eq!(response.error.expect("error").code, -32602);
+        assert!(!server.initialized);
     }
 
     #[test]

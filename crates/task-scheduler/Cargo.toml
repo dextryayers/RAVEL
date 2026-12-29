@@ -1,0 +1,13 @@
+[package]
+name = "task-scheduler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL bounded, cancellable background-task scheduler (backpressure by design)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+tokio.workspace = true

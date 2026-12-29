@@ -36,7 +36,11 @@ delay-slot block model); **PHASE-08** dominators restricted to reachable blocks
 (entry selected by entry RVA, no spurious unreachable loops) and pointer type
 hypotheses from memory-address use; **PHASE-09** native pseudocode renders branch
 conditions and call targets/args semantically, constant folding masks to operand
-width (M2 correctness).
+width (M2 correctness); **PHASE-10** executable store contract tests
+(`npm run test:stores` in CI: layout-corruption fallback, width clamps, bounded
+session log); **PHASE-11** hex viewer now renders real bounded byte windows
+(`image_bytes_window` service → IPC → virtualized 4 KiB window UI with
+truncation honesty) instead of the former pending stub.
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

@@ -508,6 +508,19 @@ Identity: **Premium Engineering Workstation + Minimalist Precision + Information
 - **Motion:** functional transitions only, capped durations, disabled under `prefers-reduced-motion`.
 - **Iconography:** one consistent vector set; decorative icons are `aria-hidden`, meaningful icons carry text alternatives. Emoji are never structural icons.
 
+### 30.1 Lightweight precision UX contract (normative)
+
+“Lightweight” is a measured property, not an adjective. Every surface in §31–§32 must satisfy all of the following before its phase exit; numeric ceilings are provisional until ratified from baselines in PHASE-10/18 (§33.1), after which CI enforces them:
+
+- **Keyboard completeness:** every action reachable without a pointer; tab order equals visual order; focus ring fully visible (never obscured by sticky chrome); roving tabindex only inside lists/grids with `Home`/`End`/page keys; `Esc` closes the topmost dialog/palette and returns focus to its invoker; skip-link to workspace content on shell load.
+- **Virtualisation discipline:** assembly/pseudocode/hex/explorer lists render only a measured window (overscan derived from row height + viewport, recomputed on resize/font-scale change); DOM node count is asserted in tests on large fixtures; scroll position survives selection/data refresh by RVA, never by index alone.
+- **Graph budgets by renderer class:** small graphs may use DOM/Canvas; beyond the ratified node/edge ceiling the UI must switch to Canvas/WebGL decimation or explicit slicing with a visible “showing slice X of Y” disclosure. Interaction (pan/zoom/select) must remain responsive on the large-project fixture; degradation is announced, never silent freeze.
+- **IPC lightness:** list/detail commands return pages with totals + truncation flags; no view may request an unbounded payload; long work shows progress with cancellation; error `hint` text from the backend is rendered verbatim as the recovery action.
+- **Density & readability:** comfortable/compact densities are token swaps (row/control heights), font-scale is independent; minimum hit targets stay native-control sized for desktop precision work; status is never colour-only (text label + icon shape).
+- **Motion:** transitions only for panel enter/exit, dialog open/close, and progress; all disabled under reduced-motion; no layout-shifting hover effects.
+- **Themes:** dark and light both pass contrast checks for text, borders, focus, and status; forced-colors/high-contrast mode keeps focus and selection visible; editor syntax palettes remain distinct per view language (assembly vs pseudocode).
+- **Startup lightness:** panels lazy-load on first activation; shell shows a labelled loading state (never blank) while the first backend probe runs; optional backends (decompilers, AI providers, debuggers) are probed in background and never block first paint.
+
 ## 31. Specialized Editors
 
 - **Assembly:** syntax-highlighted, address/bytes/instruction columns, operand navigation, register inspection, xref/comment/bookmark markers, execution-position and selection sync with pseudocode/graph/inspector.
@@ -534,6 +547,18 @@ Performance is an architectural constraint, not a late optimisation pass.
 - Frontend: virtualisation, lazy panels, incremental rendering, bounded IPC payloads, listener cleanup, no blocking work on the UI thread.
 - Budgets: baselines are measured on named fixtures + hardware profiles first (cold start, load/parse, disassembly, function discovery, decompile, graph build, search, AI-context retrieval, MCP latency, memory). Ratified budgets then gate CI; regressions block release. No performance number appears in release notes without a linked baseline run.
 - Profiling gates run in CI on pinned fixtures; cache/invalidation behaviour is part of every optimisation claim.
+
+### 33.1 Precision engineering (accuracy you can audit)
+
+High precision means disagreements are measured, classified, and shrunk — never averaged away:
+
+- **Corpus versioning:** every differential/accuracy claim names corpus ID + version + fixture licence class. Golden updates require a diff review and a corpus version bump; silently regenerating goldens is forbidden.
+- **Exactness rules:** addresses/RVAs compare exactly; instruction size and flow compare exactly; mnemonics compare after documented normalisation (case, suffix stripping); operands compare by equivalence class (register identity, immediate value after sign-extension rules, memory base/index/scale/disp).
+- **Per-class ratios:** decode, function-boundary, CFG-edge, xref, and decompiler-quality metrics are reported per class as `correct/total` on the named corpus. A single blended percentage is a release-notes defect.
+- **Disagreement taxonomy:** every mismatch is classified as decoder bug, lifter gap, heuristic candidate, backend divergence, or corpus error, with owner phase. Unknown classes block tier promotion.
+- **Confidence calibration:** facts labelled High/Medium/Low are sampled against goldens per phase; a systematically over-confident producer is downgraded until recalibrated. UI/AI must surface the calibrated label, not the raw producer hope.
+- **Lightweight budgets (ratification workflow):** candidate ceilings for cold start, import/parse throughput, disassembly throughput, panel-switch latency, IPC round-trip p95, graph interaction, and peak memory are measured on ref-laptop/min-laptop/arm64 profiles in PHASE-02/18, then ratified into CI budgets. Until ratification they are review warnings with linked baseline JSON — never marketing numbers.
+- **Regression rule:** a budget or accuracy regression beyond the ratified tolerance blocks merge/release unless an ADR records the trade-off, the corpus evidence, and the follow-up task.
 
 ## 34. Security Model
 
@@ -687,6 +712,8 @@ Twenty-one phases (00–20). Phases may overlap where dependencies allow (e.g., 
 ## 45. Detailed Subphases and Tasks
 
 Template per phase: objective/rationale, prerequisites, design/decisions, subphase tasks, deliverables, dependencies, risks, testing, security, performance, acceptance, definition of done (DoD), exit. “Current evidence” records what already exists so remaining work is not understated.
+
+**Execution-grade task standard (applies to every TASK below and §45.1).** A task is atomic only if it names: (1) one verifiable outcome, (2) the exact evidence artifact that proves it (test output, benchmark JSON, differential report section, install log, screenshot/a11y audit, ADR, or corpus-ratio table), (3) the failure mode it must survive (malformed input, missing backend, timeout, truncation, wrong platform), and (4) the precision/lightweight gate it feeds (§33.1). Tasks phrased as “improve X” without an artifact are not schedulable and must be split during phase planning. §45.1 decomposes each phase into atomic tasks + evidence so estimation, review, and exit audits need no re-derivation.
 
 ### PHASE-00 — Research, Product Definition and Feasibility
 
@@ -977,6 +1004,197 @@ Template per phase: objective/rationale, prerequisites, design/decisions, subpha
 | 20.04 Evolution | TASK-20.04.001 Release-candidate freeze process · TASK-20.04.002 Tier-honest release notes · TASK-20.04.003 Maintenance roadmap (§53) adoption · TASK-20.04.004 Engine-independence review |
 
 - **Deliverables:** supportable releases, operations docs, maintenance cadence. **Dependencies:** 19. **Risks:** evidence-export leakage, schema drift, support over-collection (redaction/caps/migration tests). **Testing:** redaction drills, compatibility corpus, recovery drills. **Security:** support/update trust boundaries maintained. **Performance:** sustained budgets per train. **Acceptance:** beta feedback triaged into roadmap; docs complete. **DoD/Exit:** LTS/support windows honoured; research backlog reprioritised with evidence.
+
+### 45.1 Execution-grade decomposition — atomic tasks, evidence, gates
+
+Reading rule: §45 states phase contracts; this annex states the atomic work. Reused TASK IDs are split into their verifiable verbs. “Evidence” is the artifact an auditor inspects at exit; a task without its evidence artifact is not done, regardless of code written.
+
+#### PHASE-00 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 00.01 | Interview ≥3 analyst personas per §6 · map each workflow to REQ/NFR IDs · record rejected workflows with reasons | Persona/workflow matrix | Every REQ traces to a §45 phase |
+| 00.02 | Execute parser spike on host ELF + garbage input · execute decoder spike (size/mnemonic/flow) · execute MCP negotiation spike · measure SQLite WAL write/read on scheduler thread · record LLVM/Capstone/`cxx` build-time + size deltas | Spike reports with command outputs | No licence/version claim without upstream citation |
+| 00.03 | Ratify ownership matrix (Rust/C++/C may/may-not) · freeze instruction/IR/graph field lists · freeze wire-error codes | ADR set + schema tables | §14 FFI rules signed off |
+| 00.04 | Threat-model per trust boundary · licence table per dependency incl. native libs · trademark/authorised-use note | Threat model + licence report | Zero “licence assumed” rows |
+| 00.05 | Define 3 hardware profiles · define 8-target matrix cells · seed licence-clean fixtures (hello/algo/structs/imports/rust/go/medium/raw/malformed) · define JSON baseline schema | Baseline plan + corpus manifest | Every benchmark class has a fixture owner |
+
+#### PHASE-01 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 01.01 | Draw ownership matrix per subsystem · freeze provider trait signatures · freeze capability-probe result type · freeze run/provenance identity | ADR + contract tables | Domain crates compile without vendor types |
+| 01.02 | Implement one `cxx` call end-to-end (buffer in/out, error path) · implement one C ABI decoder call (handle lifecycle, oversized buffer, error buffer) · run both under sanitizers · measure seam overhead vs in-process baseline | Spike benchmark + sanitizer logs | Overhead ~zero for slice APIs; leaks = 0 in tests |
+| 01.03 | Freeze IPC error codes + retryable matrix · freeze MCP tier definitions · freeze plugin capability enum | Contract snapshots | Snapshot tests pass; tier forgery test fails closed |
+
+#### PHASE-02 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 02.01 | Pin core MSRV + shell toolchain separately · commit lockfiles · enable boundary checker in CI · set release symbols/strip policy | CI green on clean clone | Fresh-clone command succeeds unaided |
+| 02.02 | Typed errors on every public boundary · audit+redaction on all log paths · config validation rejects zero/oversized limits · scheduler queue-full + cancellation tests | Test output + log-redaction fixtures | No secret/path leakage in captured logs |
+| 02.03 | Migration up/down/up on in-memory + file DB · WAL checkpoint + integrity_check on dirty shutdown · pre-migration backup pruning (keep last 3) | Migration test log | Corrupt-header fixture → typed error, no panic |
+| 02.04 | CI stages: fmt/clippy/test/deny/boundary/frontend/audit · bench smoke JSON committed | CI run link + baseline JSON | Baseline names profile + toolchain + corpus |
+
+#### PHASE-03 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 03.01 | Ping without project · create/open/close round-trip · layout save/load incl. oversized + non-object rejection · audit rows per mutation | Service integration tests | Wrong-tier mutation denied with audit |
+| 03.02 | Image insert/list/detail with pagination honesty · symbol/string counts exact vs page · run-id provenance on every fact | Flow tests vs fixtures | Totals == stored counts on goldens |
+| 03.03 | Cancel in-flight disassembly · queue-full surfaces LIMIT_EXCEEDED · backend-missing → typed UNSUPPORTED, project still usable | Cancellation test log | No orphan tasks after cancel/quit |
+
+#### PHASE-04 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 04.01 | One build owner per native artifact (recorded) · MSVC/clang/GCC matrix builds · static-vs-dynamic linkage per artifact with runtime-dep list | Build matrix log + linkage records | No installer needs dev-machine libraries |
+| 04.02 | C ABI: opaque handle create/destroy · length-delimited buffers · error-code mapping · ABI version query · fuzz entry points with truncated buffers | ABI tests + fuzz report | ASan/UBSan clean; double-free impossible by construction |
+| 04.03 | `cxx` kernel benchmark vs Rust incumbent on named corpus · LLVM spike: build time/size/API-churn report · adopt/reject ADR per candidate | Benchmark JSON + ADR | C++ kept only with material measured win |
+| 04.04 | Cross-target native smoke (load + one decode) per OS · symbol-export audit of shipped binaries | Smoke logs per target | Missing native lib → typed unavailable, app still opens |
+
+#### PHASE-05 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 05.01 | Sniff by magic+structure per format · reject lying sizes with typed PARSE · hash identity stable across reimport | Golden + malformed suites | Extension-only spoof fixtures refused |
+| 05.02 | ELF: segments/sections · symtab+dynsym · relocations · entry/PIE · DWARF lines/symbols where present | ELF golden diff vs expected JSON | Stripped fixture reports missing DWARF honestly |
+| 05.03 | PE: sections · imports · delay-load imports · exports · entry RVA · PDB reference note · COFF objects · archives | PE golden incl. delay-load names | Delay-load binding distinct from import |
+| 05.04 | Mach-O thin/fat slice selection · offset/size bounds on fat headers · symbols/imports per slice | Fat-fixture tests | Corrupt fat offsets → typed error |
+| 05.05 | Raw base/arch explicit · archive recursion/count caps · ASCII+UTF-16 strings + entropy · HEX/S-record checksums · 600-case mutation smoke per parser | Fuzz-smoke reports | Zero panics; caps produce LIMIT errors |
+
+#### PHASE-06 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 06.02 | x86 16/32/64 decode windows · Intel/AT&T presentation-only proof · flow classes incl. exception/transactional · Capstone differential on sample + corpus slice | Differential report (size/mnemonic/flow exact) | Divergences classified per §33.1 |
+| 06.03 | ARM vs Thumb mode tracking · AArch64 branch target absolutisation · golden branch/call cases | Golden suite | Mode-flip fixture decodes correctly or errors typed |
+| 06.04 | Linear sweep resync rules · recursive traversal caps · block construction · candidate scoring rationale persisted | Traversal tests + cap tests | Truncation flags honest; no unbounded queue |
+| 06.05 | RISC-V compressed decode · MIPS delay-slot contract · PPC BE/LE honesty · per-arch capability rows updated | Arch support matrix diff | Unsupported arch → reasoned UI state |
+
+#### PHASE-07 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 07.01 | VarNode width/key discipline · IR schema version on every function · source-address on every op | Schema round-trip tests | Width-mixed fixtures preserve widths |
+| 07.02 | x86 lifter goldens · ARM lifter goldens · RV32I/RV64I subset goldens (ALU/load/store/branch/call/ret) · SideEffect coverage per lifter | Coverage table per arch | Unmodelled ops visible; coverage <1.0 disclosed |
+| 07.03 | Load sign/zero-extension casts · stack/global/mem classification · call args/rets from ABI slots | Lift goldens incl. `lb` vs `lbu` | Extension-kind mismatch = test failure |
+
+#### PHASE-08 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 08.01 | Function candidates scored with rationale · CFG dominators/loops on goldens · call-graph edges only from lifted calls | CFG golden ratios (edges X/Y on corpus vN) | No edge without provenance |
+| 08.02 | Reaching-defs on fixtures · SSA phi placement explicit · constant-propagation soundness cases (must not fold divisions by zero) | Data-flow test log | Unsound fold fixture stays unfolded |
+| 08.03 | Xref kinds per source · unresolved-indirect count surfaced · demangling conservative (bad names untouched) | Xref golden + demangle tests | Indirect sites never guessed |
+| 08.04 | Variable recovery (stack/global/register) · type hypotheses with rationale · signature from ABI slots · search pagination exact totals · override re-publication | Type/search tests | Hypothesis ≠ fact in every UI/MCP surface |
+
+#### PHASE-09 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 09.01 | Backend trait + request/policy · provenance conflict cases (analyst wins) · discovery without PATH searching | Contract tests | Missing backend → UNSUPPORTED, UI usable |
+| 09.02 | Ghidra export fixture normalize · timeout/output-cap kills · version-matrix rows per Ghidra release | Adapter fixture suite | Oversized output → LIMIT, process killed |
+| 09.03 | Rizin argv-safe invocation · normaliser goldens · licence gate record before any bundling talk | Adapter tests + licence note | No shell interpolation anywhere |
+| 09.04 | M1 regions on CFG goldens · M2 safe folds only (div-by-zero untouched) · M3 variables · M4 types · M5 signatures · M6 struct/array heuristics (labelled) · M7 emitter readability sample · M8 differential vs adapters per corpus | Quality report + differential ratios | Native stays experimental until M8 evidence |
+
+#### PHASE-10 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 10.01 | Token swap dark↔light with contrast audit · font-scale/density independence · reduced-motion disables transitions | Theme audit screenshots + contrast table | Both themes pass text/border/focus contrast |
+| 10.02 | Native button/input/dialog semantics · virtual list with keyboard model · progress/status components with live regions | Component tests (keyboard-only pass) | Every control labelled; focus never obscured |
+| 10.03 | Dock/panel hosting smoke · layout corruption → fallback default · command palette filter + arrow/enter/esc flows | Shell integration tests | Corrupt layout fixture opens without crash |
+| 10.04 | Settings round-trip through service · shortcut map complete vs implemented commands · a11y pass (focus order, names, states) | A11y checklist signed | 100% commands keyboard-reachable |
+
+#### PHASE-11 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 11.01 | Assembly range fetch (page boundaries exact) · decorations from real xrefs/bookmarks · selection sync to pseudocode/graph by RVA | Sync integration test | Sync by RVA survives re-analysis |
+| 11.02 | Provenance banner per backend · source-map both directions · unavailable-backend panel state | Pseudocode panel tests | Experimental flag visible when native |
+| 11.03 | Hex windowed rendering · explorer pagination honesty · inspector bounded detail · annotation edit round-trip | Detail-query tests | Truncated flags match totals |
+| 11.04 | State-matrix sweep per panel (loading/empty/error/partial/unavailable/success) · scroll jank profile on large fixture · keyboard-only task completion | State audit + perf JSON | No blank/placeholder state anywhere |
+
+#### PHASE-12 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 12.01 | CFG view from published blocks · call-graph from lifted calls only · node click → editor sync | Graph integration test | Clicking a node lands on exact RVA |
+| 12.02 | Relation/confidence/provenance filters · graph search by symbol/RVA · slice disclosure when decimated | Filter test screenshots | Filtered-out data is disclosed, not hidden silently |
+| 12.03 | Renderer benchmark (DOM/Canvas/WebGL) on 1k/10k/100k-node fixtures · decimation strategy · deterministic layout seeds | Benchmark JSON + ADR | Renderer choice follows measured ceiling |
+
+#### PHASE-13 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 13.01 | Protocol pin + negotiation refusal cases · STDIO framing/fragmentation · session binds exactly one project · cancel mid-tool hygiene | Protocol test suite | Unpinned revision rejected; no partial writes on cancel |
+| 13.02 | Read tools schema snapshots · modify tools approval-gated · resources/prompts snapshots · output caps per tool | Snapshot diffs in CI | Schema change without snapshot update = CI red |
+| 13.03 | Tier forgery attempts fail · audit row per call (actor/tool/tier/decision) · HTTP loopback+token negative tests | Security test log | Denied calls never reach backend (proven by counters) |
+| 13.04 | OpenCode init/list/call smoke · second generic client smoke · conformance report regenerated | Conformance report | Both clients green on same build |
+
+#### PHASE-14 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 14.01 | Provider capability probe (no fake “connected”) · context pack byte/token caps + truncation flags · finding persistence with evidence ids | Context-pack tests | Oversized pack truncates with disclosure |
+| 14.02 | Ollama adapter mapping + usage · OpenAI-compatible adapter secret-at-boundary · disclosure summary before first external send | Adapter tests (mocked transports) | Secret never in logs/prompts fixtures |
+| 14.03 | Binary investigator on fixtures · function deep-dive citations · pattern workflows labelled hypotheses · report export bounded/redacted | Eval suite vN ratios | Insufficient-evidence fixture → honest no-claim |
+| 14.04 | Fake-address injection trips validator · calibration sample per producer · multi-agent only with measured gain | Hallucination test log | Unresolvable citation quarantines finding |
+
+#### PHASE-15 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 15.01 | Consent exactly-bound session · traversal/oversized-limit rejection · detached session cannot fabricate events · stop cleans up backend | Session controller tests | Controller never calls backend pre-approval |
+| 15.02 | GDB spec + probe matrix · LLDB/DAP codec fragmentation · Frida licence/scope record · Windows spike ADR · DAP correlation/timeout handling | Adapter unit suites | Unprobed cell stays Unknown in matrix |
+| 15.03 | Registers/stack/threads from real events only · breakpoints per backend truth · memory snapshot caps · trace viewer with gaps disclosed | Debugger panel tests | Unsupported feature shows reason, not zeros |
+
+#### PHASE-16 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 16.01 | Structural diff (changed/added/removed) · relocation fingerprint matching · unbounded-input rejection | Diff goldens | Relocated-exact match proven; fuzzy labelled |
+| 16.02 | Compiler/library ID with evidence · packer indicators (entropy/imports/sections) · signature-pack validation before matching · custom import caps | Indicator tests | Invalid pack rejected pre-match |
+| 16.03 | Crypto-pattern indicators · anti-analysis indicators · suspicious-behaviour report sections cite facts | Indicator eval ratios | High entropy alone = low confidence only |
+| 16.04 | Firmware FS extraction bounded · .NET/Java/Wasm metadata deepening per corpus · PDB reference ingestion decision | Format goldens | Recognised-but-malformed headers typed-error |
+
+#### PHASE-17 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 17.01 | Manifest validation battery (API/licence/entry/limits) · mutation fuzz smoke · Wasmtime pin + host limits spike | Manifest test + fuzz report | Bad API/native-without-ack rejected |
+| 17.02 | Stage→approve→enable→invoke→disable lifecycle · capability intersection cases · resource-exhaustion → Failed + audit · native-approval gate | Lifecycle tests | Unapproved capability never effective |
+| 17.03 | Format example plugin manifest + fixture executor · analysis example · UI-panel example (contract-level until host lands) | Example validation tests | Examples labelled by runtime truth |
+| 17.04 | Script allowlist/deny FS+net · output/timeout terminal states · secret redaction · cookbook examples vs MCP parity table | Scripting tests | Denied requests never reach runner |
+
+#### PHASE-18 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 18.01 | Baseline JSON per profile/corpus · ratified budgets into CI · hot-path profile→fix→remeasure triples · large-project stress (graph + project) | Perf report + CI budget diff | Regression blocks merge per tolerance |
+| 18.02 | Nightly fuzz campaigns (parsers/decoders/manifests/FFI) with crash triage SLA · audit fix/waive ledger · dependency+licence re-audit | Fuzz dashboard + audit ledger | Open criticals block release gate |
+| 18.03 | Differential corpus widening per arch/format · decompiler M6–M8 evals · tier-claims review meeting + matrix diff | Differential report | Tier moves only with corpus ratios |
+| 18.04 | Cross-platform execution matrix rows · corruption/recovery drills (DB + layout + journal) · defect burn-down list | Drill logs per target | Recovery never executes target code |
+
+#### PHASE-19 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 19.01 | Linux deb/rpm/AppImage per arch · Windows NSIS+MSI per arch (WebView2 mode recorded) · macOS app/dmg per arch (+pkg only if justified) · native runtime bundling audit (ldd/otool/dumpbin evidence) | Package hashes + dependency lists | No dev-library leakage in clean-room install |
+| 19.02 | Sign Windows artifacts · sign+notarise macOS (staple verify) · signed updater manifests · SBOM + checksum publication | Signature/notary verification logs | Unsigned stable candidate refused by policy |
+| 19.03 | Install→launch→import→analyse→MCP smoke→upgrade→rollback→uninstall per claimed target | Clean-runner matrix transcript | Any red row removes that target from “supported” |
+
+#### PHASE-20 — atomic decomposition
+
+| Subphase | Atomic tasks | Evidence artifact | Gate |
+|---|---|---|---|
+| 20.01 | Evidence ledger review per train · support-bundle redaction drill (seeded secrets must not survive) · rollback rehearsal from retained artifact | Drill records | Seeded-secret scan of bundle = clean |
+| 20.02 | Notebook persistence migrations · case schema compatibility corpus (old bundles load or fail typed) · arbitrary-path export with traversal rejection + overwrite confirm | Compatibility test log | Unsupported schema → typed refusal, data kept |
+| 20.03 | User-guide accuracy pass vs shipped UI · SDK docs vs `plugin-api` types · support triage SLA exercise · beta feedback labelling (bug/UX/accuracy) | Docs checklist + triage log | Docs screenshots match shipped build |
+| 20.04 | RC freeze criteria · tier-honest notes from matrix diff · LTS/backport plan · engine-independence drill (disable each optional backend in turn) | Release record | Notes contain zero untested-target claims |
+
+**Lightweight budget workflow (all phases).** Each phase that touches startup, parsing, rendering, IPC, graph, or packaging must attach its baseline JSON and name the budget it feeds. Budgets are ratified only in PHASE-18 from multi-run medians on the three reference profiles; until then they are tracked warnings. A feature that cannot name its cost (bytes, ms, nodes, tokens, fuel) is not finished.
 
 ## 46. Acceptance Criteria
 

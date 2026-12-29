@@ -362,6 +362,37 @@ pub struct ImageDetailDto {
     pub strings_truncated: bool,
 }
 
+/// Maximum bytes returned by one hex-window request.
+pub const MAX_HEX_WINDOW_BYTES: u32 = 4096;
+
+/// Request one bounded byte window by RVA (hex viewer, PHASE-11).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageBytesWindowRequest {
+    /// Image UUID string.
+    pub image_id: String,
+    /// Window start RVA as hex (`0x…`) or decimal.
+    pub rva: String,
+    /// Requested byte count (1..=4096).
+    pub length: u32,
+}
+
+/// Bounded byte window with file offset + truncation honesty.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageBytesWindowDto {
+    /// Image UUID string (echo).
+    pub image_id: String,
+    /// Normalised window start RVA (`0x…`).
+    pub rva: String,
+    /// File offset backing `bytes[0]`.
+    pub offset: u64,
+    /// Window bytes (clamped at the section/file end).
+    pub bytes: Vec<u8>,
+    /// Total source file size in bytes.
+    pub total_bytes: u64,
+    /// True when fewer than the requested bytes were available.
+    pub truncated: bool,
+}
+
 /// Instructions/blocks returned per disassembly response (App. J.2 caps;
 /// totals + truncated flags stay honest beyond the page).
 pub const MAX_DISASM_INSTRUCTIONS: usize = 1000;
@@ -875,6 +906,82 @@ impl AppServices {
         })
     }
 
+    /// Bounded byte window by RVA for the hex viewer (tier 0 read).
+    ///
+    /// The RVA is translated through the image's section table; the window is
+    /// clamped to file-backed bytes and reports `truncated` instead of
+    /// inventing zero-fill contents.
+    pub fn image_bytes_window(
+        &self,
+        req: &ImageBytesWindowRequest,
+    ) -> Result<ImageBytesWindowDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        if req.length == 0 || req.length > MAX_HEX_WINDOW_BYTES {
+            return Err(bad_request(&format!(
+                "length must be 1..={MAX_HEX_WINDOW_BYTES}"
+            )));
+        }
+        let id = ImageId::from_str(req.image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let rva = parse_rva_value(&req.rva)?;
+        let detail = self.image_detail(&id.to_string())?;
+        // Section RVAs can be segment-relative (several sections share a
+        // start), so prefer an exact start, then the greatest start at or
+        // below the RVA with the smallest containing span.
+        let mut best: Option<(&SectionDto, u64, u64)> = None;
+        for section in &detail.sections {
+            let Ok(start) = parse_rva_value(&section.rva) else {
+                continue;
+            };
+            let span = section.vsize.max(section.file_size);
+            if rva < start || rva >= start.saturating_add(span) {
+                continue;
+            }
+            let replace = match &best {
+                None => true,
+                Some((_, best_start, best_span)) => {
+                    start > *best_start || (start == *best_start && span < *best_span)
+                }
+            };
+            if replace {
+                best = Some((section, start, span));
+            }
+        }
+        let section = best
+            .map(|(section, _, _)| section)
+            .ok_or_else(|| bad_request("rva is outside the image sections"))?;
+        let start = parse_rva_value(&section.rva)?;
+        let within = rva - start;
+        if within >= section.file_size {
+            return Err(bad_request(
+                "rva is in the zero-fill tail beyond file-backed bytes",
+            ));
+        }
+        let offset = section.file_off.saturating_add(within);
+        let all = core.image_bytes(id).map_err(ApiError::from)?;
+        let Some(slice) = usize::try_from(offset)
+            .ok()
+            .filter(|offset| *offset < all.len())
+            .map(|offset| {
+                let end = (offset + req.length as usize)
+                    .min((section.file_off + section.file_size) as usize)
+                    .min(all.len());
+                (offset, end)
+            })
+        else {
+            return Err(bad_request("rva is outside the source file"));
+        };
+        let (begin, end) = slice;
+        Ok(ImageBytesWindowDto {
+            image_id: id.to_string(),
+            rva: hex_addr(rva),
+            offset,
+            truncated: (end - begin) < req.length as usize,
+            bytes: all[begin..end].to_vec(),
+            total_bytes: detail.image.size_bytes,
+        })
+    }
+
     /// Disassemble one image (tier 1; persists run + candidates in core).
     pub fn disassemble(&self, req: DisassembleRequest) -> Result<DisassemblyDto, ApiError> {
         let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
@@ -1250,6 +1357,16 @@ fn confidence_label(c: Confidence) -> &'static str {
     }
 }
 
+fn parse_rva_value(s: &str) -> Result<u64, ApiError> {
+    let t = s.trim();
+    let value = if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+    } else {
+        t.parse::<u64>()
+    };
+    value.map_err(|_| bad_request(&format!("rva {s:?} is not a valid integer")))
+}
+
 fn parse_u64_flexible(s: &str) -> Result<u64, ApiError> {
     let t = s.trim();
     let value = if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
@@ -1398,6 +1515,103 @@ mod tests {
             })
             .expect_err("bad raw base");
         assert_eq!(e.code.as_str(), "PARSE");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn image_bytes_window_translates_rva_and_clamps() {
+        let dir = temp_dir("hexwindow");
+        let mut svc = AppServices::new();
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "hex-demo".into(),
+        })
+        .expect("create");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/bin/hello-elf");
+        let imported = svc
+            .import_binary(ImportBinaryRequest {
+                path: fixture.to_string_lossy().into_owned(),
+                raw_base: None,
+                raw_arch: None,
+            })
+            .expect("import");
+        let image_id = imported[0].id.clone();
+        let detail = svc.image_detail(&image_id).expect("detail");
+        let text = detail
+            .sections
+            .iter()
+            .find(|section| section.name == ".text")
+            .expect(".text section");
+        let parse_hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).expect("hex");
+        let text_rva = parse_hex(&text.rva);
+
+        let win = svc
+            .image_bytes_window(&ImageBytesWindowRequest {
+                image_id: image_id.clone(),
+                rva: text.rva.clone(),
+                length: 16,
+            })
+            .expect("window");
+        assert_eq!(win.bytes.len(), 16);
+        assert_eq!(win.offset, text.file_off);
+        assert!(!win.truncated);
+        assert_eq!(win.total_bytes, detail.image.size_bytes);
+        let file_bytes = std::fs::read(&fixture).expect("fixture bytes");
+        let start = text.file_off as usize;
+        assert_eq!(win.bytes.as_slice(), &file_bytes[start..start + 16]);
+
+        let tail_rva = format!("{:#x}", text_rva + text.file_size - 4);
+        let tail = svc
+            .image_bytes_window(&ImageBytesWindowRequest {
+                image_id: image_id.clone(),
+                rva: tail_rva,
+                length: 16,
+            })
+            .expect("tail window");
+        assert_eq!(tail.bytes.len(), 4);
+        assert!(tail.truncated);
+
+        let zero_len = svc
+            .image_bytes_window(&ImageBytesWindowRequest {
+                image_id: image_id.clone(),
+                rva: text.rva.clone(),
+                length: 0,
+            })
+            .expect_err("zero length");
+        assert_eq!(zero_len.code.as_str(), "PARSE");
+        let huge_len = svc
+            .image_bytes_window(&ImageBytesWindowRequest {
+                image_id: image_id.clone(),
+                rva: text.rva.clone(),
+                length: 4097,
+            })
+            .expect_err("oversized length");
+        assert_eq!(huge_len.code.as_str(), "PARSE");
+        let bad_rva = svc
+            .image_bytes_window(&ImageBytesWindowRequest {
+                image_id: image_id.clone(),
+                rva: "0xZZ".into(),
+                length: 16,
+            })
+            .expect_err("bad rva");
+        assert_eq!(bad_rva.code.as_str(), "PARSE");
+        let outside = svc
+            .image_bytes_window(&ImageBytesWindowRequest {
+                image_id: image_id.clone(),
+                rva: "0xdead000".into(),
+                length: 16,
+            })
+            .expect_err("rva outside sections");
+        assert_eq!(outside.code.as_str(), "PARSE");
+        let missing = svc
+            .image_bytes_window(&ImageBytesWindowRequest {
+                image_id: shared_types::ImageId::new().to_string(),
+                rva: text.rva.clone(),
+                length: 16,
+            })
+            .expect_err("missing image");
+        assert_eq!(missing.code.as_str(), "NOT_FOUND");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

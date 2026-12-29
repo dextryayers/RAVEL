@@ -1,0 +1,14 @@
+[package]
+name = "debugger-adapters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL DAP framing, backend probes, and safe debugger command specifications"
+
+[lints]
+workspace = true
+
+[dependencies]
+debugger-core = { path = "../debugger-core" }
+serde.workspace = true
+serde_json.workspace = true

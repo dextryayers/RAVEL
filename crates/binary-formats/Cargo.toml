@@ -1,0 +1,14 @@
+[package]
+name = "binary-formats"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL binary format seam: BinaryFormat trait, registry, ParsedBinary output (no parser deps here)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+serde.workspace = true

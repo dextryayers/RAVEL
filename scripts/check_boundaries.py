@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Enforce RAVEL crate-boundary rules (PLAN §14.3, TASK-01.01.003).
+
+Fails (exit 1) when a crate depends on a forbidden crate. Rules encode the
+architecture: domain crates never see Tauri/vendors/LLM; only the desktop
+shell may depend on Tauri; infrastructure choices stay behind their seams.
+
+Usage: python3 scripts/check_boundaries.py [--root DIR]
+"""
+import argparse
+import pathlib
+import sys
+import tomllib
+
+# crate -> forbidden dependency names (workspace crate names + external markers)
+FORBIDDEN: dict[str, set[str]] = {
+    "shared-types": {"tauri", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp"},
+    "app-domain": {"tauri", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "app-services", "app-core"},
+    "telemetry": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+    "event-system": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+    "task-scheduler": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+    "project-store": {"tauri", "sqlx", "wasmtime", "rmcp", "app-services", "app-core"},
+    "mcp-protocol": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+    "plugin-api": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+    "app-core": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "app-services"},
+    "app-services": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+}
+# Crates allowed to depend on Tauri (the shell only).
+TAURI_ALLOWED = {"ravel-tauri-app"}
+# Any tauri* dependency outside TAURI_ALLOWED is a violation.
+TAURI_PREFIXES = ("tauri", "tauri-build", "tauri-plugin-")
+
+
+def deps_of(manifest: pathlib.Path) -> set[str]:
+    data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+        table = data.get(section, {})
+        if isinstance(table, dict):
+            names.update(table.keys())
+    return names
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parent.parent))
+    args = ap.parse_args()
+    root = pathlib.Path(args.root)
+
+    violations: list[str] = []
+    checked = 0
+    for manifest in sorted(root.glob("crates/*/Cargo.toml")) + sorted(root.glob("desktop/*/Cargo.toml")):
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        crate = data.get("package", {}).get("name", manifest.parent.name)
+        deps = deps_of(manifest)
+        checked += 1
+        forbidden = FORBIDDEN.get(crate, set())
+        for dep in sorted(deps):
+            if dep in forbidden:
+                violations.append(f"{crate}: forbidden dependency {dep!r}")
+            if dep.startswith(TAURI_PREFIXES) and crate not in TAURI_ALLOWED:
+                violations.append(f"{crate}: Tauri dependency {dep!r} allowed only in {sorted(TAURI_ALLOWED)}")
+
+    if violations:
+        print("CRATE BOUNDARY VIOLATIONS:", file=sys.stderr)
+        for v in violations:
+            print(f"  - {v}", file=sys.stderr)
+        return 1
+    print(f"crate boundaries OK ({checked} manifests checked)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

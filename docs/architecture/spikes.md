@@ -67,8 +67,46 @@ Shell Rust (`src/lib.rs`/`src/main.rs`: ping/create/open/current/close/layout/pi
 commands delegating to `app-services`) compiles in CI's `shell` job on all three OSes;
 capabilities (`core:default` + `dialog:allow-open`) and the App. J.4 CSP ship in-tree.
 
+## ✅ SPIKE-6 — Native C ABI seam, Rust↔C++ (PLAN-1 PHASE-01 · TASK-01.02.002/003, executed)
+
+Environment: Linux x86-64, rustc 1.85.1 (core), g++ 14.2.0, clang++ 19.1.7, cmake 3.31.6,
+`cc` crate 1.16.0 (already in lockfile). Spike crate: `native-probe` (workspace member;
+isolated, no production consumers). One C++ TU behind an `extern "C"` surface:
+ABI-version query, overflow-checked i64 slice sum, FNV-1a32 over byte slices.
+Safe Rust wrapper confines all `unsafe` to the spike crate; error codes map to a typed enum.
+
+Results (2026-12-29):
+
+- `cargo test -p native-probe` — 4/4 pass (ABI version, empty/typical sums, overflow
+  rejection at i64 bounds, FNV-1a reference vectors incl. empty input).
+- Same TU extracted to a standalone harness, built with
+  `clang++ -fsanitize=address,undefined -fno-sanitize-recover=all` and executed:
+  **sanitizer harness OK** (null/empty,
+  overflow, checksum cases; no ASan/UBSan findings).
+- Seam overhead: not benchmarked as a release claim in this spike (slice call cost is
+  a single FFI hop); PHASE-04 must attach corpus numbers before adopting any kernel.
+
+**Verdict:** the C ABI seam contract from PLAN-1 §14 works end-to-end (opaque error
+codes, length-delimited buffers, no exceptions/STL across the boundary). `cxx` remains
+the preferred mechanism for first-party C++ in PHASE-04 — adoption is gated on pinning
+the crate with the same differential/sanitizer evidence, not assumed here.
+
+## ✅ SPIKE-7 — PLAN-1 upstream re-verification (PHASE-00 re-entry, docs-level)
+
+Fetched primary sources 2026-12-29 (see PLAN-1 §54): Tauri distribute overview +
+Windows installer + macOS signing guides (NSIS/WiX generation, WebView2 install
+modes incl. embedBootstrapper ~1.8 MB / offlineInstaller ~127 MB / fixedVersion
+~180 MB, 32-bit/ARM `--target` builds, Developer ID + App Store Connect API
+notarisation); MCP specification **2025-06-18** (modelcontextprotocol.io);
+LLVM releases page (Apache-2.0 with LLVM exception); Capstone site (BSD, stable
+5.0.9 / 6.0.0-alpha line); `cxx.rs` bridge model; CMake buildsystem manual.
+One fetch failed (Microsoft Learn WebView2 distribution URL returned 404 in this
+environment) — WebView2 facts above therefore rest on the Tauri installer guide,
+and the Microsoft Learn page is re-verified at the PHASE-19 packaging spike.
+
 ## Risks carried forward
 
-- gimli latest MSRV > 1.85 (docs.rs) → PHASE-02 pins compatible gimli or bumps toolchain.
-- rmcp 3.x MSRV unknown → PHASE-08 entry spike decides toolchain bump.
+- gimli latest MSRV > 1.85 (docs.rs) → **closed**: lockfile gimli 0.31.1 has metadata MSRV 1.60 ≤ 1.85.
+- rmcp 3.x MSRV unknown → PHASE-08 entry spike decides toolchain bump (spec revision 2025-06-18 now pinned as target).
 - WebKitGTK version variance across distros → compatibility matrix + CI.
+- LLVM build cost/API churn → ADR-0014 spike gate before any adoption.

@@ -16,6 +16,16 @@
 | PHASE-14 | Release foundation delivered 2026-12-29 | `release-engineering` fail-closed gates/waivers/update/rollback contracts, bounded support-bundle manifest, release/onboarding IPC + Lit panels, release runbook/user guide/support policy; signed packages, notarisation, updater delivery, and cross-platform install evidence remain external CI work |
 | PHASE-15 | Analyst operations foundation delivered 2026-12-29 | `case-bundle` provenance/redaction/integrity contracts, case preview + atomic save/load under project `exports/cases/` IPC, Evidence Cabinet UI and command routing; arbitrary-path export picker and compatibility corpus remain open |
 
+## PLAN-1 alignment (2026-12-29)
+
+`PLAN-1.md` supersedes the phase numbering above (old PHASE-00…15 → PLAN-1 PHASE-00…20).
+Current PLAN-1 progress: **PHASE-00 re-verification** sources refreshed in
+`docs/architecture/technology-evaluation.md` + `spikes.md` (SPIKE-6/7); **PHASE-01**
+native-boundary spike delivered (`crates/native-probe`, sanitizer-verified C ABI seam,
+ADR-0013/0014). Everything else from the earlier plan remains foundation-grade per the
+table above; PLAN-1 exit gates (differential corpora, signed installers, cross-platform
+execution evidence) are not yet claimed.
+
 ## PHASE-01 exit checklist
 
 - [x] Cargo workspace + crate READMEs/contracts, toolchain 1.85.1 pin, deny.toml + boundary CI, build profiles (TASK-01.01)

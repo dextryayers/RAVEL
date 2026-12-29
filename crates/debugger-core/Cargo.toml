@@ -1,0 +1,14 @@
+[package]
+name = "debugger-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL debugger session contracts, consent gates, capabilities, and runtime events"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+serde.workspace = true
+serde_json.workspace = true

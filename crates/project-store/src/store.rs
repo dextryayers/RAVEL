@@ -5,9 +5,12 @@
 //! thread). Transactions are short; WAL gives readers snapshot isolation.
 
 use crate::SCHEMA_VERSION;
-use app_domain::{BinaryImage, ProjectRecord};
+use app_domain::{
+    AddressSpace, BinaryImage, FunctionRecord, ProjectRecord, SectionRecord, StringRecord,
+    SymbolRecord,
+};
 use rusqlite::{params, Connection};
-use shared_types::{now_ms, ImageId, ProjectId, RavelError};
+use shared_types::{now_ms, FunctionId, ImageId, ProjectId, RavelError, RunId, Rva};
 use std::path::{Path, PathBuf};
 use telemetry::AuditEvent;
 
@@ -27,6 +30,7 @@ fn store_err(e: rusqlite::Error) -> RavelError {
 }
 
 const MIGRATION_1_SQL: &str = include_str!("../migrations/0001_init.sql");
+const MIGRATION_2_SQL: &str = include_str!("../migrations/0002_entry_rva.sql");
 
 /// Tables created by migration 1 (used by the tested downgrade path).
 const V1_TABLES: &[&str] = &[
@@ -191,6 +195,18 @@ impl ProjectStore {
                     .map_err(store_err)?;
                     tx.commit().map_err(store_err)?;
                 }
+                1 => {
+                    // v1 -> v2: binary_image.entry_rva (pre-migration backup
+                    // already taken by the loop guard before this step).
+                    let tx = self.conn.transaction().map_err(store_err)?;
+                    tx.execute_batch(MIGRATION_2_SQL).map_err(store_err)?;
+                    tx.execute(
+                        "INSERT INTO schema_version (version, applied_at) VALUES (2, ?1)",
+                        params![now_ms()],
+                    )
+                    .map_err(store_err)?;
+                    tx.commit().map_err(store_err)?;
+                }
                 other => {
                     return Err(RavelError::Unsupported {
                         feature: format!("migration from schema v{other}"),
@@ -267,8 +283,8 @@ impl ProjectStore {
     pub fn insert_image(&self, image: &BinaryImage) -> Result<(), RavelError> {
         self.conn
             .execute(
-                "INSERT INTO binary_image (id, project_id, sha256, size, source_path, format, arch, preferred_base, ir_schema) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO binary_image (id, project_id, sha256, size, source_path, format, arch, preferred_base, ir_schema, entry_rva) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     image.id.to_string(),
                     image.project_id.to_string(),
@@ -279,6 +295,7 @@ impl ProjectStore {
                     image.arch,
                     image.preferred_base as i64,
                     image.ir_schema as i64,
+                    image.entry_rva.map(|r| r.as_u64() as i64),
                 ],
             )
             .map_err(store_err)?;
@@ -290,7 +307,7 @@ impl ProjectStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, project_id, sha256, size, source_path, format, arch, preferred_base, ir_schema \
+                "SELECT id, project_id, sha256, size, source_path, format, arch, preferred_base, ir_schema, entry_rva \
                  FROM binary_image WHERE id = ?1",
             )
             .map_err(store_err)?;
@@ -308,7 +325,7 @@ impl ProjectStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, project_id, sha256, size, source_path, format, arch, preferred_base, ir_schema \
+                "SELECT id, project_id, sha256, size, source_path, format, arch, preferred_base, ir_schema, entry_rva \
                  FROM binary_image ORDER BY rowid ASC",
             )
             .map_err(store_err)?;
@@ -430,6 +447,442 @@ impl ProjectStore {
         self.backup_to(&dest)?;
         prune_backups(&backups, 3)
     }
+
+    /// Insert one address space (created at import time, PHASE-02).
+    pub fn insert_address_space(&self, space: &AddressSpace) -> Result<(), RavelError> {
+        self.conn
+            .execute(
+                "INSERT INTO address_space (id, image_id, name, base) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    space.id.to_string(),
+                    space.image_id.to_string(),
+                    space.name,
+                    space.base as i64
+                ],
+            )
+            .map_err(store_err)?;
+        Ok(())
+    }
+
+    /// Batch-insert sections for one image (single transaction per chunk).
+    pub fn insert_sections(&self, sections: &[SectionRecord]) -> Result<(), RavelError> {
+        for chunk in sections.chunks(5000) {
+            let tx = self.conn.unchecked_transaction().map_err(store_err)?;
+            for s in chunk {
+                // Deterministic id: (image, rva, name) is unique per parse.
+                let id = format!("sec:{}:{:x}:{}", s.image_id, s.rva.as_u64(), s.name);
+                tx.execute(
+                    "INSERT INTO segment (id, image_id, name, rva, vsize, file_off, file_size, perms, kind) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        id,
+                        s.image_id.to_string(),
+                        s.name,
+                        s.rva.as_u64() as i64,
+                        s.vsize as i64,
+                        s.file_off as i64,
+                        s.file_size as i64,
+                        s.perms as i64,
+                        s.kind
+                    ],
+                )
+                .map_err(store_err)?;
+            }
+            tx.commit().map_err(store_err)?;
+        }
+        Ok(())
+    }
+
+    /// Sections of one image, in RVA order.
+    pub fn list_sections(&self, image_id: ImageId) -> Result<Vec<SectionRecord>, RavelError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT image_id, name, rva, vsize, file_off, file_size, perms, kind \
+                 FROM segment WHERE image_id = ?1 ORDER BY rva ASC",
+            )
+            .map_err(store_err)?;
+        let rows = stmt
+            .query_map(params![image_id.to_string()], |r| {
+                Ok(SectionRecord {
+                    image_id: r.get::<_, String>(0)?.parse().unwrap_or_else(|_| ImageId::nil()),
+                    name: r.get(1)?,
+                    rva: Rva(r.get::<_, i64>(2)? as u64),
+                    vsize: r.get::<_, i64>(3)? as u64,
+                    file_off: r.get::<_, i64>(4)? as u64,
+                    file_size: r.get::<_, i64>(5)? as u64,
+                    perms: r.get::<_, i64>(6)? as u8,
+                    kind: r.get(7)?,
+                })
+            })
+            .map_err(store_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(store_err)?);
+        }
+        Ok(out)
+    }
+
+    /// Batch-insert symbols. The full `FactMeta` is stored as JSON in the
+    /// `provenance` column (the v1 schema has no rationale column; this
+    /// keeps provenance+confidence+rationale lossless, App. F.2).
+    pub fn insert_symbols(&self, symbols: &[SymbolRecord]) -> Result<(), RavelError> {
+        for chunk in symbols.chunks(5000) {
+            let tx = self.conn.unchecked_transaction().map_err(store_err)?;
+            for sym in chunk {
+                let meta_json = serde_json::to_string(&sym.meta)
+                    .map_err(|e| RavelError::Store(e.to_string()))?;
+                tx.execute(
+                    "INSERT INTO symbol (id, image_id, rva, name, demangled, kind, binding, provenance, confidence) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        uuid::Uuid::new_v4().to_string(),
+                        sym.image_id.to_string(),
+                        sym.rva.map(|r| r.as_u64() as i64),
+                        sym.name,
+                        sym.demangled,
+                        sym.kind,
+                        sym.binding,
+                        meta_json,
+                        confidence_str(sym.meta.confidence),
+                    ],
+                )
+                .map_err(store_err)?;
+            }
+            tx.commit().map_err(store_err)?;
+        }
+        Ok(())
+    }
+
+    /// Symbols of one image (bounded page; `offset` for cursor-style paging
+    /// by the service layer, ordered by rowid = insertion order).
+    pub fn list_symbols(
+        &self,
+        image_id: ImageId,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<SymbolRecord>, RavelError> {
+        let limit = limit.clamp(1, 10_000) as i64;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT image_id, rva, name, demangled, kind, binding, provenance \
+                 FROM symbol WHERE image_id = ?1 ORDER BY rowid ASC LIMIT ?2 OFFSET ?3",
+            )
+            .map_err(store_err)?;
+        let rows = stmt
+            .query_map(params![image_id.to_string(), limit, offset as i64], |r| {
+                let meta_json: String = r.get(6)?;
+                let meta = serde_json::from_str(&meta_json).unwrap_or_else(|_| {
+                    shared_types::FactMeta::new(
+                        shared_types::Provenance::Parser {
+                            format: "project-store".into(),
+                            version: env!("CARGO_PKG_VERSION").into(),
+                        },
+                        shared_types::Confidence::Unknown,
+                        "symbol metadata unavailable (legacy row)",
+                    )
+                });
+                Ok(SymbolRecord {
+                    image_id: r.get::<_, String>(0)?.parse().unwrap_or_else(|_| ImageId::nil()),
+                    rva: r.get::<_, Option<i64>>(1)?.map(|v| Rva(v as u64)),
+                    name: r.get(2)?,
+                    demangled: r.get(3)?,
+                    kind: r.get(4)?,
+                    binding: r.get(5)?,
+                    meta,
+                })
+            })
+            .map_err(store_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(store_err)?);
+        }
+        Ok(out)
+    }
+
+    /// Batch-insert extracted strings.
+    pub fn insert_strings(&self, strings: &[StringRecord]) -> Result<(), RavelError> {
+        for chunk in strings.chunks(5000) {
+            let tx = self.conn.unchecked_transaction().map_err(store_err)?;
+            for s in chunk {
+                let id = format!("str:{}:{:x}:{}", s.image_id, s.rva.as_u64(), s.len);
+                tx.execute(
+                    "INSERT INTO string_lit (id, image_id, rva, len, encoding, text, entropy) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        id,
+                        s.image_id.to_string(),
+                        s.rva.as_u64() as i64,
+                        s.len as i64,
+                        s.encoding,
+                        s.text,
+                        s.entropy as f64
+                    ],
+                )
+                .map_err(store_err)?;
+            }
+            tx.commit().map_err(store_err)?;
+        }
+        Ok(())
+    }
+
+    /// Strings of one image (bounded page, RVA order).
+    pub fn list_strings(
+        &self,
+        image_id: ImageId,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<StringRecord>, RavelError> {
+        let limit = limit.clamp(1, 10_000) as i64;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT image_id, rva, len, encoding, text, entropy FROM string_lit \
+                 WHERE image_id = ?1 ORDER BY rva ASC, rowid ASC LIMIT ?2 OFFSET ?3",
+            )
+            .map_err(store_err)?;
+        let rows = stmt
+            .query_map(params![image_id.to_string(), limit, offset as i64], |r| {
+                Ok(StringRecord {
+                    image_id: r.get::<_, String>(0)?.parse().unwrap_or_else(|_| ImageId::nil()),
+                    rva: Rva(r.get::<_, i64>(1)? as u64),
+                    len: r.get::<_, i64>(2)? as u64,
+                    encoding: r.get(3)?,
+                    text: r.get(4)?,
+                    entropy: r.get::<_, f64>(5)? as f32,
+                })
+            })
+            .map_err(store_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(store_err)?);
+        }
+        Ok(out)
+    }
+
+    /// Row count helper for honest `truncated` flags in service DTOs.
+    pub fn count_for_image(&self, table: &str, image_id: ImageId) -> Result<u64, RavelError> {
+        // Table names are internal constants only — never caller input.
+        let sql = match table {
+            "segment" => "SELECT COUNT(*) FROM segment WHERE image_id = ?1",
+            "symbol" => "SELECT COUNT(*) FROM symbol WHERE image_id = ?1",
+            "string_lit" => "SELECT COUNT(*) FROM string_lit WHERE image_id = ?1",
+            "function_t" => "SELECT COUNT(*) FROM function_t WHERE image_id = ?1",
+            other => {
+                return Err(RavelError::Internal {
+                    bug: format!("count_for_image: unknown table {other:?}"),
+                })
+            }
+        };
+        let n: i64 = self
+            .conn
+            .query_row(sql, params![image_id.to_string()], |r| r.get(0))
+            .map_err(store_err)?;
+        Ok(n as u64)
+    }
+
+    /// Record the start of an analysis run (PHASE-03 disassembly runs).
+    pub fn insert_run(&self, run: &AnalysisRunRecord) -> Result<(), RavelError> {
+        self.conn
+            .execute(
+                "INSERT INTO analysis_run (id, image_id, pass, pass_version, status, started_at, finished_at, stats_json) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    run.id.to_string(),
+                    run.image_id.to_string(),
+                    run.pass,
+                    run.pass_version as i64,
+                    run.status,
+                    run.started_at_ms,
+                    run.finished_at_ms,
+                    run.stats_json
+                ],
+            )
+            .map_err(store_err)?;
+        Ok(())
+    }
+
+    /// Mark a run finished (status + optional stats JSON). Versioned rows:
+    /// results of a run are never rewritten in place (App. F.2).
+    pub fn finish_run(&self, run: &AnalysisRunRecord) -> Result<(), RavelError> {
+        self.conn
+            .execute(
+                "UPDATE analysis_run SET status = ?1, finished_at = ?2, stats_json = ?3 WHERE id = ?4",
+                params![
+                    run.status,
+                    run.finished_at_ms,
+                    run.stats_json,
+                    run.id.to_string()
+                ],
+            )
+            .map_err(store_err)?;
+        Ok(())
+    }
+
+    /// Batch-insert function records produced by one run.
+    pub fn insert_functions(&self, functions: &[FunctionRecord]) -> Result<(), RavelError> {
+        for chunk in functions.chunks(5000) {
+            let tx = self.conn.unchecked_transaction().map_err(store_err)?;
+            for f in chunk {
+                tx.execute(
+                    "INSERT INTO function_t (id, image_id, entry_rva, end_rva, name, display_name, confidence, rationale, run_id, supersedes, signature_json) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL)",
+                    params![
+                        f.id.to_string(),
+                        f.image_id.to_string(),
+                        f.entry_rva.as_u64() as i64,
+                        f.end_rva.map(|r| r.as_u64() as i64),
+                        f.name,
+                        f.name,
+                        confidence_str(f.confidence),
+                        f.rationale,
+                        f.run_id.map(|r| r.to_string()),
+                        f.supersedes.map(|s| s.to_string()),
+                    ],
+                )
+                .map_err(store_err)?;
+            }
+            tx.commit().map_err(store_err)?;
+        }
+        Ok(())
+    }
+
+    /// Functions of one image (optionally restricted to one run), RVA order.
+    pub fn list_functions(
+        &self,
+        image_id: ImageId,
+        run_id: Option<RunId>,
+    ) -> Result<Vec<FunctionRecord>, RavelError> {
+        let sql = match run_id {
+            Some(_) => {
+                "SELECT id, entry_rva, end_rva, name, confidence, rationale, run_id, supersedes \
+                 FROM function_t WHERE image_id = ?1 AND run_id = ?2 ORDER BY entry_rva ASC"
+            }
+            None => {
+                "SELECT id, entry_rva, end_rva, name, confidence, rationale, run_id, supersedes \
+                 FROM function_t WHERE image_id = ?1 ORDER BY entry_rva ASC"
+            }
+        };
+        let mut stmt = self.conn.prepare(sql).map_err(store_err)?;
+        let mut out = Vec::new();
+        match run_id {
+            Some(r) => {
+                let rows = stmt
+                    .query_map(params![image_id.to_string(), r.to_string()], |row| {
+                        row_to_function(row, image_id)
+                    })
+                    .map_err(store_err)?;
+                for row in rows {
+                    out.push(row.map_err(store_err)?);
+                }
+            }
+            None => {
+                let rows = stmt
+                    .query_map(params![image_id.to_string()], |row| {
+                        row_to_function(row, image_id)
+                    })
+                    .map_err(store_err)?;
+                for row in rows {
+                    out.push(row.map_err(store_err)?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Batch-insert basic blocks that belong to persisted functions.
+    pub fn insert_blocks(&self, blocks: &[BasicBlockInsert]) -> Result<(), RavelError> {
+        for chunk in blocks.chunks(5000) {
+            let tx = self.conn.unchecked_transaction().map_err(store_err)?;
+            for b in chunk {
+                let id = format!("blk:{}:{:x}", b.function_id, b.start_rva.as_u64());
+                tx.execute(
+                    "INSERT INTO basic_block (id, function_id, start_rva, end_rva) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        id,
+                        b.function_id.to_string(),
+                        b.start_rva.as_u64() as i64,
+                        b.end_rva.as_u64() as i64
+                    ],
+                )
+                .map_err(store_err)?;
+            }
+            tx.commit().map_err(store_err)?;
+        }
+        Ok(())
+    }
+}
+
+/// One `analysis_run` row (store-owned record, like `ProjectDbInfo`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnalysisRunRecord {
+    /// Run id.
+    pub id: RunId,
+    /// Image analysed.
+    pub image_id: ImageId,
+    /// Pass name (e.g. `disassemble-linear`).
+    pub pass: String,
+    /// Pass version (bumps on behaviour change).
+    pub pass_version: u32,
+    /// Status label (`running`, `done`, `failed`, `cancelled`).
+    pub status: String,
+    /// Start time (unix ms).
+    pub started_at_ms: i64,
+    /// Finish time (unix ms), when done.
+    pub finished_at_ms: Option<i64>,
+    /// Optional stats JSON written at finish.
+    pub stats_json: Option<String>,
+}
+
+/// One basic-block row to insert under a persisted function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BasicBlockInsert {
+    /// Owning function.
+    pub function_id: FunctionId,
+    /// First instruction RVA.
+    pub start_rva: Rva,
+    /// End RVA (exclusive).
+    pub end_rva: Rva,
+}
+
+fn confidence_str(c: shared_types::Confidence) -> &'static str {
+    match c {
+        shared_types::Confidence::Confirmed => "confirmed",
+        shared_types::Confidence::High => "high",
+        shared_types::Confidence::Medium => "medium",
+        shared_types::Confidence::Low => "low",
+        shared_types::Confidence::Unknown => "unknown",
+    }
+}
+
+fn parse_confidence(s: &str) -> shared_types::Confidence {
+    match s {
+        "confirmed" => shared_types::Confidence::Confirmed,
+        "high" => shared_types::Confidence::High,
+        "medium" => shared_types::Confidence::Medium,
+        "low" => shared_types::Confidence::Low,
+        _ => shared_types::Confidence::Unknown,
+    }
+}
+
+fn row_to_function(r: &rusqlite::Row<'_>, image_id: ImageId) -> rusqlite::Result<FunctionRecord> {
+    Ok(FunctionRecord {
+        id: r.get::<_, String>(0)?.parse().unwrap_or_else(|_| FunctionId::nil()),
+        image_id,
+        entry_rva: Rva(r.get::<_, i64>(1)? as u64),
+        end_rva: r.get::<_, Option<i64>>(2)?.map(|v| Rva(v as u64)),
+        name: r.get(3)?,
+        confidence: parse_confidence(&r.get::<_, String>(4)?),
+        rationale: r.get(5)?,
+        run_id: r
+            .get::<_, Option<String>>(6)?
+            .map(|s| s.parse::<RunId>().unwrap_or_else(|_| RunId::nil())),
+        supersedes: r
+            .get::<_, Option<String>>(7)?
+            .map(|s| s.parse::<FunctionId>().unwrap_or_else(|_| FunctionId::nil())),
+    })
 }
 
 fn row_to_image(r: &rusqlite::Row<'_>) -> rusqlite::Result<BinaryImage> {
@@ -443,6 +896,7 @@ fn row_to_image(r: &rusqlite::Row<'_>) -> rusqlite::Result<BinaryImage> {
         arch: r.get(6)?,
         preferred_base: r.get::<_, i64>(7)? as u64,
         ir_schema: r.get::<_, i64>(8)? as u32,
+        entry_rva: r.get::<_, Option<i64>>(9)?.map(|v| Rva(v as u64)),
     })
 }
 

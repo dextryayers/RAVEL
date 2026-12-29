@@ -1,0 +1,14 @@
+[package]
+name = "instrumentation-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL bounded runtime instrumentation and trace-to-evidence contracts"
+
+[lints]
+workspace = true
+
+[dependencies]
+debugger-core = { path = "../debugger-core" }
+shared-types = { path = "../shared-types" }
+serde.workspace = true

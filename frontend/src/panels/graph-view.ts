@@ -36,6 +36,8 @@ interface GraphEdge {
 export class RavelGraphView extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
+  @state() private query = "";
+  @state() private zoom = 1;
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -128,6 +130,24 @@ export class RavelGraphView extends LitElement {
     }
     button:hover { border-color: var(--accent); background: var(--accent-wash); }
     button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+    button:disabled { cursor: not-allowed; opacity: .55; }
+    .search {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+    }
+    .search input {
+      min-height: var(--control-h);
+      min-width: 150px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-0);
+      color: var(--text-1);
+      padding: 0 var(--sp-2);
+      font: var(--fs-sm) var(--font-mono);
+    }
+    .search input:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+    .dim { opacity: .32; }
   `;
 
   override connectedCallback(): void {
@@ -184,6 +204,26 @@ export class RavelGraphView extends LitElement {
     uiStore.log("workspace.graph.select", "info", `CFG block ${node.id}`);
   }
 
+  private nodeMatches(node: GraphNode): boolean {
+    const needle = this.query.trim().toLowerCase();
+    return needle === "" || node.id.toLowerCase().includes(needle) || node.label.toLowerCase().includes(needle);
+  }
+
+  private findFirstMatch(): void {
+    const graph = this.graph();
+    if (graph === null) return;
+    const hit = graph.nodes.find((node) => this.nodeMatches(node));
+    if (hit !== undefined) {
+      this.selectNode(hit);
+    } else {
+      uiStore.log("workspace.graph.search", "info", `no block matches "${this.query.trim()}"`);
+    }
+  }
+
+  private stepZoom(delta: number): void {
+    this.zoom = Math.min(2, Math.max(0.5, Math.round((this.zoom + delta) * 100) / 100));
+  }
+
   override render(): TemplateResult {
     const graph = this.graph();
     const image = this.projectState.imageDetail?.image;
@@ -194,7 +234,47 @@ export class RavelGraphView extends LitElement {
       <div class="toolbar">
         <span class="title">Control-flow graph</span>
         <span class="meta">${image?.arch ?? "no image"}</span>
+        <form
+          class="search"
+          @submit=${(event: Event) => {
+            event.preventDefault();
+            this.findFirstMatch();
+          }}
+        >
+          <input
+            type="search"
+            aria-label="Find block by RVA"
+            placeholder="find block RVA…"
+            .value=${this.query}
+            @input=${(event: Event) => {
+              this.query = (event.target as HTMLInputElement).value;
+            }}
+          />
+          <button type="submit" ?disabled=${graph === null || this.query.trim() === ""}>
+            Find block
+          </button>
+        </form>
+        ${graph !== null && this.query.trim() !== ""
+          ? html`<span class="meta" role="status">${graph.nodes.filter((node) => this.nodeMatches(node)).length} matches</span>`
+          : ""}
         <span class="spacer"></span>
+        <button
+          type="button"
+          aria-label="Zoom graph out"
+          ?disabled=${this.zoom <= 0.5}
+          @click=${() => this.stepZoom(-0.25)}
+        >
+          −
+        </button>
+        <span class="meta">${Math.round(this.zoom * 100)}%</span>
+        <button
+          type="button"
+          aria-label="Zoom graph in"
+          ?disabled=${this.zoom >= 2}
+          @click=${() => this.stepZoom(0.25)}
+        >
+          +
+        </button>
         ${graph === null
           ? html`<span class="badge">empty</span>`
           : html`<span class="badge ${graph.decimated ? "decimated" : ""}">
@@ -218,7 +298,13 @@ export class RavelGraphView extends LitElement {
                   </section>`
                 : ""}
               <div class="canvas">
-                <svg viewBox=${`0 0 ${width + 24} ${height + 24}`} role="img" aria-label="Control-flow graph">
+                <svg
+                  viewBox=${`0 0 ${width + 24} ${height + 24}`}
+                  width=${(width + 24) * this.zoom}
+                  height=${(height + 24) * this.zoom}
+                  role="img"
+                  aria-label="Control-flow graph"
+                >
                   <defs>
                     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                       <path d="M0,0 L8,4 L0,8 Z" fill="var(--border-strong)"></path>
@@ -231,12 +317,14 @@ export class RavelGraphView extends LitElement {
                     const [x1, y1] = this.nodePosition(from);
                     const [x2, y2] = this.nodePosition(to);
                     const selected = this.workspaceState.selectedBlock === edge.from;
-                    return html`<path class="edge ${selected ? "selected" : ""}" d=${`M ${x1} ${y1} C ${x1} ${y1 + 28}, ${x2} ${y2 - 28}, ${x2} ${y2}`}></path>`;
+                    const dimmed = !this.nodeMatches(from) || !this.nodeMatches(to);
+                    return html`<path class="edge ${selected ? "selected" : ""} ${dimmed ? "dim" : ""}" d=${`M ${x1} ${y1} C ${x1} ${y1 + 28}, ${x2} ${y2 - 28}, ${x2} ${y2}`}></path>`;
                   })}
                   ${graph.nodes.map((node) => {
                     const selected = this.workspaceState.selectedBlock === node.id;
                     return html`
                       <g
+                        class=${this.nodeMatches(node) ? "" : "dim"}
                         tabindex="0"
                         role="button"
                         aria-label=${`Basic block ${node.label}, ${node.instructionCount} instructions`}

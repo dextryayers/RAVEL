@@ -5,7 +5,8 @@
 //! only at the transport boundary.
 
 use ai_core::{
-    AiError, AiProvider, ProviderCapabilities, ProviderRequest, ProviderResponse, TokenUsage,
+    AiError, AiProvider, ContextPack, ProviderCapabilities, ProviderRequest, ProviderResponse,
+    TokenUsage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -69,6 +70,50 @@ impl ProviderConfig {
         }
         Ok(())
     }
+}
+
+/// Human-readable disclosure shown before the first external send
+/// (TASK-14.02.003). It reports destination, model, and context size only:
+/// never evidence content and never secret values (endpoint userinfo is
+/// stripped, secrets appear by name only).
+pub fn disclosure_summary(config: &ProviderConfig, context: &ContextPack) -> String {
+    let (provider, locality) = match config.kind {
+        ProviderKind::Ollama => ("ollama", "local"),
+        ProviderKind::OpenAiCompatible => ("openai-compatible", "remote"),
+    };
+    format!(
+        "Provider: {provider} ({locality})\nDestination: {}\nModel: {}\nContext: {} evidence item(s), {} rendered bytes, truncated: {}\nSecret: resolved by name at send time only",
+        endpoint_display(&config.endpoint),
+        config.model,
+        context.items.len(),
+        context.rendered.len(),
+        if context.truncated { "yes" } else { "no" },
+    )
+}
+
+/// Endpoint display form with any userinfo (`user:pass@host`) stripped.
+fn endpoint_display(endpoint: &str) -> String {
+    let Some((scheme, rest)) = endpoint.split_once("://") else {
+        return "<invalid endpoint>".into();
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    format!("{scheme}://{host}")
+}
+
+/// Reject output budgets that cannot fit inside the advertised context
+/// window, before any transport call happens.
+fn validate_request_budget(
+    capabilities: &ProviderCapabilities,
+    request: &ProviderRequest,
+) -> Result<(), AiError> {
+    if request.max_output_tokens == 0 || request.max_output_tokens >= capabilities.context_tokens {
+        return Err(AiError::BudgetExceeded(format!(
+            "max_output_tokens must be 1..{} for this provider context window",
+            capabilities.context_tokens
+        )));
+    }
+    Ok(())
 }
 
 /// Minimal HTTP seam used by both adapters.
@@ -141,13 +186,37 @@ impl<T: ProviderTransport> AiProvider for OllamaProvider<T> {
 
     fn probe(&self) -> Result<ProviderCapabilities, AiError> {
         let endpoint = ollama_tags_endpoint(&self.config.endpoint);
-        self.transport
+        let listing = self
+            .transport
             .get_json(&endpoint)
             .map_err(provider_transport_error)?;
+        // A reachable server without the configured model is not a usable
+        // provider; never report "connected" for an uninstalled model.
+        let wanted = self.config.model.strip_suffix(":latest").unwrap_or(&self.config.model);
+        let installed = listing
+            .pointer("/models")
+            .and_then(Value::as_array)
+            .map(|models| {
+                models.iter().any(|entry| {
+                    entry
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .map(|name| name.strip_suffix(":latest").unwrap_or(name) == wanted)
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false);
+        if !installed {
+            return Err(AiError::Provider(format!(
+                "Ollama model {:?} is not installed on the configured server",
+                self.config.model
+            )));
+        }
         Ok(self.capabilities.clone())
     }
 
     fn complete(&self, request: &ProviderRequest) -> Result<ProviderResponse, AiError> {
+        validate_request_budget(&self.capabilities, request)?;
         let body = json!({
             "model": self.config.model,
             "stream": false,
@@ -229,13 +298,30 @@ where
     }
 
     fn probe(&self) -> Result<ProviderCapabilities, AiError> {
-        self.transport
+        let listing = self
+            .transport
             .get_json(&models_endpoint(&self.config.endpoint))
             .map_err(provider_transport_error)?;
+        let listed = listing
+            .pointer("/data")
+            .and_then(Value::as_array)
+            .map(|models| {
+                models.iter().any(|entry| {
+                    entry.get("id").and_then(Value::as_str) == Some(self.config.model.as_str())
+                })
+            })
+            .unwrap_or(false);
+        if !listed {
+            return Err(AiError::Provider(format!(
+                "model {:?} is not listed by the configured compatible endpoint",
+                self.config.model
+            )));
+        }
         Ok(self.capabilities.clone())
     }
 
     fn complete(&self, request: &ProviderRequest) -> Result<ProviderResponse, AiError> {
+        validate_request_budget(&self.capabilities, request)?;
         let secret_name = self
             .config
             .api_key_secret
@@ -348,6 +434,7 @@ mod tests {
     #[derive(Clone)]
     struct FakeTransport {
         response: Value,
+        get_response: Value,
         calls: Arc<Mutex<Vec<(String, BTreeMap<String, String>, Value)>>>,
     }
 
@@ -365,7 +452,7 @@ mod tests {
             Ok(self.response.clone())
         }
         fn get_json(&self, _endpoint: &str) -> Result<Value, TransportError> {
-            Ok(json!({"models": []}))
+            Ok(self.get_response.clone())
         }
     }
 
@@ -398,6 +485,115 @@ mod tests {
     }
 
     #[test]
+    fn ollama_probe_requires_the_configured_model_to_be_installed() {
+        let transport = FakeTransport {
+            response: json!({}),
+            get_response: json!({"models": [{"name": "other-model:latest"}]}),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        };
+        let provider = OllamaProvider::new(
+            ProviderConfig {
+                kind: ProviderKind::Ollama,
+                model: "llama3".into(),
+                endpoint: "http://127.0.0.1:11434/api/chat".into(),
+                api_key_secret: None,
+                context_tokens: 4096,
+            },
+            transport,
+        )
+        .expect("provider");
+        assert!(provider.probe().is_err(), "missing model must not probe as connected");
+    }
+
+    #[test]
+    fn ollama_probe_accepts_default_latest_tag_of_configured_model() {
+        let transport = FakeTransport {
+            response: json!({}),
+            get_response: json!({"models": [{"name": "llama3:latest"}]}),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        };
+        let provider = OllamaProvider::new(
+            ProviderConfig {
+                kind: ProviderKind::Ollama,
+                model: "llama3".into(),
+                endpoint: "http://127.0.0.1:11434/api/chat".into(),
+                api_key_secret: None,
+                context_tokens: 4096,
+            },
+            transport,
+        )
+        .expect("provider");
+        assert!(provider.probe().is_ok());
+    }
+
+    #[test]
+    fn openai_probe_requires_the_configured_model_to_be_listed() {
+        let transport = FakeTransport {
+            response: json!({}),
+            get_response: json!({"data": [{"id": "someone-else"}]}),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        };
+        let provider = OpenAiCompatibleProvider::new(
+            ProviderConfig {
+                kind: ProviderKind::OpenAiCompatible,
+                model: "compatible-model".into(),
+                endpoint: "https://example.invalid".into(),
+                api_key_secret: Some("OPENAI_KEY".into()),
+                context_tokens: 4096,
+            },
+            transport,
+            MemorySecretStore::new(),
+        )
+        .expect("provider");
+        assert!(provider.probe().is_err(), "unlisted model must not probe as connected");
+    }
+
+    #[test]
+    fn complete_rejects_output_budget_without_room_for_input_before_transport() {
+        let transport = FakeTransport {
+            response: json!({"message": {"content": "answer"}}),
+            get_response: json!({}),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        };
+        let calls = transport.calls.clone();
+        let provider = OllamaProvider::new(
+            ProviderConfig {
+                kind: ProviderKind::Ollama,
+                model: "llama3".into(),
+                endpoint: "http://127.0.0.1:11434/api/chat".into(),
+                api_key_secret: None,
+                context_tokens: 128,
+            },
+            transport,
+        )
+        .expect("provider");
+        let mut oversized = request();
+        oversized.max_output_tokens = 128;
+        assert!(provider.complete(&oversized).is_err());
+        assert!(calls.lock().expect("calls").is_empty(), "transport must not be called");
+    }
+
+    #[test]
+    fn disclosure_summary_excludes_evidence_content_and_secrets() {
+        let item_request = request();
+        let summary = disclosure_summary(
+            &ProviderConfig {
+                kind: ProviderKind::OpenAiCompatible,
+                model: "compatible-model".into(),
+                endpoint: "https://user:pass@example.invalid:8443/v1".into(),
+                api_key_secret: Some("OPENAI_KEY".into()),
+                context_tokens: 4096,
+            },
+            &item_request.context,
+        );
+        assert!(summary.contains("compatible-model"));
+        assert!(summary.contains("example.invalid:8443"));
+        assert!(!summary.contains("user:pass"), "endpoint userinfo must be redacted: {summary}");
+        assert!(!summary.contains("secret-value"));
+        assert!(summary.contains("1 evidence item"), "{summary}");
+    }
+
+    #[test]
     fn ollama_adapter_maps_chat_response_and_usage() {
         let transport = FakeTransport {
             response: json!({
@@ -405,6 +601,7 @@ mod tests {
                 "prompt_eval_count": 12,
                 "eval_count": 8
             }),
+            get_response: json!({}),
             calls: Arc::new(Mutex::new(Vec::new())),
         };
         let provider = OllamaProvider::new(
@@ -429,6 +626,7 @@ mod tests {
         store.set("OPENAI_KEY", "secret-value").expect("secret");
         let transport = FakeTransport {
             response: json!({"choices": [{"message": {"content": "answer"}}]}),
+            get_response: json!({}),
             calls: Arc::new(Mutex::new(Vec::new())),
         };
         let calls = transport.calls.clone();

@@ -1,0 +1,20 @@
+{
+  "recorded_at": "2026-12-29",
+  "phase": "PHASE-02/03 exit baselines (PLAN App. J.1 budgets remain provisional until PHASE-13)",
+  "profile": "dev-machine (NOT ref-laptop; same machine as baseline-2026-12-29.json)",
+  "parse_throughput": {
+    "harness": "crates/binary-loader/benches/parse.rs (cargo bench -p binary-loader)",
+    "hello_elf": { "loads": 50, "ms_per_load": 0.088, "mib_per_s": 186.6, "symbols_per_load": 27 },
+    "hello_elf_stripped": { "loads": 50, "ms_per_load": 0.037, "mib_per_s": 372.7, "symbols_per_load": 3 },
+    "hello_pe_exe": { "loads": 50, "ms_per_load": 0.119, "mib_per_s": 115.2, "symbols_per_load": 35 },
+    "hello_mach_o_o": { "loads": 50, "ms_per_load": 0.005, "mib_per_s": 141.7, "symbols_per_load": 4 }
+  },
+  "disassembly_throughput": {
+    "harness": "crates/app-core/benches/disasm.rs (cargo bench -p app-core) on hello-elf (17 KiB)",
+    "recursive_ms_per_run": 1.3,
+    "recursive_instructions_per_run": 348,
+    "linear_ms_per_run": 0.8,
+    "linear_instructions": 188,
+    "notes": "Linear < recursive here because a desynced sweep decodes fewer, longer bogus instructions — expected adversarial difference between strategies, not a bug. Capstone providers build an engine per decode (engines are !Send); bulk-decode caching is a PHASE-04 optimisation candidate if medium-fixture baselines demand it."
+  }
+}

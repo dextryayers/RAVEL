@@ -1,0 +1,164 @@
+/**
+ * Single typed IPC client (PLAN §15/§16): wraps every Tauri command,
+ * runtime-validates responses through `contracts/dto` guards, normalises
+ * errors to `ApiError`, and applies the interactive 30 s timeout
+ * (App. G.1). No component may call Tauri `invoke` directly.
+ */
+
+import { invoke } from "@tauri-apps/api/core";
+import {
+  isPingResponse,
+  isProjectDto,
+  toApiError,
+  type ApiError,
+  type PingResponse,
+  type ProjectDto,
+} from "../contracts/dto.js";
+
+/** Typed error thrown by every `IpcClient` method. */
+export class IpcError extends Error {
+  readonly api: ApiError;
+
+  constructor(api: ApiError) {
+    super(api.message);
+    this.name = "IpcError";
+    this.api = api;
+  }
+}
+
+type Guard<T> = (value: unknown) => value is T;
+
+const INTERACTIVE_TIMEOUT_MS = 30_000;
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+function isStringOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function timeoutError(command: string): IpcError {
+  return new IpcError({
+    code: "TIMEOUT",
+    message: `${command} did not respond within ${INTERACTIVE_TIMEOUT_MS / 1000}s`,
+    retryable: true,
+    hint: "Retry, or narrow the scope (single function instead of whole binary).",
+  });
+}
+
+export class IpcClient {
+  /** True only inside the Tauri WebView (`__TAURI_INTERNALS__` present). */
+  readonly isTauri: boolean;
+
+  constructor() {
+    this.isTauri =
+      typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  }
+
+  private async call<T>(
+    command: string,
+    args: Record<string, unknown> | undefined,
+    guard: Guard<T>,
+  ): Promise<T> {
+    if (!this.isTauri) {
+      throw new IpcError({
+        code: "UNSUPPORTED",
+        message:
+          "RAVEL backend is unreachable in a plain browser (this preview has no Rust core).",
+        retryable: false,
+        hint: "Open the RAVEL desktop app, or run the Tauri shell in dev mode.",
+      });
+    }
+    let timer: number | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = window.setTimeout(
+        () => reject(timeoutError(command)),
+        INTERACTIVE_TIMEOUT_MS,
+      );
+    });
+    let raw: unknown;
+    try {
+      const invocation =
+        args === undefined ? invoke(command) : invoke(command, args);
+      raw = await Promise.race([invocation, timeout]);
+    } catch (error) {
+      if (error instanceof IpcError) {
+        throw error;
+      }
+      throw new IpcError(toApiError(error));
+    } finally {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    }
+    if (!guard(raw)) {
+      throw new IpcError({
+        code: "INTERNAL",
+        message: `Invalid ${command} response payload (contract drift?)`,
+        retryable: false,
+        hint: "Export diagnostics from Settings before reporting this bug.",
+      });
+    }
+    return raw;
+  }
+
+  /** Liveness + version probe (works with no project open). */
+  ping(): Promise<PingResponse> {
+    return this.call("ping", undefined, isPingResponse);
+  }
+
+  /** Create and open a new project in `dir`. */
+  createProject(dir: string, name: string): Promise<ProjectDto> {
+    return this.call(
+      "create_project",
+      { request: { dir, name } },
+      isProjectDto,
+    );
+  }
+
+  /** Open an existing project directory. */
+  openProject(dir: string): Promise<ProjectDto> {
+    return this.call("open_project", { request: { dir } }, isProjectDto);
+  }
+
+  /** Current project DTO (NOT_FOUND when none is open). */
+  currentProject(): Promise<ProjectDto> {
+    return this.call("current_project", undefined, isProjectDto);
+  }
+
+  /** Close the current project. Resolves whether one was open. */
+  closeProject(): Promise<boolean> {
+    return this.call("close_project", undefined, isBoolean);
+  }
+
+  /** Stored workspace layout JSON, if any. */
+  getWorkspaceLayout(): Promise<string | null> {
+    // Rust `Option<String>` serialises as string|null once normalised by
+    // the caller through isStringOrNull below.
+    return this.call("get_workspace_layout", undefined, isStringOrNull);
+  }
+
+  /** Persist workspace layout JSON (Rust validates + caps size). */
+  async setWorkspaceLayout(layoutJson: string): Promise<void> {
+    await this.call(
+      "set_workspace_layout",
+      { request: { layout_json: layoutJson } },
+      isAnyPayload,
+    );
+  }
+
+  /** Native folder picker; null when the analyst cancels. */
+  pickProjectDir(): Promise<string | null> {
+    return this.call("pick_project_dir", undefined, isStringOrNull);
+  }
+}
+
+// Void commands return no meaningful payload (null/undefined), so there is
+// nothing to narrow — errors still surface through the rejection path.
+function isAnyPayload(_value: unknown): _value is unknown {
+  return true;
+}
+
+/** Shared singleton used by all stores/components. */
+export const ipc = new IpcClient();

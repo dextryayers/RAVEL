@@ -42,3 +42,34 @@ views → annotate → AI/MCP investigate with evidence → optionally debug in 
 Guaranteed source-code reconstruction · guaranteed packer unpacking · bundled proprietary
 engines (IDA/Binary Ninja) · auto-execution of samples (any path, any actor) ·
 mobile/web clients · multi-user server in v1 (PLAN §47 research).
+
+## Traceability (REQ/NFR → phase → primary evidence)
+
+Full matrix per PLAN App. K.3; evidence artefacts are linked at each phase
+exit in `docs/roadmap-status.md` (PLAN §44).
+
+| ID | Phase(s) | Primary evidence |
+|---|---|---|
+| REQ-G1 formats | 02 (11) | Format golden suites + fuzz-smoke |
+| REQ-G2 disassembly | 03 | Golden + differential decode vs reference |
+| REQ-G3 functions/CFG/xref | 03–04 | expected.json corpus precision/recall (App. K.4) |
+| REQ-G4 pseudocode | 05, 13 | Adapter fixtures; native-tier decision record |
+| REQ-G5 persistence | 01 ✅ foundation, 04 | Migration up/down + corruption tests (`project-store`) |
+| REQ-G6 MCP | 08 | §37 MCP protocol suite + OpenCode interop smoke |
+| REQ-G7 AI | 09 | App. H.6 eval metrics (evidence validity, tier violations = 0) |
+| REQ-G8 dynamic | 10 | Isolation checklist tests; capability matrix = tested matrix |
+| REQ-G9 diff/intel | 11 | Diff/signature corpus reports |
+| REQ-G10 UX | 06–07, 13 | §32.1 state-matrix walkthrough; perf/DOM budgets |
+| REQ-G11 plugins | 12 | Sandbox escape suite; example plugins |
+| NFR-G1 scale/perf | 13 (+01 baselines ✅) | App. J.1 budget runs (`benchmarks/results/`) |
+| NFR-G2 hostile-input safety | 02→13 | Fuzz campaigns; LIMIT_EXCEEDED tests |
+| NFR-G3 privacy | 01 ✅ seams, 09 | Redaction tests (`telemetry`); disclosure UX tests (09) |
+| NFR-G4 cross-platform | 13–14 | CI matrix (shell compile ×3 OS from PHASE-01 ✅) |
+| NFR-G5 supply chain | 01 ✅ | cargo-deny + npm audit in CI; lockfiles committed |
+
+## PHASE-01 acceptance hooks (foundation evidence)
+
+Workspace builds/tests warning-clean · migration up/down + newer-schema
+refusal tests · IPC contract (DTO serde + frontend guards) · crate-boundary
+check in CI · shell opens a real empty project end-to-end (Rust service +
+persisted SQLite; frontend verified by typecheck/build, shell compile in CI).

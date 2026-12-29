@@ -16,7 +16,9 @@ export type WorkspaceViewId =
   | "mcp"
   | "debugger"
   | "diff"
-  | "intelligence";
+  | "intelligence"
+  | "plugins"
+  | "health";
 
 export interface WorkspaceTab {
   id: WorkspaceViewId;
@@ -68,6 +70,8 @@ const VIEW_META: Record<WorkspaceViewId, Omit<WorkspaceTab, "id">> = {
   debugger: { label: "Debugger", icon: "debug", closable: true },
   diff: { label: "Binary diff", icon: "diff", closable: true },
   intelligence: { label: "Intelligence", icon: "shield", closable: true },
+  plugins: { label: "Plugin manager", icon: "puzzle", closable: true },
+  health: { label: "Engineering health", icon: "pulse", closable: true },
 };
 
 const INITIAL: WorkspaceState = {

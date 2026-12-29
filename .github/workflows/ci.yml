@@ -194,5 +194,8 @@ jobs:
       - name: Build
         run: npm run build --prefix frontend
 
+      - name: Store contract tests
+        run: npm run test:stores --prefix frontend
+
       - name: npm audit (high+ fails)
         run: npm audit --prefix frontend --audit-level=high

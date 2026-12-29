@@ -7,6 +7,9 @@
 
 import type {
   ApiError,
+  ImageDetailDto,
+  ImageSummaryDto,
+  ImportedImageDto,
   PingResponse,
   ProjectDto,
 } from "../contracts/dto.js";
@@ -24,6 +27,12 @@ export interface ProjectState {
   project: ProjectDto | null;
   layoutJson: string | null;
   lastError: ApiError | null;
+  /** Imported images in the open project; null = not loaded / no project. */
+  images: ImageSummaryDto[] | null;
+  /** Currently inspected image id, if any. */
+  selectedImageId: string | null;
+  /** Bounded detail for the selected image, when loaded. */
+  imageDetail: ImageDetailDto | null;
 }
 
 export type ActionResult<T> =
@@ -38,6 +47,9 @@ const INITIAL: ProjectState = {
   project: null,
   layoutJson: null,
   lastError: null,
+  images: null,
+  selectedImageId: null,
+  imageDetail: null,
 };
 
 function toActionError(error: unknown): ApiError {
@@ -88,6 +100,9 @@ export class ProjectStore {
         project = await ipc.currentProject();
       }
       this.emit({ status: "connected", ping, project, lastError: null });
+      if (project !== null) {
+        await this.refreshImages();
+      }
       return { ok: true, value: ping };
     } catch (error) {
       const apiError = toActionError(error);
@@ -105,7 +120,15 @@ export class ProjectStore {
   async create(dir: string, name: string): Promise<ActionResult<ProjectDto>> {
     try {
       const project = await ipc.createProject(dir, name);
-      this.emit({ status: "connected", project, layoutJson: null, lastError: null });
+      this.emit({
+        status: "connected",
+        project,
+        layoutJson: null,
+        lastError: null,
+        images: [],
+        selectedImageId: null,
+        imageDetail: null,
+      });
       await this.refreshPing();
       return { ok: true, value: project };
     } catch (error) {
@@ -119,7 +142,15 @@ export class ProjectStore {
   async open(dir: string): Promise<ActionResult<ProjectDto>> {
     try {
       const project = await ipc.openProject(dir);
-      this.emit({ status: "connected", project, layoutJson: null, lastError: null });
+      this.emit({
+        status: "connected",
+        project,
+        layoutJson: null,
+        lastError: null,
+        selectedImageId: null,
+        imageDetail: null,
+      });
+      await this.refreshImages();
       await this.refreshPing();
       return { ok: true, value: project };
     } catch (error) {
@@ -133,7 +164,14 @@ export class ProjectStore {
   async close(): Promise<ActionResult<boolean>> {
     try {
       const wasOpen = await ipc.closeProject();
-      this.emit({ project: null, layoutJson: null, lastError: null });
+      this.emit({
+        project: null,
+        layoutJson: null,
+        lastError: null,
+        images: null,
+        selectedImageId: null,
+        imageDetail: null,
+      });
       await this.refreshPing();
       return { ok: true, value: wasOpen };
     } catch (error) {
@@ -165,6 +203,61 @@ export class ProjectStore {
     } catch (error) {
       const apiError = toActionError(error);
       this.emit({ lastError: apiError });
+      return { ok: false, error: apiError };
+    }
+  }
+
+  /** Reload the image list for the open project. */
+  async refreshImages(): Promise<ActionResult<ImageSummaryDto[]>> {
+    try {
+      const images = await ipc.listImages();
+      this.emit({ images });
+      return { ok: true, value: images };
+    } catch (error) {
+      const apiError = toActionError(error);
+      this.emit({ lastError: apiError });
+      return { ok: false, error: apiError };
+    }
+  }
+
+  /**
+   * Import a binary (never executed). On success the list refreshes and
+   * the first imported image becomes the selection (detail loaded).
+   */
+  async importBinary(
+    path: string,
+    rawBase?: string,
+    rawArch?: string,
+  ): Promise<ActionResult<ImportedImageDto[]>> {
+    try {
+      const imported = await ipc.importBinary(path, rawBase, rawArch);
+      await this.refreshImages();
+      if (imported.length > 0) {
+        await this.selectImage(imported[0]!.id);
+      }
+      return { ok: true, value: imported };
+    } catch (error) {
+      const apiError = toActionError(error);
+      this.emit({ lastError: apiError });
+      return { ok: false, error: apiError };
+    }
+  }
+
+  /** Select an image and load its bounded detail (null clears). */
+  async selectImage(
+    imageId: string | null,
+  ): Promise<ActionResult<ImageDetailDto | null>> {
+    if (imageId === null) {
+      this.emit({ selectedImageId: null, imageDetail: null });
+      return { ok: true, value: null };
+    }
+    try {
+      const detail = await ipc.imageDetail(imageId);
+      this.emit({ selectedImageId: imageId, imageDetail: detail });
+      return { ok: true, value: detail };
+    } catch (error) {
+      const apiError = toActionError(error);
+      this.emit({ lastError: apiError, selectedImageId: imageId, imageDetail: null });
       return { ok: false, error: apiError };
     }
   }

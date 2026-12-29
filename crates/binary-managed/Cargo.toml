@@ -1,0 +1,12 @@
+[package]
+name = "binary-managed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL bounded managed-runtime metadata detection for .NET, JVM, DEX, and APK"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

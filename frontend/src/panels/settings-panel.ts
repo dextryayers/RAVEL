@@ -13,11 +13,16 @@ import {
   type ProjectState,
 } from "../stores/project-store.js";
 import { uiStore, type Density, type Theme, type UiState } from "../stores/ui-store.js";
+import {
+  workspaceStore,
+  type WorkspaceState,
+} from "../stores/workspace-store.js";
 
 @customElement("ravel-settings-panel")
 export class RavelSettingsPanel extends LitElement {
   @state() private uiState: UiState = uiStore.getState();
   @state() private projectState: ProjectState = projectStore.getState();
+  @state() private workspaceState: WorkspaceState = workspaceStore.getState();
 
   private unsubscribes: Array<() => void> = [];
 
@@ -113,6 +118,28 @@ export class RavelSettingsPanel extends LitElement {
     .about p:last-child {
       margin-bottom: 0;
     }
+    .selection-empty {
+      color: var(--text-3);
+      font-size: var(--fs-sm);
+    }
+    .selection-action {
+      margin-top: var(--sp-3);
+      width: 100%;
+      min-height: var(--control-h);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      cursor: pointer;
+    }
+    .selection-action:hover {
+      border-color: var(--accent);
+      background: var(--accent-wash);
+    }
+    .selection-action:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
   `;
 
   override connectedCallback(): void {
@@ -123,6 +150,9 @@ export class RavelSettingsPanel extends LitElement {
       }),
       projectStore.subscribe((s) => {
         this.projectState = s;
+      }),
+      workspaceStore.subscribe((s) => {
+        this.workspaceState = s;
       }),
     );
   }
@@ -180,11 +210,67 @@ export class RavelSettingsPanel extends LitElement {
     `;
   }
 
+  private selectionInspector(): TemplateResult {
+    const rva = this.workspaceState.selectedRva;
+    const disassembly = this.projectState.disassembly;
+    const detail = this.projectState.imageDetail;
+    if (rva === null || (disassembly === null && detail === null)) {
+      return html`
+        <section aria-label="Selection inspector">
+          <h3>Selection inspector</h3>
+          <p class="selection-empty">Select a function, symbol, string, instruction, or CFG block to inspect evidence here.</p>
+        </section>
+      `;
+    }
+    const instruction = disassembly?.instructions.find((candidate) => candidate.rva === rva);
+    const block = disassembly?.blocks.find((candidate) => candidate.start_rva === (this.workspaceState.selectedBlock ?? rva));
+    const symbol = detail?.symbols.find((candidate) => candidate.rva === rva);
+    const string = detail?.strings.find((candidate) => candidate.rva === rva);
+    return html`
+      <section aria-label="Selection inspector">
+        <h3>Selection inspector</h3>
+        <dl>
+          <dt>RVA</dt><dd class="mono">${rva}</dd>
+          ${instruction !== undefined
+            ? html`
+                <dt>Instruction</dt><dd class="mono">${instruction.mnemonic} ${instruction.operands.join(", ")}</dd>
+                <dt>Flow</dt><dd>${instruction.flow}${instruction.branch_target === undefined ? "" : ` → ${instruction.branch_target}`}</dd>
+                <dt>Confidence</dt><dd>${instruction.confidence}</dd>
+                <dt>Rationale</dt><dd>${instruction.rationale}</dd>
+              `
+            : ""}
+          ${block !== undefined
+            ? html`
+                <dt>Basic block</dt><dd class="mono">${block.start_rva} – ${block.end_rva}</dd>
+                <dt>Successors</dt><dd class="mono">${block.successors.length === 0 ? "none" : block.successors.join(", ")}</dd>
+              `
+            : ""}
+          ${symbol !== undefined
+            ? html`
+                <dt>Symbol</dt><dd class="mono">${symbol.demangled ?? symbol.name}</dd>
+                <dt>Binding / kind</dt><dd>${symbol.binding} · ${symbol.kind}</dd>
+                <dt>Evidence</dt><dd>${symbol.rationale}</dd>
+              `
+            : ""}
+          ${string !== undefined
+            ? html`
+                <dt>String</dt><dd class="mono">${string.text}</dd>
+                <dt>Encoding / entropy</dt><dd>${string.encoding} · ${string.entropy.toFixed(2)}</dd>
+              `
+            : ""}
+          <dt>Types / annotations</dt><dd>not available from current selection contract</dd>
+        </dl>
+        <button class="selection-action" type="button" @click=${() => workspaceStore.openView("assembly")}>Open synchronized assembly</button>
+      </section>
+    `;
+  }
+
   override render(): TemplateResult {
     const theme = this.uiState.theme;
     const density = this.uiState.density;
     return html`
       <header>Settings</header>
+      ${this.selectionInspector()}
       <section aria-label="Appearance">
         <h3>Appearance</h3>
         <p class="hint">Theme and density apply instantly and persist into the open project's workspace layout.</p>
@@ -235,7 +321,7 @@ export class RavelSettingsPanel extends LitElement {
           education, and defence. RAVEL is not affiliated with Ghidra, IDA,
           Binary Ninja, radare2/Rizin/Cutter, Hopper, or JEB.
         </p>
-        <p>Foundation build (PHASE-01): workspace, persistence, typed IPC.</p>
+           <p>Workstation build (PHASE-06/07): persisted shell, analysis views, and evidence-linked navigation.</p>
       </section>
     `;
   }

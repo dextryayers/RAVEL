@@ -18,6 +18,7 @@ import {
   type ProjectState,
 } from "../stores/project-store.js";
 import { uiStore } from "../stores/ui-store.js";
+import { workspaceStore } from "../stores/workspace-store.js";
 
 @customElement("ravel-project-panel")
 export class RavelProjectPanel extends LitElement {
@@ -231,6 +232,64 @@ export class RavelProjectPanel extends LitElement {
       font-size: var(--fs-xs);
       color: var(--text-3);
       overflow-wrap: anywhere;
+    }
+    .explorer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .explorer-item {
+      display: block;
+      width: 100%;
+      min-height: 28px;
+      padding: 4px 6px;
+      border: 1px solid transparent;
+      border-radius: var(--r-control);
+      background: transparent;
+      color: var(--text-1);
+      text-align: left;
+      cursor: pointer;
+    }
+    .explorer-item:hover {
+      border-color: var(--accent-dim);
+      background: var(--accent-wash);
+    }
+    .explorer-item:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .explorer-primary {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .explorer-secondary {
+      display: block;
+      color: var(--text-3);
+      font: var(--fs-xs) var(--font-mono);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    details.explorer {
+      margin-top: var(--sp-3);
+    }
+    details.explorer summary {
+      cursor: pointer;
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+    }
+    details.explorer summary:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .truncation {
+      margin-top: 4px;
+      color: var(--text-3);
+      font-size: var(--fs-xs);
     }
   `;
 
@@ -615,6 +674,69 @@ export class RavelProjectPanel extends LitElement {
     `;
   }
 
+  private analysisExplorerSection(): TemplateResult {
+    const detail = this.projectState.imageDetail;
+    if (detail === null) {
+      return html``;
+    }
+    const candidates = this.projectState.disassembly?.candidates ?? [];
+    const symbols = detail.symbols;
+    const strings = detail.strings;
+    const maxRows = 100;
+    const jump = (rva: string): void => {
+      workspaceStore.selectAddress(rva);
+      workspaceStore.openView("assembly");
+    };
+    return html`
+      <section aria-label="Analysis explorers">
+        <h3>Analysis explorers</h3>
+        <p class="hint">Select an evidence row to synchronize the workbench RVA.</p>
+        <details class="explorer" open>
+          <summary>Functions (${candidates.length})</summary>
+          ${candidates.length === 0
+            ? html`<p class="hint">Run disassembly to discover function candidates.</p>`
+            : html`<div class="explorer-list">
+                ${candidates.slice(0, maxRows).map((candidate) => html`
+                  <button class="explorer-item" type="button" @click=${() => jump(candidate.entry_rva)}>
+                    <span class="explorer-primary">${candidate.name ?? "sub_" + candidate.entry_rva}</span>
+                    <span class="explorer-secondary">${candidate.entry_rva} · ${candidate.confidence}</span>
+                  </button>
+                `)}
+              </div>
+              ${candidates.length > maxRows ? html`<div class="truncation">Showing ${maxRows} of ${candidates.length} candidates.</div>` : ""}`}
+        </details>
+        <details class="explorer">
+          <summary>Symbols (${symbols.length}${detail.symbols_truncated ? "+" : ""})</summary>
+          ${symbols.length === 0
+            ? html`<p class="hint">No symbols were returned by the loader.</p>`
+            : html`<div class="explorer-list">
+                ${symbols.slice(0, maxRows).map((symbol) => html`
+                  <button class="explorer-item" type="button" ?disabled=${symbol.rva === undefined} @click=${() => symbol.rva === undefined ? undefined : jump(symbol.rva)}>
+                    <span class="explorer-primary">${symbol.demangled ?? symbol.name}</span>
+                    <span class="explorer-secondary">${symbol.rva ?? "no RVA"} · ${symbol.binding}</span>
+                  </button>
+                `)}
+              </div>
+              ${detail.symbols_truncated ? html`<div class="truncation">Backend returned a bounded symbol page.</div>` : ""}`}
+        </details>
+        <details class="explorer">
+          <summary>Strings (${strings.length}${detail.strings_truncated ? "+" : ""})</summary>
+          ${strings.length === 0
+            ? html`<p class="hint">No strings were extracted.</p>`
+            : html`<div class="explorer-list">
+                ${strings.slice(0, maxRows).map((string) => html`
+                  <button class="explorer-item" type="button" @click=${() => jump(string.rva)}>
+                    <span class="explorer-primary">${string.text}</span>
+                    <span class="explorer-secondary">${string.rva} · ${string.encoding}</span>
+                  </button>
+                `)}
+              </div>
+              ${detail.strings_truncated ? html`<div class="truncation">Backend returned a bounded string page.</div>` : ""}`}
+        </details>
+      </section>
+    `;
+  }
+
   override render(): TemplateResult {
     const canUseForms = this.connected && !this.busy;
     const browseTitle = ipc.isTauri
@@ -638,7 +760,7 @@ export class RavelProjectPanel extends LitElement {
             </div>`}
       </section>
       ${this.errorBox()} ${this.currentProjectCard()} ${this.importSection()}
-      ${this.imagesSection()}
+      ${this.imagesSection()} ${this.analysisExplorerSection()}
       <section aria-label="Create project">
         <h3>Create project</h3>
         <p class="hint">

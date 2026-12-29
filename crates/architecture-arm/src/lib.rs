@@ -232,9 +232,25 @@ fn decode_with(
 
 fn is_conditional_mnemonic(mnemonic: &str) -> bool {
     // AArch64/ARM conditional branches: b.<cond>, cbz/cbnz, tbz/tbnz, and
-    // predicated forms keep their base mnemonic in Capstone output.
-    mnemonic.starts_with("b.")
-        || matches!(mnemonic, "cbz" | "cbnz" | "tbz" | "tbnz")
+    // predicated forms keep their base mnemonic in Capstone output. Thumb
+    // spells conditions without a dot (`bhi`, `ble`, …), so the full ARM
+    // condition-suffix set is checked — `eq`/`ne` alone misses the rest and
+    // would turn conditional Thumb branches into unconditional jumps.
+    const CONDS: [&str; 16] = [
+        "eq", "ne", "cs", "hs", "cc", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt",
+        "le",
+    ];
+    if let Some(suffix) = mnemonic.strip_prefix("b.") {
+        return CONDS.contains(&suffix);
+    }
+    if mnemonic.starts_with('b') && mnemonic.len() >= 3 {
+        if let Some(suffix) = mnemonic.get(1..) {
+            if CONDS.contains(&suffix) {
+                return true;
+            }
+        }
+    }
+    matches!(mnemonic, "cbz" | "cbnz" | "tbz" | "tbnz")
         || mnemonic.ends_with("ne")
         || mnemonic.ends_with("eq")
 }
@@ -379,6 +395,28 @@ mod tests {
         // Same bytes in ARM (non-Thumb) mode must not silently decode the
         // same way — mode is explicit, caller-owned (RISK-07).
         assert_ne!(at(0).rva, at(2).rva);
+    }
+
+    #[test]
+    fn thumb_conditional_branches_without_eq_ne_suffix_are_conditional() {
+        let p = ArmProvider;
+        // Thumb conditional branch: 1101 <cond:4> <imm8>; bhi=cond8, bge=cond10, ble=cond13.
+        for (bytes, expected_mnemonic) in [
+            (&[0x02u8, 0xd8u8][..], "bhi"),
+            (&[0x02u8, 0xdau8][..], "bge"),
+            (&[0x02u8, 0xddu8][..], "ble"),
+        ] {
+            let insn = p
+                .decode(bytes, &at(0x200), ArchMode::Thumb)
+                .expect("thumb conditional branch");
+            assert_eq!(insn.mnemonic, expected_mnemonic);
+            assert_eq!(
+                insn.flow,
+                FlowKind::Jump { conditional: true },
+                "mnemonic={}",
+                insn.mnemonic
+            );
+        }
     }
 
     #[test]

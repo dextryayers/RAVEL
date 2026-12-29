@@ -8,8 +8,8 @@
 //! `scripts/check_boundaries.py` + CI).
 
 use app_services::{
-    AppServices, CreateProjectRequest, OpenProjectRequest, PingResponse, ProjectDto,
-    SetWorkspaceLayoutRequest,
+    AppServices, CreateProjectRequest, ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
+    ImportedImageDto, OpenProjectRequest, PingResponse, ProjectDto, SetWorkspaceLayoutRequest,
 };
 use shared_types::{ApiError, RavelError};
 use std::sync::Mutex;
@@ -107,6 +107,48 @@ fn pick_project_dir(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
     }
 }
 
+/// Import a binary file into the open project (bounded, never executed).
+#[tauri::command]
+fn import_binary(
+    state: State<'_, AppState>,
+    request: ImportBinaryRequest,
+) -> Result<Vec<ImportedImageDto>, ApiError> {
+    lock(&state)?.import_binary(request)
+}
+
+/// Image summaries for the open project.
+#[tauri::command]
+fn list_images(state: State<'_, AppState>) -> Result<Vec<ImageSummaryDto>, ApiError> {
+    lock(&state)?.list_images()
+}
+
+/// Bounded detail (sections + first symbol/string pages) for one image.
+#[tauri::command]
+fn image_detail(
+    state: State<'_, AppState>,
+    image_id: String,
+) -> Result<ImageDetailDto, ApiError> {
+    lock(&state)?.image_detail(&image_id)
+}
+
+/// Native file picker for binary import; `None` on cancel.
+#[tauri::command]
+fn pick_binary_file(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().blocking_pick_file();
+    match picked {
+        None => Ok(None),
+        Some(path) => path
+            .into_path()
+            .map(|p| Some(p.to_string_lossy().into_owned()))
+            .map_err(|e| {
+                ApiError::from(RavelError::Internal {
+                    bug: format!("dialog returned a non-filesystem path: {e}"),
+                })
+            }),
+    }
+}
+
 /// Application configuration is loaded by the binary entrypoint
 /// (`src/main.rs`) and handed to `app-services` here so tests/embedders can
 /// inject their own.
@@ -124,7 +166,11 @@ pub fn run_with_services(services: AppServices) {
             close_project,
             get_workspace_layout,
             set_workspace_layout,
-            pick_project_dir
+            pick_project_dir,
+            import_binary,
+            list_images,
+            image_detail,
+            pick_binary_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

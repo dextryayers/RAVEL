@@ -62,9 +62,11 @@ name = "app-core"
 version = "0.1.0"
 dependencies = [
  "app-domain",
+ "binary-loader",
  "event-system",
  "project-store",
  "serde",
+ "serde_json",
  "shared-types",
  "telemetry",
  "tokio",

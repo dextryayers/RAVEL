@@ -466,11 +466,14 @@ impl ProjectStore {
 
     /// Batch-insert sections for one image (single transaction per chunk).
     pub fn insert_sections(&self, sections: &[SectionRecord]) -> Result<(), RavelError> {
+        let mut seq = 0usize;
         for chunk in sections.chunks(5000) {
             let tx = self.conn.unchecked_transaction().map_err(store_err)?;
             for s in chunk {
-                // Deterministic id: (image, rva, name) is unique per parse.
-                let id = format!("sec:{}:{:x}:{}", s.image_id, s.rva.as_u64(), s.name);
+                // Deterministic id per parse order (stable across reimports
+                // of the same bytes; seq disambiguates duplicate names/RVAs).
+                let id = format!("sec:{}:{}:{:x}:{}", s.image_id, seq, s.rva.as_u64(), s.name);
+                seq += 1;
                 tx.execute(
                     "INSERT INTO segment (id, image_id, name, rva, vsize, file_off, file_size, perms, kind) \
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -603,10 +606,14 @@ impl ProjectStore {
 
     /// Batch-insert extracted strings.
     pub fn insert_strings(&self, strings: &[StringRecord]) -> Result<(), RavelError> {
+        let mut seq = 0usize;
         for chunk in strings.chunks(5000) {
             let tx = self.conn.unchecked_transaction().map_err(store_err)?;
             for s in chunk {
-                let id = format!("str:{}:{:x}:{}", s.image_id, s.rva.as_u64(), s.len);
+                // ASCII and UTF-16 scans can legitimately produce distinct
+                // strings at the same RVA+len; seq keeps ids unique.
+                let id = format!("str:{}:{}:{:x}:{}", s.image_id, seq, s.rva.as_u64(), s.len);
+                seq += 1;
                 tx.execute(
                     "INSERT INTO string_lit (id, image_id, rva, len, encoding, text, entropy) \
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

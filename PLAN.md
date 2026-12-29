@@ -19,7 +19,7 @@
 - **§10–§17** fix the technology stack and system/crate/frontend/desktop architecture.
 - **§18–§31** specify the analysis core: disassembly, IR, decompiler, static/dynamic analysis, knowledge graph, MCP, AI, plugins, persistence.
 - **§32–§40** specify UX, performance, security, testing, build, and cross-platform engineering.
-- **§41–§42** are the executable roadmap: 15 phases (PHASE-00 … PHASE-14), subphases, and task IDs.
+- **§41–§42** are the executable roadmap: 16 phases (PHASE-00 … PHASE-15), subphases, and task IDs.
 - **§43–§50** are acceptance gates, risk, debt, research, documentation, release, and references.
 - **Appendices B–K** are the deepening layer (v1.1): implementable contracts, schemas, algorithms, numbers, and examples. Read them when detailing a phase's tasks; a task is ready to estimate only when its appendix references are resolved.
 
@@ -27,7 +27,7 @@
 
 | Prefix | Meaning |
 |---|---|
-| `PHASE-NN` | Major phase (00–14) |
+| `PHASE-NN` | Major phase (00–15) |
 | `PHASE-NN.MM` | Subphase within a phase |
 | `TASK-NN.MM.KKK` | Individual verifiable task |
 | `ADR-NNN` | Architecture Decision Record (§13) |
@@ -61,7 +61,7 @@ RAVEL is a professional, cross-platform, AI-native reverse engineering workstati
 
 **Honest scope statement.** RAVEL will not reconstruct original source code from arbitrary stripped, packed, optimised, or obfuscated binaries, and this plan never claims otherwise. What it *can* do reliably (parsing, disassembly, CFG/xref recovery, string/symbol analysis), what needs external engines (mature decompilation initially), what needs research (independent decompiler parity, whole-program type recovery), and what is inherently limited (packed/encrypted/self-modifying code without execution) are separated explicitly in §9. The roadmap (§42) expands support phase-by-phase against differential tests against reference backends, not marketing percentages.
 
-**Delivery shape.** 15 phases from discovery (PHASE-00) to production release (PHASE-14). A usable, honest MVP — load ELF/PE/Mach-O, disassemble x86-64/ARM64, navigate functions/xrefs/strings, view pseudocode *when a backend or the incremental decompiler provides it with provenance*, explore CFG/call graphs, run local MCP tools — is targetable at the end of PHASE-07/PHASE-08 if §42 estimates from PHASE-00 confirm staffing. Everything beyond that is additive and independently shippable.
+**Delivery shape.** 16 phases from discovery (PHASE-00) to production release (PHASE-14), followed by sustained operations and the advanced analyst workbench (PHASE-15). A usable, honest MVP — load ELF/PE/Mach-O, disassemble x86-64/ARM64, navigate functions/xrefs/strings, view pseudocode *when a backend or the incremental decompiler provides it with provenance*, explore CFG/call graphs, run local MCP tools — is targetable at the end of PHASE-07/PHASE-08 if §42 estimates from PHASE-00 confirm staffing. Everything beyond that is additive and independently shippable.
 
 ---
 
@@ -1533,6 +1533,9 @@ See §37 (final subsection). Phase exit additionally requires: deliverables list
 | RISK-18 | WASI component churn | M/M | Isolation in plugin-runtime (12) | Pin runtime; plugin-api versioning |
 | RISK-19 | Late performance debt | M/H | Baselines from P01; budgets P13 | Descope large-scale claims |
 | RISK-20 | Signing/notarisation delays | M/M | Start P14 prep in P13 | Beta unsigned w/ clear warnings |
+| RISK-21 | Evidence export leakage | M/H | Redaction, bounded claims, preview-before-export (15) | Keep export disabled; require review |
+| RISK-22 | Case/support schema drift | M/M | Schema revisions, integrity checks, compatibility corpus (15) | Fail closed on unsupported revisions |
+| RISK-23 | Support bundle over-collection | M/H | Explicit records, byte/count caps, digest review (14, 15) | Truncate and disclose; never auto-upload |
 
 **Legal note:** RAVEL is for authorised analysis (security research, interoperability, education, defence). Product docs must state acceptable-use expectations; the app itself does not adjudicate rights. Trademark/interface non-affiliation with Ghidra/IDA/Binary Ninja/etc. must be clear in docs and About screen.
 

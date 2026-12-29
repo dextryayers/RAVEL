@@ -13,7 +13,8 @@
 | PHASE-11 | Foundation delivered 2026-12-29 | Structural diff, evidence-backed indicators/signatures, Intel HEX/S-record, Wasm and managed metadata parsers, MCP tools and UI; semantic/release corpus gates remain open |
 | PHASE-12 | Policy foundation delivered 2026-12-29 | `plugin-runtime`, scripting policy seam, Plugin Manager UI, SDK policy docs; Wasmtime/native/Python execution remains unclaimed |
 | PHASE-13 | Measurement foundation delivered 2026-12-29 | `performance-core`, `security-audit`, Engineering Health UI, acceptance evidence; cross-platform/fuzz/recovery/release gates remain open |
-| PHASE-14 | Planned | `PLAN.md` §42 |
+| PHASE-14 | Release foundation delivered 2026-12-29 | `release-engineering` fail-closed gates/waivers/update/rollback contracts, bounded support-bundle manifest, release/onboarding IPC + Lit panels, release runbook/user guide/support policy; signed packages, notarisation, updater delivery, and cross-platform install evidence remain external CI work |
+| PHASE-15 | Analyst operations foundation delivered 2026-12-29 | `case-bundle` provenance/redaction/integrity contracts, non-persisted case preview IPC, Evidence Cabinet UI and command routing; durable case persistence/file export and compatibility corpus remain open |
 
 ## PHASE-01 exit checklist
 

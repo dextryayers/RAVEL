@@ -8,8 +8,9 @@
 //! `scripts/check_boundaries.py` + CI).
 
 use app_services::{
-    AppServices, CreateProjectRequest, ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
-    ImportedImageDto, OpenProjectRequest, PingResponse, ProjectDto, SetWorkspaceLayoutRequest,
+    AppServices, CreateProjectRequest, DisassembleRequest, DisassemblyDto, ImageDetailDto,
+    ImageSummaryDto, ImportBinaryRequest, ImportedImageDto, OpenProjectRequest, PingResponse,
+    ProjectDto, SetWorkspaceLayoutRequest,
 };
 use shared_types::{ApiError, RavelError};
 use std::sync::Mutex;
@@ -131,6 +132,15 @@ fn image_detail(
     lock(&state)?.image_detail(&image_id)
 }
 
+/// Disassemble one image (recursive traversal primary; linear available).
+#[tauri::command]
+fn disassemble(
+    state: State<'_, AppState>,
+    request: DisassembleRequest,
+) -> Result<DisassemblyDto, ApiError> {
+    lock(&state)?.disassemble(request)
+}
+
 /// Native file picker for binary import; `None` on cancel.
 #[tauri::command]
 fn pick_binary_file(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
@@ -170,7 +180,8 @@ pub fn run_with_services(services: AppServices) {
             import_binary,
             list_images,
             image_detail,
-            pick_binary_file
+            pick_binary_file,
+            disassemble
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

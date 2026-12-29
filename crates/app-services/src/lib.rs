@@ -5,7 +5,7 @@
 //! mapping, and audit logging of mutating actions. No Tauri types here — the
 //! desktop shell is a thin translation layer over these methods.
 
-use app_core::{AppCore, Config, RawParams};
+use app_core::{AppCore, Config, DisassemblyMode, RawParams};
 use event_system::EventBus;
 use serde::{Deserialize, Serialize};
 use shared_types::{ApiError, Confidence, ImageId, RavelError};
@@ -214,6 +214,103 @@ pub struct ImageDetailDto {
     pub strings_total: u64,
     /// True when `strings` is a page, not the whole set.
     pub strings_truncated: bool,
+}
+
+/// Instructions/blocks returned per disassembly response (App. J.2 caps;
+/// totals + truncated flags stay honest beyond the page).
+pub const MAX_DISASM_INSTRUCTIONS: usize = 1000;
+/// Blocks returned per disassembly response.
+pub const MAX_DISASM_BLOCKS: usize = 1000;
+
+/// Request to disassemble one image (PHASE-03).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisassembleRequest {
+    /// Image UUID string.
+    pub image_id: String,
+    /// Strategy: `recursive` (primary) or `linear`.
+    pub mode: String,
+    /// Decode ARM32 code as Thumb (explicit caller mode, RISK-07).
+    #[serde(default)]
+    pub thumb: bool,
+}
+
+/// One normalised instruction row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionDto {
+    /// RVA as hex.
+    pub rva: String,
+    /// Encoded size in bytes.
+    pub size: u32,
+    /// Lowercase mnemonic.
+    pub mnemonic: String,
+    /// Operand manifestation texts.
+    pub operands: Vec<String>,
+    /// Flow label (`fallthrough`, `jump-cond`, `call`, …).
+    pub flow: String,
+    /// Direct target RVA hex, when statically known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_target: Option<String>,
+    /// Decode confidence label.
+    pub confidence: String,
+    /// Producer rationale.
+    pub rationale: String,
+}
+
+/// One basic-block row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockDto {
+    /// Start RVA hex.
+    pub start_rva: String,
+    /// End RVA hex (exclusive).
+    pub end_rva: String,
+    /// Successor block-start RVA hex list.
+    pub successors: Vec<String>,
+}
+
+/// One scored function candidate.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionCandidateDto {
+    /// Entry RVA hex.
+    pub entry_rva: String,
+    /// End RVA hex, when computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_rva: Option<String>,
+    /// Symbol/analyst name, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Confidence tier label.
+    pub confidence: String,
+    /// App. E.1 signal breakdown.
+    pub rationale: String,
+}
+
+/// Disassembly response with explicit truncation honesty.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisassemblyDto {
+    /// Image UUID string.
+    pub image_id: String,
+    /// Producing run UUID string.
+    pub run_id: String,
+    /// Strategy echo (`linear` / `recursive`).
+    pub mode: String,
+    /// Total instructions decoded by the run.
+    pub instruction_total: usize,
+    /// True when `instructions` is a capped page of the total.
+    pub instructions_truncated: bool,
+    /// First page of instructions.
+    pub instructions: Vec<InstructionDto>,
+    /// Total blocks built.
+    pub block_total: usize,
+    /// True when `blocks` is a capped page.
+    pub blocks_truncated: bool,
+    /// First page of blocks.
+    pub blocks: Vec<BlockDto>,
+    /// Scored candidates (persisted under `run_id`).
+    pub candidates: Vec<FunctionCandidateDto>,
+    /// Indirect sites with unknown targets (count).
+    pub unresolved_indirect_count: usize,
+    /// True when traversal hit the instruction cap.
+    pub truncated: bool,
 }
 
 /// Request to persist the workspace layout JSON (Dockview serialisation in
@@ -510,6 +607,74 @@ impl AppServices {
         })
     }
 
+    /// Disassemble one image (tier 1; persists run + candidates in core).
+    pub fn disassemble(&self, req: DisassembleRequest) -> Result<DisassemblyDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(req.image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let (mode, mode_label) = match req.mode.trim().to_lowercase().as_str() {
+            "recursive" => (DisassemblyMode::Recursive, "recursive"),
+            "linear" => (DisassemblyMode::Linear, "linear"),
+            other => {
+                return Err(bad_request(&format!(
+                    "mode must be \"recursive\" or \"linear\", got {other:?}"
+                )))
+            }
+        };
+        let outcome = core
+            .disassemble(id, mode, req.thumb)
+            .map_err(ApiError::from)?;
+        let instructions: Vec<InstructionDto> = outcome
+            .instructions
+            .iter()
+            .take(MAX_DISASM_INSTRUCTIONS)
+            .map(|i| InstructionDto {
+                rva: hex_addr(i.address.rva.as_u64()),
+                size: i.size,
+                mnemonic: i.mnemonic.clone(),
+                operands: i.operands.iter().map(|o| o.text()).collect(),
+                flow: i.flow_label().into(),
+                branch_target: i.branch_target.map(|t| hex_addr(t.as_u64())),
+                confidence: confidence_label(i.confidence).into(),
+                rationale: i.rationale.clone(),
+            })
+            .collect();
+        let blocks: Vec<BlockDto> = outcome
+            .blocks
+            .iter()
+            .take(MAX_DISASM_BLOCKS)
+            .map(|b| BlockDto {
+                start_rva: hex_addr(b.start_rva.as_u64()),
+                end_rva: hex_addr(b.end_rva.as_u64()),
+                successors: b.successors.iter().map(|s| hex_addr(s.as_u64())).collect(),
+            })
+            .collect();
+        Ok(DisassemblyDto {
+            image_id: id.to_string(),
+            run_id: outcome.run_id.to_string(),
+            mode: mode_label.into(),
+            instruction_total: outcome.instruction_total,
+            instructions_truncated: outcome.instruction_total > instructions.len(),
+            blocks_truncated: outcome.block_total > blocks.len(),
+            block_total: outcome.block_total,
+            instructions,
+            blocks,
+            candidates: outcome
+                .candidates
+                .iter()
+                .map(|c| FunctionCandidateDto {
+                    entry_rva: hex_addr(c.entry_rva.as_u64()),
+                    end_rva: c.end_rva.map(|e| hex_addr(e.as_u64())),
+                    name: c.name.clone(),
+                    confidence: confidence_label(c.confidence).into(),
+                    rationale: c.rationale.clone(),
+                })
+                .collect(),
+            unresolved_indirect_count: outcome.unresolved_indirect.len(),
+            truncated: outcome.truncated,
+        })
+    }
+
     /// Whether a project is open.
     pub fn has_project(&self) -> bool {
         self.core.is_some()
@@ -695,6 +860,58 @@ mod tests {
                 raw_arch: Some("arm".into()),
             })
             .expect_err("bad raw base");
+        assert_eq!(e.code.as_str(), "PARSE");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disassemble_flow() {
+        let dir = temp_dir("disasm");
+        let mut svc = AppServices::new();
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "disasm-demo".into(),
+        })
+        .expect("create");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/bin/hello-elf")
+            .to_string_lossy()
+            .into_owned();
+        let imported = svc
+            .import_binary(ImportBinaryRequest {
+                path: fixture,
+                raw_base: None,
+                raw_arch: None,
+            })
+            .expect("import");
+        let image_id = imported[0].id.clone();
+
+        let dto = svc
+            .disassemble(DisassembleRequest {
+                image_id: image_id.clone(),
+                mode: "recursive".into(),
+                thumb: false,
+            })
+            .expect("disassemble");
+        assert_eq!(dto.image_id, image_id);
+        assert_eq!(dto.mode, "recursive");
+        assert!(dto.instruction_total > 10);
+        assert!(!dto.instructions.is_empty());
+        assert!(
+            dto.candidates.iter().any(|c| c.name.as_deref() == Some("main")),
+            "main candidate: {:?}",
+            dto.candidates.iter().take(5).collect::<Vec<_>>()
+        );
+        assert!(!dto.run_id.is_empty());
+
+        // Bad mode is a PARSE request error.
+        let e = svc
+            .disassemble(DisassembleRequest {
+                image_id: image_id.clone(),
+                mode: "sideways".into(),
+                thumb: false,
+            })
+            .expect_err("bad mode");
         assert_eq!(e.code.as_str(), "PARSE");
         let _ = std::fs::remove_dir_all(&dir);
     }

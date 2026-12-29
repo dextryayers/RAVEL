@@ -62,7 +62,13 @@ name = "app-core"
 version = "0.1.0"
 dependencies = [
  "app-domain",
+ "architecture-arm",
+ "architecture-core",
+ "architecture-misc",
+ "architecture-riscv",
+ "architecture-x86",
  "binary-loader",
+ "disassembler",
  "event-system",
  "project-store",
  "serde",

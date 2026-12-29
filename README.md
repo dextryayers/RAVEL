@@ -20,8 +20,10 @@ contracts, algorithms, and budgets). Phase execution order and status are tracke
 | Phase | State |
 |---|---|
 | PHASE-00 Discovery & architecture | ✅ Complete (see `docs/`) |
-| PHASE-01 Foundation & infrastructure | 🚧 In progress (this commit series) |
-| PHASE-02…14 | Planned in PLAN.md §42 |
+| PHASE-01 Foundation & infrastructure | ✅ Complete (workspace, store, shell+frontend, CI) |
+| PHASE-02 Binary ingestion & formats | ✅ Complete (ELF/PE/Mach-O/raw/archives, strings, DWARF) |
+| PHASE-03 Architecture & disassembly | ✅ Complete (x86/ARM/RISC-V/MIPS/PPC, traversal, candidates) |
+| PHASE-04…14 | Planned in PLAN.md §42 |
 
 ## Build (PHASE-01)
 

@@ -21,7 +21,9 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde.workspace = true
 shared-types = { path = "../../crates/shared-types" }
+app-core = { path = "../../crates/app-core" }
 app-services = { path = "../../crates/app-services" }
+telemetry = { path = "../../crates/telemetry" }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -1,0 +1,15 @@
+[package]
+name = "architecture-misc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL MIPS + PowerPC providers over Capstone (capability-gated, big-endian defaults; MIPS delay slots modelled)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+architecture-core = { path = "../architecture-core" }
+capstone = { version = "0.13", features = ["full"] }
+serde.workspace = true

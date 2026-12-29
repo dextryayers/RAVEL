@@ -1,0 +1,14 @@
+[package]
+name = "architecture-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL architecture seam: normalised instruction model, provider trait, ABI tables, registry (vendor-free)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+serde.workspace = true

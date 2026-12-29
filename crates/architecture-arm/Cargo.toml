@@ -1,0 +1,15 @@
+[package]
+name = "architecture-arm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL ARM/AArch64 provider over Capstone (ARM+Thumb modes, group-based flow)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+architecture-core = { path = "../architecture-core" }
+capstone = { version = "0.13", features = ["full"] }
+serde.workspace = true

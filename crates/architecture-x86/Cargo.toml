@@ -1,0 +1,18 @@
+[package]
+name = "architecture-x86"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL x86/x86-64 provider over iced-x86 (16/32/64, normalised operands/flow, Intel/AT&T presentation)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+architecture-core = { path = "../architecture-core" }
+iced-x86 = { version = "1.21", features = ["std", "decoder", "instr_info"] }
+serde.workspace = true
+
+[dev-dependencies]
+capstone = "0.13"

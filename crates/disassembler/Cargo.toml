@@ -1,0 +1,18 @@
+[package]
+name = "disassembler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL decoder-agnostic traversal: linear sweep, recursive traversal, basic blocks, function candidates (App. E.1 scoring)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+architecture-core = { path = "../architecture-core" }
+serde.workspace = true
+
+[dev-dependencies]
+architecture-x86 = { path = "../architecture-x86" }

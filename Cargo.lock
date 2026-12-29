@@ -95,6 +95,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "architecture-arm"
+version = "0.1.0"
+dependencies = [
+ "architecture-core",
+ "capstone",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
+name = "architecture-core"
+version = "0.1.0"
+dependencies = [
+ "app-domain",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
+name = "architecture-misc"
+version = "0.1.0"
+dependencies = [
+ "architecture-core",
+ "capstone",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
+name = "architecture-riscv"
+version = "0.1.0"
+dependencies = [
+ "architecture-core",
+ "capstone",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
+name = "architecture-x86"
+version = "0.1.0"
+dependencies = [
+ "architecture-core",
+ "capstone",
+ "iced-x86",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
 name = "async-channel"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -345,6 +395,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbad30e4b4c14a39e3cc8aed085a12a327257c316619c93581e017bc52be591"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "capstone"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "015ef5d5ca1743e3f94af9509ba6bd2886523cfee46e48d15c2ef5216fd4ac9a"
+dependencies = [
+ "capstone-sys",
+ "libc",
+]
+
+[[package]]
+name = "capstone-sys"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2267cb8d16a1e4197863ec4284ffd1aec26fe7e57c58af46b02590a0235809a0"
+dependencies = [
+ "cc",
+ "libc",
 ]
 
 [[package]]
@@ -705,6 +775,17 @@ dependencies = [
  "option-ext",
  "redox_users",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "disassembler"
+version = "0.1.0"
+dependencies = [
+ "app-domain",
+ "architecture-core",
+ "architecture-x86",
+ "serde",
+ "shared-types",
 ]
 
 [[package]]
@@ -1468,6 +1549,15 @@ dependencies = [
  "tokio",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "iced-x86"
+version = "1.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c23ad4d19dca41180e835ef6fbd2c1ee655777eca086ad80dd517e0513322879"
+dependencies = [
+ "lazy_static",
 ]
 
 [[package]]

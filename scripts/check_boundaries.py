@@ -24,6 +24,9 @@ FORBIDDEN: dict[str, set[str]] = {
     "plugin-api": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
     "app-core": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "app-services"},
     "app-services": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp"},
+    # PHASE-01 spike (ADR-0013): native seam evidence only — must never grow
+    # upward dependencies into services, storage, MCP, or the shell.
+    "native-probe": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "app-services", "app-core", "mcp-server", "project-store"},
     # Format seam: trait crate has no parser deps; impls own object/gimli only.
     "binary-formats": {"tauri", "object", "gimli", "rusqlite", "sqlx", "tokio", "wasmtime", "rmcp", "capstone", "iced-x86"},
     "binary-elf": {"tauri", "rusqlite", "sqlx", "wasmtime", "rmcp", "capstone", "iced-x86", "tokio"},

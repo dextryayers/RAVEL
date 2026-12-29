@@ -227,10 +227,14 @@ export class RavelApp extends LitElement {
   private onProjectStateChanged(s: ProjectState): void {
     const id = s.project?.id ?? null;
     if (id !== null && id !== this.appliedLayoutForProjectId) {
+      workspaceStore.resetForProject();
       this.appliedLayoutForProjectId = id;
       void this.loadAndApplyLayout();
     }
     if (id === null) {
+      if (this.appliedLayoutForProjectId !== null) {
+        workspaceStore.resetForProject();
+      }
       this.appliedLayoutForProjectId = null;
     }
   }

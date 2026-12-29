@@ -92,6 +92,11 @@ export class WorkspaceStore {
     return this.state;
   }
 
+  /** Clear project-scoped view state before another project is loaded. */
+  resetForProject(): void {
+    this.emit({ ...INITIAL, tabs: [...INITIAL.tabs], bookmarks: [] });
+  }
+
   private emit(patch: Partial<WorkspaceState>): void {
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) {
@@ -208,7 +213,7 @@ export class WorkspaceStore {
         : fallback;
     const bookmarks = Array.isArray(record["bookmarks"])
       ? record["bookmarks"].filter((bookmark): bookmark is Record<string, unknown> =>
-          typeof bookmark === "object" && bookmark !== null && !Array.isArray(bookmark),
+      typeof bookmark === "object" && bookmark !== null && !Array.isArray(bookmark),
         ).flatMap((bookmark) => {
           const rva = bookmark["rva"];
           const label = bookmark["label"];
@@ -216,7 +221,7 @@ export class WorkspaceStore {
             ? [{ rva, label }]
             : [];
         })
-      : this.state.bookmarks;
+      : [];
     this.emit({
       activeView: validView,
       explorerOpen: bool("explorerOpen", this.state.explorerOpen),

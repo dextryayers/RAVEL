@@ -1,0 +1,13 @@
+[package]
+name = "plugin-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL deny-by-default plugin lifecycle and executor policy seam"
+
+[lints]
+workspace = true
+
+[dependencies]
+plugin-api = { path = "../plugin-api" }
+serde.workspace = true

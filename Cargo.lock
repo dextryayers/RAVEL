@@ -1717,6 +1717,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "intermediate-representation"
+version = "0.1.0"
+dependencies = [
+ "app-domain",
+ "architecture-arm",
+ "architecture-core",
+ "architecture-x86",
+ "disassembler",
+ "serde",
+ "shared-types",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

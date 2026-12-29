@@ -175,6 +175,11 @@ fn decode_with(
         if mnemonic == "ret" && flow == FlowKind::Unknown {
             flow = FlowKind::Return;
         }
+        // Ordinary successfully-decoded instructions fall through;
+        // leaving them Unknown would stop recursive traversal cold.
+        if flow == FlowKind::Unknown {
+            flow = FlowKind::Fallthrough;
+        }
 
         // Structured operands from arch detail.
         let arch_detail = detail.arch_detail();

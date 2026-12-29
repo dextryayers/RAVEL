@@ -1,0 +1,17 @@
+[package]
+name = "binary-elf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL ELF32/ELF64 parser over the object crate (symbols, relocations, DWARF via gimli)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+binary-formats = { path = "../binary-formats" }
+object = { version = "0.36", features = ["std", "read"] }
+gimli = "0.31"
+serde.workspace = true

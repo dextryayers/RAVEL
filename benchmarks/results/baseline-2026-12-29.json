@@ -1,6 +1,6 @@
 {
   "recorded_at": "2026-12-29",
-  "phase": "PHASE-01 exit baseline (TASK-01.05.003, PLAN App. J.1 provisional budgets are NOT ratified by this file)",
+  "phase": "PLAN-1 PHASE-02 baseline refresh (provisional budgets are NOT ratified by this file; ratification is PHASE-18)",
   "profile": "dev-machine (NOT ref-laptop; do not quote as budget numbers)",
   "environment": {
     "os": "Linux x86_64 (Debian, kernel 6.12.118+deb13)",
@@ -11,20 +11,20 @@
   },
   "project_store_smoke": {
     "harness": "crates/project-store/benches/smoke.rs (cargo bench -p project-store)",
-    "create_migrate_ms": 1.61,
-    "insert_500_images_ms": 11.44,
-    "append_500_audit_rows_ms": 6.92,
-    "list_500_images_ms": 0.53
+    "create_migrate_ms": 2.24,
+    "insert_500_images_ms": 11.58,
+    "append_500_audit_rows_ms": 6.99,
+    "list_500_images_ms": 0.54
   },
   "frontend": {
-    "dist_bytes_total": 68679,
-    "js_bytes": 65435,
-    "js_gzip_bytes_est": 17200,
-    "build": "vite 6.4.6; 34 modules; built in 322ms"
+    "dist_bytes_total": 445903,
+    "js_bytes": 442308,
+    "js_gzip_bytes_est": 115977,
+    "build": "vite 6.4.6; 59 modules transformed"
   },
   "notes": [
     "Shell cold-start (App. J.1 <2.0s p50 provisional) is not measurable on this machine: WebKitGTK 4.1 dev libraries are absent locally; measure via scripted launch marks in CI/PHASE-06.",
     "Hello IPC round-trip baseline: cargo test app-services create/open/ping flow passes in-process; Tauri-mediated latency measurable only with a built shell (CI).",
-    "PHASE-02 adds parse-throughput baselines on §38 fixtures; PHASE-13 ratifies budgets."
+    "Frontend grew from the PHASE-01 shell-only build (34 modules) to the full workstation (59 modules); bundle budgets are ratified in PLAN-1 PHASE-18, not from this dev-machine record."
   ]
 }

@@ -1,0 +1,12 @@
+[package]
+name = "binary-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL bounded WebAssembly module metadata parser"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

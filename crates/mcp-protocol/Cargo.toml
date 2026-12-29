@@ -1,0 +1,14 @@
+[package]
+name = "mcp-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL MCP contracts: permission tiers, tool definitions, registry seam (transport-free)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+serde.workspace = true
+serde_json.workspace = true

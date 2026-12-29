@@ -826,6 +826,17 @@ impl AppServices {
         self.core.is_some()
     }
 
+    /// Persist an adapter-originated audit event when a project is open.
+    /// Session-level events before project open remain available to the
+    /// adapter's in-memory sink and are not silently written to another
+    /// project.
+    pub fn record_external_audit(&self, event: &AuditEvent) -> Result<(), ApiError> {
+        if let Some(core) = &self.core {
+            core.record_audit(event).map_err(ApiError::from)?;
+        }
+        Ok(())
+    }
+
     /// Access the core (tests only; not part of the wire surface).
     #[cfg(test)]
     pub(crate) fn core(&self) -> Option<&AppCore> {

@@ -39,6 +39,10 @@ pub trait McpBackend {
         -> Result<Vec<ImportedImageDto>, ApiError>;
     /// Disassemble one image.
     fn disassemble(&mut self, request: DisassembleRequest) -> Result<DisassemblyDto, ApiError>;
+    /// Persist an adapter audit event when the backend has a project store.
+    fn record_audit(&mut self, _event: &AuditEvent) -> Result<(), ApiError> {
+        Ok(())
+    }
 }
 
 impl McpBackend for AppServices {
@@ -63,6 +67,9 @@ impl McpBackend for AppServices {
     fn disassemble(&mut self, request: DisassembleRequest) -> Result<DisassemblyDto, ApiError> {
         AppServices::disassemble(self, request)
     }
+    fn record_audit(&mut self, event: &AuditEvent) -> Result<(), ApiError> {
+        AppServices::record_external_audit(self, event)
+    }
 }
 
 /// Maximum length of an MCP client label retained in audit/UI state.
@@ -86,7 +93,7 @@ pub struct McpServer<B> {
     audit: Box<dyn AuditSink>,
 }
 
-impl<B> McpServer<B> {
+impl<B: McpBackend> McpServer<B> {
     /// Construct with a backend and an in-memory audit sink.
     pub fn new(backend: B) -> Self {
         Self::with_audit(backend, Box::new(MemoryAuditSink::new()))
@@ -407,7 +414,10 @@ impl<B> McpServer<B> {
         }))
     }
 
-    fn audit(&self, action: &str, decision: &str, detail: Option<serde_json::Value>) {
+    fn audit(&mut self, action: &str, decision: &str, detail: Option<serde_json::Value>)
+    where
+        B: McpBackend,
+    {
         let actor = self
             .client
             .as_ref()
@@ -423,6 +433,7 @@ impl<B> McpServer<B> {
         if let Some(detail) = detail {
             event = event.with_detail(detail);
         }
+        let _ = self.backend.record_audit(&event);
         let _ = self.audit.record(&event);
     }
 }

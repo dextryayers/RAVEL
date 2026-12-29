@@ -7,6 +7,7 @@
 
 import type {
   ApiError,
+  DisassemblyDto,
   ImageDetailDto,
   ImageSummaryDto,
   ImportedImageDto,
@@ -33,6 +34,10 @@ export interface ProjectState {
   selectedImageId: string | null;
   /** Bounded detail for the selected image, when loaded. */
   imageDetail: ImageDetailDto | null;
+  /** Latest disassembly result for the selected image, when run. */
+  disassembly: DisassemblyDto | null;
+  /** Whether a disassembly run is in flight. */
+  disassembling: boolean;
 }
 
 export type ActionResult<T> =
@@ -50,6 +55,8 @@ const INITIAL: ProjectState = {
   images: null,
   selectedImageId: null,
   imageDetail: null,
+  disassembly: null,
+  disassembling: false,
 };
 
 function toActionError(error: unknown): ApiError {
@@ -171,6 +178,8 @@ export class ProjectStore {
         images: null,
         selectedImageId: null,
         imageDetail: null,
+        disassembly: null,
+        disassembling: false,
       });
       await this.refreshPing();
       return { ok: true, value: wasOpen };
@@ -243,21 +252,48 @@ export class ProjectStore {
     }
   }
 
+  /** Disassemble the selected image; results persist via the run id. */
+  async disassemble(
+    mode: "recursive" | "linear",
+    thumb: boolean,
+  ): Promise<ActionResult<DisassemblyDto>> {
+    const imageId = this.state.selectedImageId;
+    if (imageId === null) {
+      const error: ApiError = {
+        code: "NOT_FOUND",
+        message: "No image selected to disassemble.",
+        retryable: false,
+      };
+      this.emit({ lastError: error });
+      return { ok: false, error };
+    }
+    this.emit({ disassembling: true });
+    try {
+      const dto = await ipc.disassemble(imageId, mode, thumb);
+      this.emit({ disassembly: dto, disassembling: false, lastError: null });
+      return { ok: true, value: dto };
+    } catch (error) {
+      const apiError = toActionError(error);
+      this.emit({ disassembling: false, lastError: apiError });
+      return { ok: false, error: apiError };
+    }
+  }
+
   /** Select an image and load its bounded detail (null clears). */
   async selectImage(
     imageId: string | null,
   ): Promise<ActionResult<ImageDetailDto | null>> {
     if (imageId === null) {
-      this.emit({ selectedImageId: null, imageDetail: null });
+      this.emit({ selectedImageId: null, imageDetail: null, disassembly: null });
       return { ok: true, value: null };
     }
     try {
       const detail = await ipc.imageDetail(imageId);
-      this.emit({ selectedImageId: imageId, imageDetail: detail });
+      this.emit({ selectedImageId: imageId, imageDetail: detail, disassembly: null });
       return { ok: true, value: detail };
     } catch (error) {
       const apiError = toActionError(error);
-      this.emit({ lastError: apiError, selectedImageId: imageId, imageDetail: null });
+      this.emit({ lastError: apiError, selectedImageId: imageId, imageDetail: null, disassembly: null });
       return { ok: false, error: apiError };
     }
   }

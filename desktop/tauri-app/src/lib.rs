@@ -9,7 +9,8 @@
 
 use app_services::{
     AppServices, CaseBundlePreviewDto, CaseBundlePreviewRequest, CreateProjectRequest,
-    DisassembleRequest, DisassemblyDto, ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
+    DisassembleRequest, DisassemblyDto, ImageBytesWindowDto, ImageBytesWindowRequest,
+    ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
     ImportedImageDto, OnboardingStatusDto, OpenProjectRequest, PingResponse, ProjectDto,
     ReleaseStatusDto, SetWorkspaceLayoutRequest,
 };
@@ -73,6 +74,15 @@ fn save_case_bundle(
     request: CaseBundlePreviewRequest,
 ) -> Result<CaseBundlePreviewDto, ApiError> {
     lock(&state)?.backend_mut().save_case_bundle(&request)
+}
+
+/// Bounded byte window by RVA for the hex viewer.
+#[tauri::command]
+fn image_bytes_window(
+    state: State<'_, AppState>,
+    request: ImageBytesWindowRequest,
+) -> Result<ImageBytesWindowDto, ApiError> {
+    lock(&state)?.backend_mut().image_bytes_window(&request)
 }
 
 /// Load and integrity-verify a saved case bundle by case id.
@@ -262,7 +272,8 @@ pub fn run_with_services(services: AppServices) {
             onboarding_status,
             case_bundle_preview,
             save_case_bundle,
-            load_case_bundle
+            load_case_bundle,
+            image_bytes_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

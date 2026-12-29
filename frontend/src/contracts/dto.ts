@@ -556,6 +556,44 @@ export function isCaseBundlePreviewDto(
   );
 }
 
+/** Bounded byte-window request for the hex viewer. */
+export interface ImageBytesWindowRequest {
+  image_id: string;
+  rva: string;
+  length: number;
+}
+
+/** Bounded byte window with file offset + truncation honesty. */
+export interface ImageBytesWindowDto {
+  image_id: string;
+  rva: string;
+  offset: number;
+  bytes: number[];
+  total_bytes: number;
+  truncated: boolean;
+}
+
+export function isImageBytesWindowDto(
+  value: unknown,
+): value is ImageBytesWindowDto {
+  return (
+    isRecord(value) &&
+    typeof value["image_id"] === "string" &&
+    typeof value["rva"] === "string" &&
+    typeof value["offset"] === "number" &&
+    Array.isArray(value["bytes"]) &&
+    value["bytes"].every(
+      (byte) =>
+        typeof byte === "number" &&
+        Number.isInteger(byte) &&
+        byte >= 0 &&
+        byte <= 255,
+    ) &&
+    typeof value["total_bytes"] === "number" &&
+    typeof value["truncated"] === "boolean"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

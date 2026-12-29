@@ -10,6 +10,7 @@ import {
   isCaseBundlePreviewDto,
   isDisassemblyDto,
   isImageDetailDto,
+  isImageBytesWindowDto,
   isImageSummaryList,
   isImportedImageList,
   isInvestigationDto,
@@ -24,6 +25,8 @@ import {
   type CaseBundlePreviewRequest,
   type DisassemblyDto,
   type ImageDetailDto,
+  type ImageBytesWindowDto,
+  type ImageBytesWindowRequest,
   type ImageSummaryDto,
   type ImportedImageDto,
   type InvestigationDto,
@@ -266,6 +269,17 @@ export class IpcClient {
       "load_case_bundle",
       { caseId },
       isCaseBundlePreviewDto,
+    );
+  }
+
+  /** Bounded byte window by RVA for the hex viewer (never whole-file). */
+  imageBytesWindow(
+    request: ImageBytesWindowRequest,
+  ): Promise<ImageBytesWindowDto> {
+    return this.call(
+      "image_bytes_window",
+      { request },
+      isImageBytesWindowDto,
     );
   }
 

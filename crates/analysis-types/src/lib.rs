@@ -59,8 +59,23 @@ pub struct SignatureHypothesis {
 /// Infer types for all storage slots touched by the function.
 pub fn infer_types(function: &IrFunction, pointer_width: u32, run_id: Option<shared_types::RunId>) -> Vec<TypeFact> {
     let mut widths: BTreeMap<String, u32> = BTreeMap::new();
+    let mut pointer_keys: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for block in &function.blocks {
         for op in &block.instrs {
+            // Variables appearing inside a memory address expression are
+            // pointer hypotheses (used as base/index of a load/store).
+            let mut address_vars: Vec<VarNode> = Vec::new();
+            match op {
+                IrOp::Load { src, .. } => collect(src, &mut address_vars),
+                IrOp::Store { dst, .. } => collect(dst, &mut address_vars),
+                IrOp::Copy { dst, .. } => {
+                    if let VarNode::Mem { base, .. } = dst {
+                        collect(base, &mut address_vars);
+                    }
+                }
+                _ => {}
+            }
+            pointer_keys.extend(address_vars.iter().map(|var| var.key()));
             for var in defined_vars(op).into_iter().chain(used_vars(op)) {
                 widths
                     .entry(var.key())
@@ -72,17 +87,33 @@ pub fn infer_types(function: &IrFunction, pointer_width: u32, run_id: Option<sha
     widths
         .into_iter()
         .map(|(var_key, width)| {
-            let hypothesis = if var_key.starts_with("global:") || var_key.starts_with("mem") {
-                TypeHypothesis::Pointer { width: pointer_width }
+            let is_pointer = pointer_keys.contains(&var_key)
+                || var_key.starts_with("global:")
+                || var_key.starts_with("mem");
+            let (hypothesis, rationale) = if is_pointer {
+                (
+                    TypeHypothesis::Pointer { width: pointer_width },
+                    if pointer_keys.contains(&var_key) {
+                        "used as a memory address; pointer hypothesis"
+                    } else {
+                        "width and storage-class inference; no unsound pointer claim"
+                    },
+                )
             } else if width == pointer_width {
-                TypeHypothesis::Uint { width }
+                (
+                    TypeHypothesis::Uint { width },
+                    "width and storage-class inference; no unsound pointer claim",
+                )
             } else {
-                TypeHypothesis::Unknown { width }
+                (
+                    TypeHypothesis::Unknown { width },
+                    "width and storage-class inference; no unsound pointer claim",
+                )
             };
             TypeFact {
                 var_key,
                 hypothesis,
-                rationale: "width and storage-class inference; no unsound pointer claim".into(),
+                rationale: rationale.into(),
                 meta: pass_meta(run_id),
             }
         })
@@ -217,11 +248,13 @@ fn used_vars(op: &IrOp) -> Vec<VarNode> {
 
 fn collect(value: &intermediate_representation::Value, vars: &mut Vec<VarNode>) {
     match value {
-        intermediate_representation::Value::Var(var) => {
-            if !matches!(var, VarNode::Const { .. }) {
-                vars.push(var.clone());
-            }
-        }
+        intermediate_representation::Value::Var(var) => match var {
+            VarNode::Const { .. } => {}
+            // Address expressions hide their base/index registers inside the
+            // Mem varnode; recurse so those registers become facts too.
+            VarNode::Mem { base, .. } => collect(base, vars),
+            other => vars.push(other.clone()),
+        },
         intermediate_representation::Value::BinOp { lhs, rhs, .. } => {
             collect(lhs, vars);
             collect(rhs, vars);
@@ -236,6 +269,76 @@ mod tests {
     use super::*;
     use intermediate_representation::{IrBlock, IrFunction, IrOp, Value};
     use shared_types::{AddressSpaceId, Confidence, FunctionId, ImageId, Rva};
+
+    #[test]
+    fn register_used_as_memory_base_infers_pointer() {
+        use intermediate_representation::{BinOp, Space, Value};
+        let image = ImageId::new();
+        let space = AddressSpaceId::new();
+        let base = VarNode::Reg {
+            reg: "rbx".into(),
+            off: 0,
+            width: 64,
+        };
+        let function = IrFunction {
+            id: FunctionId::new(),
+            entry: shared_types::AddrRef::new(image, space, Rva(0)),
+            blocks: vec![IrBlock {
+                id: intermediate_representation::BlockId(0),
+                start_rva: Rva(0),
+                instrs: vec![
+                    IrOp::Load {
+                        dst: VarNode::Reg {
+                            reg: "rax".into(),
+                            off: 0,
+                            width: 64,
+                        },
+                        src: Value::var(VarNode::Mem {
+                            base: Box::new(Value::BinOp {
+                                op: BinOp::Add,
+                                lhs: Box::new(Value::var(base.clone())),
+                                rhs: Box::new(Value::const_u(8, 64)),
+                            }),
+                            width: 64,
+                            space: Space::Ram,
+                        }),
+                    },
+                    IrOp::Copy {
+                        dst: VarNode::Stack { off: -8, width: 32 },
+                        src: Value::var(VarNode::Reg {
+                            reg: "rax".into(),
+                            off: 0,
+                            width: 64,
+                        }),
+                    },
+                ],
+                succ: vec![],
+                pred: vec![],
+            }],
+            params: vec![],
+            returns: vec![],
+            var_confidence: Confidence::Medium,
+            diagnostics: vec![],
+        };
+        let facts = infer_types(&function, 64, None);
+        let base_fact = facts
+            .iter()
+            .find(|fact| fact.var_key == base.key())
+            .expect("rbx fact");
+        assert_eq!(
+            base_fact.hypothesis,
+            TypeHypothesis::Pointer { width: 64 },
+            "facts: {facts:?}"
+        );
+        let stack_fact = facts
+            .iter()
+            .find(|fact| fact.var_key.starts_with("stack:"))
+            .expect("stack fact");
+        assert!(
+            !matches!(stack_fact.hypothesis, TypeHypothesis::Pointer { .. }),
+            "loaded scalar stored to stack must not become a pointer: {stack_fact:?}"
+        );
+    }
 
     #[test]
     fn demangling_and_variable_recovery_are_conservative() {

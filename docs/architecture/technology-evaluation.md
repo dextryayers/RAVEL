@@ -38,7 +38,11 @@ manifests, exact resolution in lockfiles). Re-verify at each phase gate — neve
 - Rust **1.85.1** (`rust-toolchain.toml`), workspace `rust-version = "1.85"`, edition 2021.
   Rationale: matches verified dev environment; PHASE-02 (gimli) and PHASE-08 (rmcp) may bump
   with an ADR note + CI matrix update — bumping is a deliberate, recorded act.
-- Node **20 LTS** (`.nvmrc` not pinned by tool; CI uses 20.x), npm lockfile committed.
+  Note: `uuid` is pinned to `~1.19.0` because newer 1.x releases require rustc ≥ 1.89;
+  the pin moves together with any toolchain bump.
+- Node **20 LTS** (`frontend/.nvmrc` = `20`; CI uses 20.x), npm lockfile committed.
+  Resolved PHASE-01 pins (from `package-lock.json`, not memory): Lit 3.3.3, Vite 6.4.6,
+  TypeScript 5.9.3, `@tauri-apps/api` 2.13.0, `@tauri-apps/cli` 2.13.1.
 
 ## UI/UX research input (ui-ux-pro-max, adapted)
 

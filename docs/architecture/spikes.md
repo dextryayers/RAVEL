@@ -54,13 +54,18 @@ DOM lifecycle, focus, popout windows, layout restore) is PHASE-06 entry work wit
 pass/fail criteria (PLAN ADR-0006). If the spike fails, ADR-0006 amendment path is:
 fallback = hand-rolled split/panel manager behind the same `ravel-workspace` interface.
 
-## ✅ SPIKE-5 — Tauri 2 + Lit shell buildability (TASK-01.04 seed, run ahead)
+## ✅ SPIKE-5 — Tauri 2 + Lit shell buildability (TASK-01.04, executed PHASE-01)
 
 Local: `pkg-config webkit2gtk-4.1` **not found** → `desktop/tauri-app` cannot compile on
 this machine (expected; documented). Mitigation shipped in PHASE-01: the crate is excluded
 from Cargo `default-members`, its Rust code depends only on Tauri 2 + `app-services`
 (no platform APIs), and CI installs `libwebkit2gtk-4.1-dev` + friends and builds it.
-Frontend (Vite/Lit/TS) builds and typechecks locally without WebKitGTK.
+Frontend (Vite/Lit/TS) builds and typechecks locally without WebKitGTK — re-verified at
+PHASE-01 completion: `npm run typecheck` clean (strict), `npm run build` green
+(65 KB JS / 17 KB gzip shell chunk, Vite 6.4.6, Lit 3.3.3, TS 5.9.3).
+Shell Rust (`src/lib.rs`/`src/main.rs`: ping/create/open/current/close/layout/pick-dir
+commands delegating to `app-services`) compiles in CI's `shell` job on all three OSes;
+capabilities (`core:default` + `dialog:allow-open`) and the App. J.4 CSP ship in-tree.
 
 ## Risks carried forward
 

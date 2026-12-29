@@ -13,7 +13,10 @@ export type WorkspaceViewId =
   | "hex"
   | "graph"
   | "ai"
-  | "mcp";
+  | "mcp"
+  | "debugger"
+  | "diff"
+  | "intelligence";
 
 export interface WorkspaceTab {
   id: WorkspaceViewId;
@@ -62,6 +65,9 @@ const VIEW_META: Record<WorkspaceViewId, Omit<WorkspaceTab, "id">> = {
   graph: { label: "Graph", icon: "graph", closable: true },
   ai: { label: "AI investigator", icon: "spark", closable: true },
   mcp: { label: "MCP monitor", icon: "plug", closable: true },
+  debugger: { label: "Debugger", icon: "debug", closable: true },
+  diff: { label: "Binary diff", icon: "diff", closable: true },
+  intelligence: { label: "Intelligence", icon: "shield", closable: true },
 };
 
 const INITIAL: WorkspaceState = {

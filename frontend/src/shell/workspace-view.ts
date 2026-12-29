@@ -15,6 +15,7 @@ import "../panels/hex-view.js";
 import "../panels/pseudocode-view.js";
 import "../panels/ai-panel.js";
 import "../panels/mcp-monitor.js";
+import "../panels/debugger-panel.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -150,6 +151,8 @@ export class RavelWorkspaceView extends LitElement {
         return html`<ravel-ai-panel></ravel-ai-panel>`;
       case "mcp":
         return html`<ravel-mcp-monitor></ravel-mcp-monitor>`;
+      case "debugger":
+        return html`<ravel-debugger-panel></ravel-debugger-panel>`;
       case "overview":
       default:
         return html`<ravel-centre-panel></ravel-centre-panel>`;

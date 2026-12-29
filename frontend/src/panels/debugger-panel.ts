@@ -1,0 +1,299 @@
+/**
+ * Dynamic-analysis centre (PHASE-10).
+ *
+ * Controls remain unavailable until a real backend capability probe and
+ * consent flow are connected. The UI exposes the safety contract first:
+ * session posture, capability honesty, and exact approval state.
+ */
+
+import { LitElement, css, html, type TemplateResult } from "lit";
+import { customElement, state } from "lit/decorators.js";
+import { uiStore } from "../stores/ui-store.js";
+
+type CapabilityState = "supported" | "unavailable" | "not-assessed";
+
+interface CapabilityRow {
+  backend: string;
+  platform: string;
+  arch: string;
+  capability: string;
+  state: CapabilityState;
+  reason: string;
+}
+
+@customElement("ravel-debugger-panel")
+export class RavelDebuggerPanel extends LitElement {
+  @state() private consentOpen = false;
+
+  static override styles = css`
+    :host {
+      display: block;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      background: var(--bg-0);
+      color: var(--text-1);
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: var(--sp-6); }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: var(--sp-4);
+      margin-bottom: var(--sp-5);
+    }
+    .eyebrow {
+      margin: 0 0 var(--sp-2);
+      color: var(--accent);
+      font: 600 var(--fs-xs) var(--font-mono);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    h2, h3 { margin: 0; }
+    h2 { font-size: 18px; }
+    h3 { font-size: 13px; }
+    .state {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 10px;
+      color: var(--text-2);
+      font: var(--fs-xs) var(--font-mono);
+      white-space: nowrap;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: var(--sp-4);
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: var(--r-dialog);
+      background: var(--bg-1);
+      padding: var(--sp-4);
+    }
+    .card + .card { margin-top: var(--sp-4); }
+    .card p {
+      margin: var(--sp-2) 0 0;
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+      line-height: 1.55;
+    }
+    .matrix {
+      margin-top: var(--sp-4);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      overflow: hidden;
+    }
+    .matrix-row {
+      display: grid;
+      grid-template-columns: 110px 84px 88px 1fr 120px;
+      gap: 10px;
+      align-items: center;
+      min-height: 42px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: var(--fs-xs);
+    }
+    .matrix-row:last-child { border-bottom: 0; }
+    .matrix-head {
+      color: var(--text-3);
+      background: var(--bg-2);
+      font: 600 var(--fs-xs) var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+    .mono { font-family: var(--font-mono); }
+    .reason { color: var(--text-2); }
+    .pill {
+      justify-self: start;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px 7px;
+      color: var(--text-2);
+      font: var(--fs-xs) var(--font-mono);
+    }
+    .pill.unavailable { color: var(--text-3); }
+    .pill.not-assessed { color: var(--warn, #e2b45c); }
+    .side-list { margin: var(--sp-3) 0 0; }
+    .side-item {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-3);
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      font-size: var(--fs-sm);
+    }
+    .side-item span:last-child { color: var(--text-2); text-align: right; }
+    .notice {
+      border-left: 3px solid var(--accent);
+      background: var(--accent-wash);
+      padding: var(--sp-3);
+    }
+    .notice p { margin: 4px 0 0; }
+    button {
+      min-height: var(--control-h);
+      margin-top: var(--sp-4);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-3);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { border-color: var(--accent-dim); background: var(--accent-wash); }
+    .dialog-backdrop {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgb(0 0 0 / 58%);
+      padding: var(--sp-4);
+      z-index: 10;
+    }
+    .dialog {
+      width: min(520px, 100%);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-dialog);
+      background: var(--bg-1);
+      padding: var(--sp-5);
+      box-shadow: 0 18px 72px rgb(0 0 0 / 42%);
+    }
+    .dialog ul { margin: var(--sp-3) 0 0; padding-left: 20px; color: var(--text-2); }
+    .dialog-actions { display: flex; gap: var(--sp-2); }
+    @media (max-width: 820px) {
+      .wrap { padding: var(--sp-4); }
+      .layout { grid-template-columns: 1fr; }
+      .matrix { overflow-x: auto; }
+      .matrix-row { min-width: 540px; }
+      header { display: block; }
+      .state { display: inline-block; margin-top: var(--sp-3); }
+    }
+  `;
+
+  private readonly rows: CapabilityRow[] = [
+    {
+      backend: "GDB",
+      platform: "Linux",
+      arch: "x86_64",
+      capability: "launch / registers",
+      state: "not-assessed",
+      reason: "Adapter bridge not connected",
+    },
+    {
+      backend: "LLDB-DAP",
+      platform: "macOS/Linux",
+      arch: "multi",
+      capability: "DAP session",
+      state: "not-assessed",
+      reason: "Capability probe required",
+    },
+    {
+      backend: "Frida",
+      platform: "cross",
+      arch: "multi",
+      capability: "trace / API monitor",
+      state: "unavailable",
+      reason: "No instrumentation adapter in this build",
+    },
+    {
+      backend: "Windows-DAP",
+      platform: "Windows",
+      arch: "x86_64",
+      capability: "debug session",
+      state: "unavailable",
+      reason: "Scope decision pending",
+    },
+  ];
+
+  private requestConsent(): void {
+    this.consentOpen = true;
+  }
+
+  private closeConsent(): void {
+    this.consentOpen = false;
+  }
+
+  private recordUnavailable(): void {
+    uiStore.log(
+      "debugger.session",
+      "info",
+      "No debug session started: backend capability and consent bridge are unavailable",
+    );
+    this.closeConsent();
+  }
+
+  override render(): TemplateResult {
+    return html`
+      <div class="wrap">
+        <header>
+          <div>
+            <p class="eyebrow">Phase 10 · dynamic analysis</p>
+            <h2>Debugger centre</h2>
+          </div>
+          <span class="state">Session: idle · no process attached</span>
+        </header>
+        <div class="layout">
+          <section class="card" aria-labelledby="matrix-title">
+            <h3 id="matrix-title">Capability matrix</h3>
+            <p>Only tested backend × platform × architecture combinations become available. Unassessed combinations never expose a launch control.</p>
+            <div class="matrix" role="table" aria-label="Debugger capability matrix">
+              <div class="matrix-row matrix-head" role="row">
+                <span>Backend</span><span>Platform</span><span>Arch</span><span>Capability</span><span>Status</span>
+              </div>
+              ${this.rows.map((row) => html`
+                <div class="matrix-row" role="row">
+                  <span class="mono">${row.backend}</span>
+                  <span>${row.platform}</span>
+                  <span>${row.arch}</span>
+                  <span class="reason" title=${row.reason}>${row.capability}</span>
+                  <span class="pill ${row.state}">${row.state}</span>
+                </div>
+              `)}
+            </div>
+          </section>
+          <aside>
+            <section class="card notice" aria-live="polite">
+              <h3>Consent gate</h3>
+              <p>Launch and attach stay blocked until target, privileges, network posture, session directory, and resource caps are approved together.</p>
+              <button type="button" @click=${this.requestConsent}>Review session consent</button>
+            </section>
+            <section class="card">
+              <h3>Runtime surfaces</h3>
+              <div class="side-list">
+                <div class="side-item"><span>Registers</span><span>Unavailable</span></div>
+                <div class="side-item"><span>Stack / threads</span><span>Unavailable</span></div>
+                <div class="side-item"><span>Memory snapshot</span><span>Consent required</span></div>
+                <div class="side-item"><span>Trace evidence</span><span>Empty</span></div>
+              </div>
+            </section>
+          </aside>
+        </div>
+        ${this.consentOpen ? html`
+          <div class="dialog-backdrop" @click=${this.closeConsent}>
+            <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="consent-title" @click=${(event: Event) => event.stopPropagation()}>
+              <h3 id="consent-title">Dynamic session consent</h3>
+              <p>There is no selected target or connected backend in this build, so this review cannot approve a launch.</p>
+              <ul>
+                <li>Privilege: unprivileged user only</li>
+                <li>Network: disabled by default</li>
+                <li>Filesystem: dedicated session directory + read-only target</li>
+                <li>Memory, CPU time, and output: bounded</li>
+              </ul>
+              <div class="dialog-actions">
+                <button type="button" @click=${this.recordUnavailable}>Close without launch</button>
+              </div>
+            </section>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "ravel-debugger-panel": RavelDebuggerPanel;
+  }
+}

@@ -22,6 +22,7 @@ members = [
     "crates/architecture-misc",
     "crates/disassembler",
     "crates/intermediate-representation",
+    "crates/analysis-controlflow",
     "crates/app-core",
     "crates/app-services",
     "desktop/tauri-app",
@@ -52,6 +53,7 @@ default-members = [
     "crates/architecture-misc",
     "crates/disassembler",
     "crates/intermediate-representation",
+    "crates/analysis-controlflow",
     "crates/app-core",
     "crates/app-services",
 ]

@@ -1,0 +1,398 @@
+//! Deterministic structural diffing for imported binary analysis snapshots.
+//!
+//! The engine compares persisted facts, not raw bytes alone. It matches
+//! functions by stable entry RVA first, then by a bounded normalized
+//! fingerprint, and labels uncertainty instead of inventing semantic
+//! equivalence.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Maximum functions compared in one interactive diff.
+pub const MAX_FUNCTIONS_PER_DIFF: usize = 100_000;
+/// Maximum instruction tokens retained in one fingerprint.
+pub const MAX_FINGERPRINT_TOKENS: usize = 4096;
+
+/// Function-level structural snapshot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionSnapshot {
+    /// Stable function id in the source image.
+    pub function_id: String,
+    /// Entry RVA.
+    pub entry_rva: String,
+    /// Optional display name.
+    pub name: Option<String>,
+    /// Normalized instruction mnemonic/shape tokens.
+    pub instruction_tokens: Vec<String>,
+    /// CFG edges as `(from_block, to_block)` ids.
+    pub cfg_edges: Vec<(u32, u32)>,
+    /// Referenced string identifiers.
+    pub string_refs: Vec<String>,
+    /// Called function entry RVAs.
+    pub call_targets: Vec<String>,
+}
+
+impl FunctionSnapshot {
+    /// Validate bounded shape and required identity.
+    pub fn validate(&self) -> Result<(), DiffError> {
+        if self.function_id.trim().is_empty() || self.entry_rva.trim().is_empty() {
+            return Err(DiffError::Invalid("function identity is incomplete".into()));
+        }
+        if self.instruction_tokens.len() > MAX_FINGERPRINT_TOKENS {
+            return Err(DiffError::Limit("instruction fingerprint".into()));
+        }
+        if self
+            .instruction_tokens
+            .iter()
+            .any(|token| token.is_empty() || token.len() > 128)
+        {
+            return Err(DiffError::Invalid("instruction token is invalid".into()));
+        }
+        Ok(())
+    }
+
+    fn fingerprint(&self) -> Fingerprint {
+        Fingerprint {
+            instruction_tokens: self.instruction_tokens.clone(),
+            cfg_edges: self.cfg_edges.iter().copied().collect(),
+            string_refs: self.string_refs.iter().cloned().collect(),
+            call_targets: self.call_targets.iter().cloned().collect(),
+        }
+    }
+}
+
+/// Bounded analysis snapshot used as diff input.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BinarySnapshot {
+    /// Image id/hash label.
+    pub image_id: String,
+    /// Optional source SHA-256.
+    pub sha256: Option<String>,
+    /// Function facts.
+    pub functions: Vec<FunctionSnapshot>,
+}
+
+impl BinarySnapshot {
+    /// Validate one snapshot.
+    pub fn validate(&self) -> Result<(), DiffError> {
+        if self.image_id.trim().is_empty() {
+            return Err(DiffError::Invalid("snapshot image_id is empty".into()));
+        }
+        if self.functions.len() > MAX_FUNCTIONS_PER_DIFF {
+            return Err(DiffError::Limit("function count".into()));
+        }
+        let mut ids = BTreeSet::new();
+        for function in &self.functions {
+            function.validate()?;
+            if !ids.insert(function.function_id.clone()) {
+                return Err(DiffError::Conflict("duplicate function id".into()));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Fingerprint {
+    instruction_tokens: Vec<String>,
+    cfg_edges: BTreeSet<(u32, u32)>,
+    string_refs: BTreeSet<String>,
+    call_targets: BTreeSet<String>,
+}
+
+/// Qualitative similarity band; not a probabilistic verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SimilarityBand {
+    /// Exact normalized structure.
+    Exact,
+    /// Strong structural match with bounded changes.
+    High,
+    /// Some common structure but analyst review is required.
+    Medium,
+    /// Weak structural overlap.
+    Low,
+    /// No reliable match.
+    Unknown,
+}
+
+/// Function change category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FunctionChangeKind {
+    /// Function exists only on the left.
+    Removed,
+    /// Function exists only on the right.
+    Added,
+    /// Function exists on both with no normalized changes.
+    Unchanged,
+    /// Function exists on both with structural changes.
+    Changed,
+    /// A right-side function was matched by fingerprint rather than entry RVA.
+    Relocated,
+}
+
+/// A single structural function diff.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionDiff {
+    /// Left function id.
+    pub left_function_id: Option<String>,
+    /// Right function id.
+    pub right_function_id: Option<String>,
+    /// Left entry RVA.
+    pub left_entry_rva: Option<String>,
+    /// Right entry RVA.
+    pub right_entry_rva: Option<String>,
+    /// Change kind.
+    pub kind: FunctionChangeKind,
+    /// Qualitative similarity.
+    pub similarity: SimilarityBand,
+    /// Human-readable structural changes.
+    pub changes: Vec<String>,
+}
+
+/// Whole snapshot structural diff.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffReport {
+    /// Left image id.
+    pub left_image_id: String,
+    /// Right image id.
+    pub right_image_id: String,
+    /// Function diffs.
+    pub functions: Vec<FunctionDiff>,
+    /// Whether either input was truncated before diff.
+    pub truncated: bool,
+    /// Algorithm/version provenance.
+    pub algorithm: String,
+}
+
+/// Structural diff engine.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DiffEngine;
+
+impl DiffEngine {
+    /// Compare two bounded snapshots.
+    pub fn compare(
+        &self,
+        left: &BinarySnapshot,
+        right: &BinarySnapshot,
+    ) -> Result<DiffReport, DiffError> {
+        left.validate()?;
+        right.validate()?;
+        let mut left_by_entry = BTreeMap::new();
+        let mut right_by_entry = BTreeMap::new();
+        for function in &left.functions {
+            left_by_entry.insert(function.entry_rva.clone(), function);
+        }
+        for function in &right.functions {
+            right_by_entry.insert(function.entry_rva.clone(), function);
+        }
+        let mut matched_right = BTreeSet::new();
+        let mut output = Vec::new();
+
+        for function in &left.functions {
+            if let Some(right_function) = right_by_entry.get(&function.entry_rva) {
+                matched_right.insert(right_function.function_id.clone());
+                output.push(diff_pair(function, right_function, false));
+                continue;
+            }
+            if let Some(right_function) = find_fingerprint_match(function, &right.functions, &matched_right) {
+                matched_right.insert(right_function.function_id.clone());
+                output.push(diff_pair(function, right_function, true));
+            } else {
+                output.push(FunctionDiff {
+                    left_function_id: Some(function.function_id.clone()),
+                    right_function_id: None,
+                    left_entry_rva: Some(function.entry_rva.clone()),
+                    right_entry_rva: None,
+                    kind: FunctionChangeKind::Removed,
+                    similarity: SimilarityBand::Unknown,
+                    changes: vec!["function is absent from right snapshot".into()],
+                });
+            }
+        }
+        for function in &right.functions {
+            if !matched_right.contains(&function.function_id) {
+                output.push(FunctionDiff {
+                    left_function_id: None,
+                    right_function_id: Some(function.function_id.clone()),
+                    left_entry_rva: None,
+                    right_entry_rva: Some(function.entry_rva.clone()),
+                    kind: FunctionChangeKind::Added,
+                    similarity: SimilarityBand::Unknown,
+                    changes: vec!["function is absent from left snapshot".into()],
+                });
+            }
+        }
+        output.sort_by(|left, right| {
+            left.left_entry_rva
+                .cmp(&right.left_entry_rva)
+                .then(left.right_entry_rva.cmp(&right.right_entry_rva))
+        });
+        Ok(DiffReport {
+            left_image_id: left.image_id.clone(),
+            right_image_id: right.image_id.clone(),
+            functions: output,
+            truncated: false,
+            algorithm: "structural-cfg-v1".into(),
+        })
+    }
+}
+
+fn find_fingerprint_match<'a>(
+    left: &FunctionSnapshot,
+    right: &'a [FunctionSnapshot],
+    matched_right: &BTreeSet<String>,
+) -> Option<&'a FunctionSnapshot> {
+    let fingerprint = left.fingerprint();
+    right.iter().find(|candidate| {
+        !matched_right.contains(&candidate.function_id) && candidate.fingerprint() == fingerprint
+    })
+}
+
+fn diff_pair(left: &FunctionSnapshot, right: &FunctionSnapshot, relocated: bool) -> FunctionDiff {
+    let mut changes = Vec::new();
+    if left.instruction_tokens != right.instruction_tokens {
+        changes.push("normalized instruction sequence changed".into());
+    }
+    if left.cfg_edges != right.cfg_edges {
+        changes.push("control-flow edges changed".into());
+    }
+    if left.string_refs != right.string_refs {
+        changes.push("referenced strings changed".into());
+    }
+    if left.call_targets != right.call_targets {
+        changes.push("call targets changed".into());
+    }
+    let unchanged = changes.is_empty();
+    let similarity = if unchanged {
+        SimilarityBand::Exact
+    } else if left.cfg_edges == right.cfg_edges && left.instruction_tokens.len() == right.instruction_tokens.len() {
+        SimilarityBand::High
+    } else if !left.instruction_tokens.is_empty() && !right.instruction_tokens.is_empty() {
+        SimilarityBand::Medium
+    } else {
+        SimilarityBand::Low
+    };
+    FunctionDiff {
+        left_function_id: Some(left.function_id.clone()),
+        right_function_id: Some(right.function_id.clone()),
+        left_entry_rva: Some(left.entry_rva.clone()),
+        right_entry_rva: Some(right.entry_rva.clone()),
+        kind: if unchanged {
+            if relocated {
+                FunctionChangeKind::Relocated
+            } else {
+                FunctionChangeKind::Unchanged
+            }
+        } else if relocated {
+            FunctionChangeKind::Relocated
+        } else {
+            FunctionChangeKind::Changed
+        },
+        similarity,
+        changes,
+    }
+}
+
+/// Diff errors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiffError {
+    /// Invalid snapshot data.
+    Invalid(String),
+    /// Hard limit exceeded.
+    Limit(String),
+    /// Conflicting identities.
+    Conflict(String),
+}
+
+impl std::fmt::Display for DiffError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(message) | Self::Limit(message) | Self::Conflict(message) => {
+                f.write_str(message)
+            }
+        }
+    }
+}
+
+impl std::error::Error for DiffError {}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn function(id: &str, entry: &str, token: &str) -> FunctionSnapshot {
+        FunctionSnapshot {
+            function_id: id.into(),
+            entry_rva: entry.into(),
+            name: None,
+            instruction_tokens: vec![token.into(), "ret".into()],
+            cfg_edges: vec![(0, 1)],
+            string_refs: vec!["str:ok".into()],
+            call_targets: vec![],
+        }
+    }
+
+    #[test]
+    fn detects_changed_added_and_removed_functions() {
+        let left = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![
+                function("left-main", "0x1000", "mov"),
+                function("left-old", "0x2000", "xor"),
+            ],
+        };
+        let right = BinarySnapshot {
+            image_id: "right".into(),
+            sha256: None,
+            functions: vec![
+                function("right-main", "0x1000", "lea"),
+                function("right-new", "0x3000", "call"),
+            ],
+        };
+        let report = DiffEngine.compare(&left, &right).expect("diff");
+        assert!(report
+            .functions
+            .iter()
+            .any(|diff| diff.kind == FunctionChangeKind::Changed));
+        assert!(report
+            .functions
+            .iter()
+            .any(|diff| diff.kind == FunctionChangeKind::Removed));
+        assert!(report
+            .functions
+            .iter()
+            .any(|diff| diff.kind == FunctionChangeKind::Added));
+    }
+
+    #[test]
+    fn matches_relocated_function_by_exact_fingerprint() {
+        let left = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![function("left", "0x1000", "mov")],
+        };
+        let right = BinarySnapshot {
+            image_id: "right".into(),
+            sha256: None,
+            functions: vec![function("right", "0x9000", "mov")],
+        };
+        let report = DiffEngine.compare(&left, &right).expect("diff");
+        assert_eq!(report.functions[0].kind, FunctionChangeKind::Relocated);
+        assert_eq!(report.functions[0].similarity, SimilarityBand::Exact);
+    }
+
+    #[test]
+    fn rejects_unbounded_fingerprint() {
+        let mut snapshot = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![function("left", "0x1000", "mov")],
+        };
+        snapshot.functions[0].instruction_tokens = vec!["x".into(); MAX_FINGERPRINT_TOKENS + 1];
+        assert!(DiffEngine.compare(&snapshot, &snapshot).is_err());
+    }
+}

@@ -1,0 +1,12 @@
+[package]
+name = "binary-diff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL bounded structural and CFG-aware binary diff contracts"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

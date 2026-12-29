@@ -655,6 +655,12 @@ impl AppCore {
             stats_json: None,
         };
         self.store.insert_run(&run)?;
+        self.bus.publish(DomainEvent::AnalysisProgress {
+            image_id,
+            run_id: run.id,
+            percent: 0,
+            message: format!("{pass_name} started"),
+        });
 
         let alignment: u64 = if provider_id == "x86_64" { 16 } else { 4 };
         let outcome = self.run_disassembly(
@@ -694,6 +700,12 @@ impl AppCore {
                             "candidates": o.candidates.len(),
                         })),
                 );
+                self.bus.publish(DomainEvent::AnalysisProgress {
+                    image_id,
+                    run_id: run.id,
+                    percent: 100,
+                    message: format!("{pass_name} completed"),
+                });
                 self.bus.publish(DomainEvent::GraphInvalidated {
                     image_id,
                     affected_nodes: o.candidates.len() as u64,
@@ -704,6 +716,21 @@ impl AppCore {
                 run.finished_at_ms = Some(now_ms());
                 run.stats_json = Some(serde_json::json!({"error": e.to_string()}).to_string());
                 let _ = self.store.finish_run(&run);
+                let _ = self.record_audit(
+                    &AuditEvent::new("analyst", pass_name, "error")
+                        .with_tier(1)
+                        .with_detail(serde_json::json!({
+                            "image_id": image_id.to_string(),
+                            "run_id": run.id.to_string(),
+                            "error": e.to_string(),
+                        })),
+                );
+                self.bus.publish(DomainEvent::AnalysisProgress {
+                    image_id,
+                    run_id: run.id,
+                    percent: 100,
+                    message: format!("{pass_name} failed: {e}"),
+                });
             }
         }
         outcome.map(|o| DisassemblyOutcome {
@@ -1012,6 +1039,57 @@ mod tests {
         let p = std::path::Path::new("/definitely/not/here-ravel.toml");
         let e = AppSettings::load_from_toml_file(p).expect_err("missing file");
         assert!(matches!(e, RavelError::Io(_)), "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn disassemble_publishes_progress_and_graph_events() {
+        let dir = temp_dir("disasm-events");
+        let bus = EventBus::new(64);
+        let mut rx = bus.subscribe();
+        let core = AppCore::create_project(&dir, "disasm-events", "0.1.0", Config::default(), bus)
+            .expect("create");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/bin/hello-elf");
+        let summaries = core.import_binary(&fixture, None).expect("import");
+        let image_id = summaries[0].image.id;
+        while rx.try_recv().is_ok() {}
+
+        let outcome = core
+            .disassemble(image_id, DisassemblyMode::Recursive, false)
+            .expect("disassemble");
+
+        let mut events = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            events.push(event);
+        }
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                DomainEvent::AnalysisProgress { run_id, percent: 0, .. } if *run_id == outcome.run_id
+            )),
+            "start progress event missing: {events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                DomainEvent::AnalysisProgress { run_id, percent: 100, .. } if *run_id == outcome.run_id
+            )),
+            "completion progress event missing: {events:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, DomainEvent::GraphInvalidated { .. })),
+            "graph invalidation missing: {events:?}"
+        );
+        let audit = core.store().list_audit(10).expect("audit");
+        assert!(
+            audit
+                .iter()
+                .any(|row| row.action == "disassemble-recursive" && row.decision == "ok"),
+            "success audit row missing: {audit:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

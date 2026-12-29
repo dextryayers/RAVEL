@@ -18,10 +18,10 @@ fn temp_project_dir(tag: &str) -> PathBuf {
 fn create_migrate_and_roundtrip() {
     let dir = temp_project_dir("create");
     let store = ProjectStore::create_in(&dir, "demo project", "0.1.0").expect("create");
-    assert_eq!(store.schema_version().expect("version"), 1);
+    assert_eq!(store.schema_version().expect("version"), 2);
     let info = store.info().expect("info");
     assert_eq!(info.project.name, "demo project");
-    assert_eq!(info.schema_version, 1);
+    assert_eq!(info.schema_version, 2);
     assert!(info.integrity_ok);
 
     // Re-create in same dir is a Conflict, not a silent overwrite.
@@ -96,11 +96,11 @@ fn audit_and_layout_roundtrip() {
 #[test]
 fn downgrade_then_upgrade_again() {
     let mut store = ProjectStore::open_in_memory().expect("memory store");
-    assert_eq!(store.schema_version().expect("v"), 1);
+    assert_eq!(store.schema_version().expect("v"), 2);
     store.downgrade_to(0).expect("downgrade");
     assert_eq!(store.schema_version().expect("v0"), 0);
     store.migrate_up().expect("upgrade again");
-    assert_eq!(store.schema_version().expect("v1"), 1);
+    assert_eq!(store.schema_version().expect("v2"), 2);
     // Unsupported partial downgrade is refused, not guessed.
     assert!(store.downgrade_to(7).is_err());
 }
@@ -156,6 +156,175 @@ fn partial_schema_state_fails_typed_not_panic() {
         .query_row("SELECT name FROM project LIMIT 1", [], |r| r.get(0))
         .expect("project row intact");
     assert_eq!(name, "partial");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sections_symbols_strings_and_entry_roundtrip() {
+    use app_domain::{AddressSpace, SectionRecord, StringRecord, SymbolRecord};
+    use shared_types::{
+        AddressSpaceId, Confidence, FactMeta, Provenance, Rva,
+    };
+
+    let store = ProjectStore::open_in_memory().expect("memory store");
+    // In-memory store has no project row; insert one via a file project instead.
+    drop(store);
+    let dir = temp_project_dir("meta");
+    let store = ProjectStore::create_in(&dir, "meta", "0.1.0").expect("create");
+    let project = store.project().expect("project");
+    let mut img = BinaryImage::new(
+        ImageId::new(),
+        project.id,
+        "c".repeat(64),
+        "/tmp/meta.elf",
+        8192,
+        "elf",
+    )
+    .expect("image");
+    img.entry_rva = Some(Rva(0x1050));
+    img.arch = Some("x86_64".into());
+    img.preferred_base = 0x400000;
+    store.insert_image(&img).expect("insert image");
+
+    let got = store.image(img.id).expect("fetch").expect("some");
+    assert_eq!(got.entry_rva, Some(Rva(0x1050)));
+    assert_eq!(got.arch.as_deref(), Some("x86_64"));
+
+    let space = AddressSpace {
+        id: AddressSpaceId::new(),
+        image_id: img.id,
+        name: "default".into(),
+        base: 0x400000,
+    };
+    store.insert_address_space(&space).expect("space");
+
+    let section = SectionRecord {
+        image_id: img.id,
+        name: ".text".into(),
+        rva: Rva(0x1000),
+        vsize: 0x2000,
+        file_off: 0x1000,
+        file_size: 0x2000,
+        perms: 5,
+        kind: "text".into(),
+    };
+    store.insert_sections(&[section]).expect("sections");
+    let sections = store.list_sections(img.id).expect("list sections");
+    assert_eq!(sections.len(), 1);
+    assert_eq!(sections[0].name, ".text");
+    assert!(sections[0].is_executable());
+
+    let meta = FactMeta::new(
+        Provenance::Parser {
+            format: "elf".into(),
+            version: "0.36".into(),
+        },
+        Confidence::Confirmed,
+        "elf symtab",
+    );
+    let sym = SymbolRecord {
+        image_id: img.id,
+        rva: Some(Rva(0x1050)),
+        name: "_start".into(),
+        demangled: None,
+        kind: "function".into(),
+        binding: "global".into(),
+        meta: meta.clone(),
+    };
+    let imp = SymbolRecord {
+        image_id: img.id,
+        rva: None,
+        name: "puts".into(),
+        demangled: None,
+        kind: "function".into(),
+        binding: "import".into(),
+        meta,
+    };
+    store.insert_symbols(&[sym, imp]).expect("symbols");
+    let symbols = store.list_symbols(img.id, 10, 0).expect("list symbols");
+    assert_eq!(symbols.len(), 2);
+    assert_eq!(symbols[0].display_name(), "_start");
+    assert_eq!(symbols[0].meta.rationale, "elf symtab");
+    assert_eq!(symbols[1].binding, "import");
+    assert_eq!(symbols[1].rva, None);
+
+    let s = StringRecord {
+        image_id: img.id,
+        rva: Rva(0x3000),
+        len: 6,
+        encoding: "ascii".into(),
+        text: "hello\0".into(),
+        entropy: 1.9,
+    };
+    store.insert_strings(&[s]).expect("strings");
+    let strings = store.list_strings(img.id, 10, 0).expect("list strings");
+    assert_eq!(strings.len(), 1);
+    assert_eq!(strings[0].text, "hello\0");
+
+    assert_eq!(store.count_for_image("symbol", img.id).expect("count"), 2);
+    assert_eq!(store.count_for_image("string_lit", img.id).expect("count"), 1);
+    assert!(store.count_for_image("nope", img.id).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn runs_functions_and_blocks_roundtrip() {
+    use app_domain::FunctionRecord;
+    use project_store::{AnalysisRunRecord, BasicBlockInsert};
+    use shared_types::{FunctionId, RunId, Rva};
+
+    let dir = temp_project_dir("runs");
+    let store = ProjectStore::create_in(&dir, "runs", "0.1.0").expect("create");
+    let project = store.project().expect("project");
+    let img = BinaryImage::new(
+        ImageId::new(),
+        project.id,
+        "d".repeat(64),
+        "/tmp/runs.elf",
+        4096,
+        "elf",
+    )
+    .expect("image");
+    store.insert_image(&img).expect("insert");
+
+    let run = AnalysisRunRecord {
+        id: RunId::new(),
+        image_id: img.id,
+        pass: "disassemble-linear".into(),
+        pass_version: 1,
+        status: "done".into(),
+        started_at_ms: 1000,
+        finished_at_ms: Some(1010),
+        stats_json: Some(r#"{"instructions":3}"#.into()),
+    };
+    store.insert_run(&run).expect("run");
+
+    let mut f = FunctionRecord::analyst_confirmed(
+        FunctionId::new(),
+        img.id,
+        Rva(0x1000),
+        "check_token",
+        "analyst",
+    );
+    f.run_id = Some(run.id);
+    f.end_rva = Some(Rva(0x1100));
+    store.insert_functions(&[f.clone()]).expect("functions");
+    store
+        .insert_blocks(&[BasicBlockInsert {
+            function_id: f.id,
+            start_rva: Rva(0x1000),
+            end_rva: Rva(0x1100),
+        }])
+        .expect("blocks");
+
+    let by_run = store.list_functions(img.id, Some(run.id)).expect("by run");
+    assert_eq!(by_run.len(), 1);
+    assert_eq!(by_run[0].name.as_deref(), Some("check_token"));
+    assert_eq!(by_run[0].end_rva, Some(Rva(0x1100)));
+    let all = store.list_functions(img.id, None).expect("all");
+    assert_eq!(all.len(), 1);
+    let other = store.list_functions(img.id, Some(RunId::new())).expect("other");
+    assert!(other.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

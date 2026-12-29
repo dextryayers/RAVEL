@@ -287,7 +287,7 @@ mod tests {
             })
             .expect("create");
         assert_eq!(dto.name, "svc-demo");
-        assert_eq!(dto.schema_version, 1);
+        assert_eq!(dto.schema_version, 2);
         assert!(dto.integrity_ok);
         assert!(svc.has_project());
         assert_eq!(svc.current_project().expect("current").id, dto.id);
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(dto2.id, dto.id);
         let ping = svc.ping();
         assert!(ping.project_open);
-        assert_eq!(ping.schema_version, Some(1));
+        assert_eq!(ping.schema_version, Some(2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

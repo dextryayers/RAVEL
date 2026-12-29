@@ -275,6 +275,12 @@ export class RavelSettingsPanel extends LitElement {
           <dt>Types / annotations</dt><dd>not available from current selection contract</dd>
         </dl>
         <button class="selection-action" type="button" @click=${() => workspaceStore.openView("assembly")}>Open synchronized assembly</button>
+        <button
+          class="selection-action"
+          type="button"
+          aria-pressed=${workspaceStore.isBookmarked(rva) ? "true" : "false"}
+          @click=${() => workspaceStore.toggleBookmark(rva)}
+        >${workspaceStore.isBookmarked(rva) ? "Remove bookmark" : "Add bookmark"}</button>
       </section>
     `;
   }

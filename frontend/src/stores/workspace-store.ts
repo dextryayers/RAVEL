@@ -20,6 +20,11 @@ export interface WorkspaceTab {
   closable: boolean;
 }
 
+export interface WorkspaceBookmark {
+  rva: string;
+  label: string;
+}
+
 export interface WorkspaceState {
   tabs: readonly WorkspaceTab[];
   activeView: WorkspaceViewId;
@@ -30,6 +35,7 @@ export interface WorkspaceState {
   commandQuery: string;
   selectedRva: string | null;
   selectedBlock: string | null;
+  bookmarks: readonly WorkspaceBookmark[];
   leftWidth: number;
   rightWidth: number;
 }
@@ -41,6 +47,7 @@ export interface WorkspaceLayout {
   consoleOpen: boolean;
   leftWidth: number;
   rightWidth: number;
+  bookmarks: readonly WorkspaceBookmark[];
 }
 
 type Listener = (state: WorkspaceState) => void;
@@ -63,6 +70,7 @@ const INITIAL: WorkspaceState = {
   commandQuery: "",
   selectedRva: null,
   selectedBlock: null,
+  bookmarks: [],
   leftWidth: 272,
   rightWidth: 308,
 };
@@ -141,6 +149,18 @@ export class WorkspaceStore {
     this.emit({ selectedRva: rva, selectedBlock: block });
   }
 
+  toggleBookmark(rva: string, label = "Analyst bookmark"): void {
+    const existing = this.state.bookmarks.some((bookmark) => bookmark.rva === rva);
+    const bookmarks = existing
+      ? this.state.bookmarks.filter((bookmark) => bookmark.rva !== rva)
+      : [...this.state.bookmarks, { rva, label }];
+    this.emit({ bookmarks });
+  }
+
+  isBookmarked(rva: string): boolean {
+    return this.state.bookmarks.some((bookmark) => bookmark.rva === rva);
+  }
+
   setPanelWidths(leftWidth: number, rightWidth: number): void {
     this.emit({
       leftWidth: clamp(leftWidth, 220, 420),
@@ -149,9 +169,25 @@ export class WorkspaceStore {
   }
 
   toLayout(): WorkspaceLayout {
-    const { activeView, explorerOpen, inspectorOpen, consoleOpen, leftWidth, rightWidth } =
+    const {
+      activeView,
+      explorerOpen,
+      inspectorOpen,
+      consoleOpen,
+      leftWidth,
+      rightWidth,
+      bookmarks,
+    } =
       this.state;
-    return { activeView, explorerOpen, inspectorOpen, consoleOpen, leftWidth, rightWidth };
+    return {
+      activeView,
+      explorerOpen,
+      inspectorOpen,
+      consoleOpen,
+      leftWidth,
+      rightWidth,
+      bookmarks,
+    };
   }
 
   applyLayout(value: unknown): boolean {
@@ -170,6 +206,17 @@ export class WorkspaceStore {
       typeof record[key] === "number" && Number.isFinite(record[key])
         ? record[key] as number
         : fallback;
+    const bookmarks = Array.isArray(record["bookmarks"])
+      ? record["bookmarks"].filter((bookmark): bookmark is Record<string, unknown> =>
+          typeof bookmark === "object" && bookmark !== null && !Array.isArray(bookmark),
+        ).flatMap((bookmark) => {
+          const rva = bookmark["rva"];
+          const label = bookmark["label"];
+          return typeof rva === "string" && typeof label === "string"
+            ? [{ rva, label }]
+            : [];
+        })
+      : this.state.bookmarks;
     this.emit({
       activeView: validView,
       explorerOpen: bool("explorerOpen", this.state.explorerOpen),
@@ -177,6 +224,7 @@ export class WorkspaceStore {
       consoleOpen: bool("consoleOpen", this.state.consoleOpen),
       leftWidth: clamp(number("leftWidth", this.state.leftWidth), 220, 420),
       rightWidth: clamp(number("rightWidth", this.state.rightWidth), 260, 460),
+      bookmarks,
     });
     this.openView(validView);
     return true;

@@ -34,7 +34,7 @@ export class RavelAssemblyView extends LitElement {
     .surface { flex: 1; min-height: 0; overflow: auto; font: 12px/1.7 var(--font-mono); }
     .notice { margin: var(--sp-4); padding: var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--r-panel); color: var(--text-2); font-family: var(--font-ui); }
     .notice strong { display: block; margin-bottom: 4px; color: var(--text-1); }
-    .row { display: grid; grid-template-columns: 88px 112px minmax(180px, 1fr) 120px 82px; align-items: baseline; min-height: 30px; padding: 2px var(--sp-3); border-bottom: 1px solid rgb(255 255 255 / 3%); cursor: pointer; }
+    .row { display: grid; grid-template-columns: 22px 88px 112px minmax(180px, 1fr) 120px 82px; align-items: baseline; min-height: 30px; padding: 2px var(--sp-3); border-bottom: 1px solid rgb(255 255 255 / 3%); cursor: pointer; }
     .row:hover { background: var(--accent-wash); }
     .row[aria-current="true"] { background: var(--accent-wash); box-shadow: inset 2px 0 var(--accent); }
     .addr { color: var(--ed-addr); }
@@ -44,6 +44,19 @@ export class RavelAssemblyView extends LitElement {
     .flow { color: var(--text-2); }
     .confidence { color: var(--ok); text-align: right; }
     .confidence.low { color: var(--text-3); }
+    .bookmark {
+      width: 20px;
+      height: 24px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text-3);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .bookmark[aria-pressed="true"] { color: var(--warn); }
+    .bookmark:hover { color: var(--accent-strong); }
+    .bookmark:focus-visible { outline: var(--focus-ring); outline-offset: -1px; }
     .header { position: sticky; top: 0; z-index: 1; color: var(--text-3); background: var(--bg-1); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; cursor: default; }
     .header:hover { background: var(--bg-1); }
     .partial { padding: 6px var(--sp-3); color: var(--warn); background: rgb(229 161 61 / 8%); font: var(--fs-xs) var(--font-ui); }
@@ -79,6 +92,7 @@ export class RavelAssemblyView extends LitElement {
     instruction: NonNullable<ProjectState["disassembly"]>["instructions"][number],
   ): TemplateResult {
     const selected = this.workspaceState.selectedRva === instruction.rva;
+    const bookmarked = workspaceStore.isBookmarked(instruction.rva);
     return html`
       <div
         class="row"
@@ -87,6 +101,16 @@ export class RavelAssemblyView extends LitElement {
         @click=${() => workspaceStore.selectAddress(instruction.rva)}
         @dblclick=${() => workspaceStore.openView("pseudocode")}
       >
+        <button
+          class="bookmark"
+          type="button"
+          aria-label=${bookmarked ? `Remove bookmark at ${instruction.rva}` : `Bookmark ${instruction.rva}`}
+          aria-pressed=${bookmarked ? "true" : "false"}
+          @click=${(event: Event) => {
+            event.stopPropagation();
+            workspaceStore.toggleBookmark(instruction.rva, `${instruction.mnemonic} at ${instruction.rva}`);
+          }}
+        >${bookmarked ? "●" : "○"}</button>
         <span class="addr">${instruction.rva}</span>
         <span class="bytes">${instruction.size} bytes</span>
         <span class="instruction"><span class="mnemonic">${instruction.mnemonic}</span>${instruction.operands.length > 0 ? `  ${instruction.operands.join(", ")}` : ""}</span>
@@ -111,7 +135,7 @@ export class RavelAssemblyView extends LitElement {
         ? html`<div class="partial" role="status">Partial analysis: showing a bounded instruction window. Unresolved targets are kept explicit.</div>`
         : ""}
       <div class="surface" role="listbox" aria-label="Assembly instructions">
-        <div class="row header" aria-hidden="true"><span>RVA</span><span>Encoding</span><span>Instruction</span><span>Flow</span><span>Confidence</span></div>
+        <div class="row header" aria-hidden="true"><span></span><span>RVA</span><span>Encoding</span><span>Instruction</span><span>Flow</span><span>Confidence</span></div>
         ${disassembly === null
           ? html`<div class="notice"><strong>Assembly window is empty</strong>Select an image and run recursive analysis. The viewer will render only normalised instructions returned by the Rust core.</div>`
           : disassembly.instructions.length === 0

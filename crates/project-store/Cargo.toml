@@ -1,0 +1,21 @@
+[package]
+name = "project-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL SQLite project persistence: migrations, WAL, backup, audit, workspace layout"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+app-domain = { path = "../app-domain" }
+telemetry = { path = "../telemetry" }
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+
+[[bench]]
+name = "smoke"
+harness = false

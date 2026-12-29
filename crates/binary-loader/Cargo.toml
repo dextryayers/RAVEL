@@ -21,3 +21,7 @@ serde.workspace = true
 
 [dev-dependencies]
 uuid.workspace = true
+
+[[bench]]
+name = "parse"
+harness = false

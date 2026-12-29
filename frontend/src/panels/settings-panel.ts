@@ -12,7 +12,13 @@ import {
   projectStore,
   type ProjectState,
 } from "../stores/project-store.js";
-import { uiStore, type Density, type Theme, type UiState } from "../stores/ui-store.js";
+import {
+  uiStore,
+  type Density,
+  type FontScale,
+  type Theme,
+  type UiState,
+} from "../stores/ui-store.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -181,6 +187,14 @@ export class RavelSettingsPanel extends LitElement {
     uiStore.log("ui.density", "ok", `density=${density}`);
   }
 
+  private setFontScale(fontScale: FontScale): void {
+    if (this.uiState.fontScale === fontScale) {
+      return;
+    }
+    uiStore.setFontScale(fontScale);
+    uiStore.log("ui.font_scale", "ok", `fontScale=${fontScale}`);
+  }
+
   private diagnostics(): TemplateResult {
     const ping = this.projectState.ping;
     const project = this.projectState.project;
@@ -306,6 +320,24 @@ export class RavelSettingsPanel extends LitElement {
           >
             Compact
           </button>
+        </div>
+        <h3 style="margin-top:var(--sp-4)">Font scale</h3>
+        <div class="segmented" role="group" aria-label="Font scale">
+          <button
+            type="button"
+            aria-pressed=${this.uiState.fontScale === "small" ? "true" : "false"}
+            @click=${() => this.setFontScale("small")}
+          >Small</button>
+          <button
+            type="button"
+            aria-pressed=${this.uiState.fontScale === "medium" ? "true" : "false"}
+            @click=${() => this.setFontScale("medium")}
+          >Medium</button>
+          <button
+            type="button"
+            aria-pressed=${this.uiState.fontScale === "large" ? "true" : "false"}
+            @click=${() => this.setFontScale("large")}
+          >Large</button>
         </div>
       </section>
       ${this.diagnostics()}

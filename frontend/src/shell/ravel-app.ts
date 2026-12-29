@@ -28,6 +28,7 @@ import {
 import {
   uiStore,
   type Density,
+  type FontScale,
   type Theme,
   type UiState,
 } from "../stores/ui-store.js";
@@ -51,6 +52,12 @@ function parseLayoutTheme(value: unknown): Theme | null {
 
 function parseLayoutDensity(value: unknown): Density | null {
   return value === "comfortable" || value === "compact" ? value : null;
+}
+
+function parseLayoutFontScale(value: unknown): FontScale | null {
+  return value === "small" || value === "medium" || value === "large"
+    ? value
+    : null;
 }
 
 @customElement("ravel-app")
@@ -270,6 +277,10 @@ export class RavelApp extends LitElement {
     if (density !== null) {
       uiStore.setDensity(density);
     }
+    const fontScale = parseLayoutFontScale(parsed["fontScale"]);
+    if (fontScale !== null) {
+      uiStore.setFontScale(fontScale);
+    }
     const bottomOpen = parsed["bottomOpen"];
     if (typeof bottomOpen === "boolean") {
       uiStore.setBottomOpen(bottomOpen);
@@ -298,10 +309,11 @@ export class RavelApp extends LitElement {
   }
 
   private async saveLayoutNow(): Promise<void> {
-    const { theme, density, bottomOpen } = this.uiState;
+    const { theme, density, fontScale, bottomOpen } = this.uiState;
     const payload = JSON.stringify({
       theme,
       density,
+      fontScale,
       bottomOpen,
       workspace: workspaceStore.toLayout(),
     });

@@ -45,13 +45,24 @@ TAURI_ALLOWED = {"ravel-tauri-app"}
 TAURI_PREFIXES = ("tauri", "tauri-build", "tauri-plugin-")
 
 
+# Dev-only differential-test exceptions: never shipped in the binary,
+# so the seam rule (one decoder per arch in production deps) still holds.
+DEV_DEPENDENCY_EXCEPTIONS: set[tuple[str, str]] = {
+    ("architecture-x86", "capstone"),  # differential vs Capstone in tests
+}
+
+
 def deps_of(manifest: pathlib.Path) -> set[str]:
     data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    crate = data.get("package", {}).get("name", manifest.parent.name)
     names: set[str] = set()
-    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+    for section in ("dependencies", "build-dependencies"):
         table = data.get(section, {})
         if isinstance(table, dict):
             names.update(table.keys())
+    for dep in data.get("dev-dependencies", {}).keys():
+        if (crate, dep) not in DEV_DEPENDENCY_EXCEPTIONS:
+            names.add(dep)
     return names
 
 

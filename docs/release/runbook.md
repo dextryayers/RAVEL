@@ -70,26 +70,44 @@ is never selected.
 
 ## Platform handoff
 
+The desktop matrix is modelled by `TargetPlatform::ALL_DESKTOP` and checked by
+the `desktop-core-targets` CI job:
+
+- Windows: `i686-pc-windows-msvc`, `x86_64-pc-windows-msvc`,
+  `aarch64-pc-windows-msvc`
+- Linux: `i686-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`,
+  `aarch64-unknown-linux-gnu`
+- macOS: `x86_64-apple-darwin`, `aarch64-apple-darwin`
+
+A core `cargo check` proves compile compatibility for the non-shell workspace
+only. It does not prove that the Tauri shell linked, packaged, installed, or
+upgraded on that target.
+
 ### Linux
 
-CI must build and test the `.deb` and AppImage candidates, install each on a
-clean runner, upgrade from the previous retained artifact, and verify rollback.
-Publish hashes and package metadata with the candidate.
+CI must build and test the `.deb` (where the distro floor applies) and portable
+AppImage candidates, install each on a clean runner for the relevant
+architecture, upgrade from the previous retained artifact, and verify rollback.
+Record distro, glibc, and WebKitGTK versions with the evidence. Publish hashes
+and package metadata with the candidate.
 
 ### Windows
 
-CI must build the installer, apply the configured code-signing credential,
-verify the signature with platform tooling, and execute install/upgrade/
-uninstall checks.
+CI must build the 32-bit and 64-bit installers (plus AArch64 where the runner
+supports it), apply the configured code-signing credential, verify the
+signature with platform tooling, and execute install/upgrade/uninstall checks.
+Record whether WebView2 Evergreen was preinstalled or bootstrapped.
 
 ### macOS
 
-CI must build the DMG/app bundle, sign it, submit it for notarisation when the
-release policy requires it, staple/verify the result as applicable, and retain
-the notary response identifier as redacted provenance.
+CI must build Intel and Apple Silicon DMG/app bundles, sign them, submit them
+for notarisation when the release policy requires it, staple/verify the result
+as applicable, and retain the notary response identifier as redacted
+provenance. A universal binary may be added only after both slices are built
+and verified.
 
 None of these steps is considered complete from a successful local
-`cargo test` or frontend build.
+`cargo test`, core target check, or frontend build.
 
 ## Rollback
 

@@ -8,6 +8,8 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { IpcError, ipc } from "../services/ipc-client.js";
+import type { InvestigationDto } from "../contracts/dto.js";
 import { projectStore, type ProjectState } from "../stores/project-store.js";
 import { uiStore } from "../stores/ui-store.js";
 import {
@@ -20,6 +22,9 @@ export class RavelAiPanel extends LitElement {
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private question = "";
+  @state() private investigation: InvestigationDto | null = null;
+  @state() private preparing = false;
+  @state() private preparationError: string | null = null;
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -195,6 +200,55 @@ export class RavelAiPanel extends LitElement {
     }
   }
 
+  private async prepareInvestigation(): Promise<void> {
+    const imageId = this.projectState.selectedImageId;
+    if (imageId === null) {
+      this.preparationError = "Select an imported image before preparing evidence.";
+      return;
+    }
+    this.preparing = true;
+    this.preparationError = null;
+    try {
+      this.investigation = await ipc.aiPrepareBinary(imageId);
+      uiStore.log(
+        "ai.context.prepare",
+        "ok",
+        `${this.investigation.context.items.length} evidence items prepared`,
+      );
+    } catch (error) {
+      this.preparationError = error instanceof IpcError
+        ? error.api.message
+        : error instanceof Error
+          ? error.message
+          : "The evidence context could not be prepared.";
+      uiStore.log("ai.context.prepare", "error", this.preparationError);
+    } finally {
+      this.preparing = false;
+    }
+  }
+
+  private renderInvestigation(): TemplateResult {
+    if (this.investigation === null) {
+      return html``;
+    }
+    return html`
+      <section class="card" aria-labelledby="context-title">
+        <h3 id="context-title">Prepared evidence context</h3>
+        <dl>
+          <dt>Evidence items</dt>
+          <dd>${this.investigation.context.items.length}</dd>
+          <dt>Context bytes</dt>
+          <dd>${this.investigation.context.byte_budget}</dd>
+          <dt>Truncated</dt>
+          <dd>${this.investigation.context.truncated ? "Yes — scope is bounded" : "No"}</dd>
+        </dl>
+        ${this.investigation.limitations.length > 0
+          ? html`<p class="empty">Limitations: ${this.investigation.limitations.join(" ")}</p>`
+          : html`<p>Context is ready for a configured provider. No model response has been generated.</p>`}
+      </section>
+    `;
+  }
+
   private renderSelection(): TemplateResult {
     const project = this.projectState.project;
     const rva = this.workspaceState.selectedRva;
@@ -214,7 +268,11 @@ export class RavelAiPanel extends LitElement {
   }
 
   override render(): TemplateResult {
-    const canPrepare = this.projectState.project !== null && this.question.trim().length > 0;
+    const canPrepare =
+      this.projectState.project !== null &&
+      this.projectState.selectedImageId !== null &&
+      this.question.trim().length > 0 &&
+      !this.preparing;
     return html`
       <div class="wrap">
         <header>
@@ -243,10 +301,13 @@ export class RavelAiPanel extends LitElement {
                 type="button"
                 ?disabled=${!canPrepare}
                 aria-disabled=${canPrepare ? "false" : "true"}
-                @click=${() => uiStore.log("ai.investigator.prepare", "info", "Provider command is not connected in this build")}
-              >Prepare investigation</button>
+                @click=${this.prepareInvestigation}
+              >${this.preparing ? "Preparing evidence…" : "Prepare investigation"}</button>
               <button type="button" @click=${this.handoffToAssembly}>Open evidence in Assembly</button>
             </div>
+            ${this.preparationError
+              ? html`<p class="empty" role="alert">${this.preparationError}</p>`
+              : ""}
           </section>
           <aside>
             <section class="card" aria-labelledby="selection-title">
@@ -259,6 +320,7 @@ export class RavelAiPanel extends LitElement {
             </section>
           </aside>
         </div>
+        ${this.renderInvestigation()}
       </div>
     `;
   }

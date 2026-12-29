@@ -14,6 +14,8 @@ pub enum ProbeError {
     NullInput,
     /// The computed result does not fit the destination type.
     Overflow,
+    /// A required context handle was null.
+    NullContext,
     /// Native side returned an unmapped error code.
     Native(i32),
 }
@@ -24,6 +26,7 @@ impl std::fmt::Display for ProbeError {
             Self::NullBuffer => formatter.write_str("native probe output buffer is null"),
             Self::NullInput => formatter.write_str("native probe input buffer is null"),
             Self::Overflow => formatter.write_str("native probe result overflow"),
+            Self::NullContext => formatter.write_str("native probe context is null"),
             Self::Native(code) => write!(formatter, "native probe failed with code {code}"),
         }
     }
@@ -35,6 +38,21 @@ extern "C" {
     fn ravel_probe_abi_version() -> u32;
     fn ravel_probe_sum_i64(data: *const i64, len: u64, out: *mut i64) -> i32;
     fn ravel_probe_fnv1a32(data: *const u8, len: u64, out: *mut u32) -> i32;
+    fn ravel_probe_create() -> *mut ProbeContextRaw;
+    fn ravel_probe_destroy(ctx: *mut ProbeContextRaw);
+    fn ravel_probe_context_sum(
+        ctx: *mut ProbeContextRaw,
+        data: *const i64,
+        len: u64,
+        out: *mut i64,
+    ) -> i32;
+    fn ravel_probe_context_fnv1a32(
+        ctx: *mut ProbeContextRaw,
+        data: *const u8,
+        len: u64,
+        out: *mut u32,
+    ) -> i32;
+    fn ravel_probe_context_calls(ctx: *const ProbeContextRaw) -> u64;
 }
 
 fn map_code(code: i32) -> Result<(), ProbeError> {
@@ -43,6 +61,7 @@ fn map_code(code: i32) -> Result<(), ProbeError> {
         -1 => Err(ProbeError::NullBuffer),
         -2 => Err(ProbeError::NullInput),
         -3 => Err(ProbeError::Overflow),
+        -4 => Err(ProbeError::NullContext),
         other => Err(ProbeError::Native(other)),
     }
 }
@@ -86,6 +105,86 @@ pub fn probe_fnv1a32(bytes: &[u8]) -> Result<u32, ProbeError> {
     Ok(out)
 }
 
+/// Opaque native context (PHASE-04.02 handle façade pattern).
+#[repr(C)]
+struct ProbeContextRaw {
+    _opaque: [u8; 0],
+}
+
+/// RAII handle owning one native probe context.
+///
+/// Creation/destruction and every call go through the C ABI above; the raw
+/// pointer never escapes this crate. Failed calls do not advance the
+/// native-side call counter.
+pub struct ProbeContext {
+    raw: std::ptr::NonNull<ProbeContextRaw>,
+}
+
+impl ProbeContext {
+    /// Create a context on the native side.
+    pub fn new() -> Result<Self, ProbeError> {
+        // SAFETY: the probe exports this allocator with a plain C ABI; a null
+        // return means allocation failure and maps to a typed error.
+        let ptr = unsafe { ravel_probe_create() };
+        std::ptr::NonNull::new(ptr)
+            .map(|raw| Self { raw })
+            .ok_or(ProbeError::Native(-50))
+    }
+
+    /// Overflow-checked sum through this context.
+    pub fn sum(&self, values: &[i64]) -> Result<i64, ProbeError> {
+        context_sum_raw(self.raw.as_ptr(), values)
+    }
+
+    /// FNV-1a 32-bit checksum through this context.
+    pub fn fnv1a32(&self, bytes: &[u8]) -> Result<u32, ProbeError> {
+        context_fnv1a32_raw(self.raw.as_ptr(), bytes)
+    }
+
+    /// Number of successful calls made through this context.
+    pub fn calls(&self) -> u64 {
+        // SAFETY: `raw` is a live context owned by `self`.
+        unsafe { ravel_probe_context_calls(self.raw.as_ptr()) }
+    }
+}
+
+impl Drop for ProbeContext {
+    fn drop(&mut self) {
+        // SAFETY: `raw` came from `ravel_probe_create` and is destroyed once.
+        unsafe { ravel_probe_destroy(self.raw.as_ptr()) };
+    }
+}
+
+fn context_sum_raw(ctx: *mut ProbeContextRaw, values: &[i64]) -> Result<i64, ProbeError> {
+    let mut out: i64 = 0;
+    let ptr = if values.is_empty() {
+        std::ptr::null()
+    } else {
+        values.as_ptr()
+    };
+    let len = u64::try_from(values.len()).unwrap_or(u64::MAX);
+    // SAFETY: ctx is either null (native side returns NullContext before
+    // touching buffers) or a live context; data/out follow the same slice
+    // contract as `probe_sum`.
+    let code = unsafe { ravel_probe_context_sum(ctx, ptr, len, &mut out) };
+    map_code(code)?;
+    Ok(out)
+}
+
+fn context_fnv1a32_raw(ctx: *mut ProbeContextRaw, bytes: &[u8]) -> Result<u32, ProbeError> {
+    let mut out: u32 = 0;
+    let ptr = if bytes.is_empty() {
+        std::ptr::null()
+    } else {
+        bytes.as_ptr()
+    };
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    // SAFETY: same contract as `context_sum_raw`, with byte slices.
+    let code = unsafe { ravel_probe_context_fnv1a32(ctx, ptr, len, &mut out) };
+    map_code(code)?;
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +211,22 @@ mod tests {
     fn fnv1a32_matches_reference_vectors() {
         assert_eq!(probe_fnv1a32(b""), Ok(2_166_136_261));
         assert_eq!(probe_fnv1a32(b"RAVEL"), Ok(1_102_269_527));
+    }
+
+    #[test]
+    fn context_handle_tracks_successful_calls() {
+        let ctx = ProbeContext::new().expect("create context");
+        assert_eq!(ctx.calls(), 0);
+        assert_eq!(ctx.sum(&[1, 2, 3]), Ok(6));
+        assert_eq!(ctx.fnv1a32(b"RAVEL"), Ok(1_102_269_527));
+        assert_eq!(ctx.calls(), 2);
+        assert_eq!(ctx.sum(&[i64::MAX, 1]), Err(ProbeError::Overflow));
+        assert_eq!(ctx.calls(), 2, "failed calls must not advance the counter");
+    }
+
+    #[test]
+    fn null_context_is_a_typed_error_not_a_crash() {
+        let result = context_sum_raw(std::ptr::null_mut(), &[1, 2, 3]);
+        assert_eq!(result, Err(ProbeError::NullContext));
     }
 }

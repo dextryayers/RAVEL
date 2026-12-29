@@ -61,9 +61,10 @@
   /* Typography: system stacks (zero webfont bytes, offline first paint). */
   --font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --fs-ui: 13px;
-  --fs-sm: 12px;
-  --fs-xs: 11px;
+  --font-scale: 1;
+  --fs-ui: calc(13px * var(--font-scale));
+  --fs-sm: calc(12px * var(--font-scale));
+  --fs-xs: calc(11px * var(--font-scale));
   --lh-ui: 1.45;
 
   /* Focus (App. I.1): every interactive element, no exceptions. */
@@ -100,6 +101,8 @@
 
   --accent: #2f6fed;
   --accent-dim: #d3e0fc;
+  --accent-strong: #2459c7;
+  --accent-wash: rgb(47 111 237 / 10%);
   --ok: #137547;
   --warn: #9a6206;
   --err: #c22840;
@@ -118,6 +121,14 @@
   --pc-fn: #0369a1;
 }
 
+:root[data-font-scale="small"] {
+  --font-scale: .9;
+}
+
+:root[data-font-scale="large"] {
+  --font-scale: 1.15;
+}
+
 :root[data-density="compact"] {
   --row-h: 22px;
   --control-h: 26px;
@@ -127,5 +138,6 @@
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-fast: 0ms;
+    --dur-normal: 0ms;
   }
 }

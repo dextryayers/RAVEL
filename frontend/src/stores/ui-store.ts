@@ -7,6 +7,7 @@
 
 export type Theme = "dark" | "light";
 export type Density = "comfortable" | "compact";
+export type FontScale = "small" | "medium" | "large";
 export type LogOutcome = "ok" | "error" | "info";
 
 export interface LogLine {
@@ -20,6 +21,7 @@ export interface LogLine {
 export interface UiState {
   theme: Theme;
   density: Density;
+  fontScale: FontScale;
   bottomOpen: boolean;
   logLines: readonly LogLine[];
 }
@@ -29,10 +31,11 @@ type Listener = (state: UiState) => void;
 /** Hard cap for the in-memory session log (bounded caches, PLAN §15). */
 const MAX_LOG_LINES = 200;
 
-function applyToDocument(theme: Theme, density: Density): void {
+function applyToDocument(theme: Theme, density: Density, fontScale: FontScale): void {
   if (typeof document !== "undefined") {
     document.documentElement.dataset["theme"] = theme;
     document.documentElement.dataset["density"] = density;
+    document.documentElement.dataset["fontScale"] = fontScale;
   }
 }
 
@@ -40,6 +43,7 @@ export class UiStore {
   private state: UiState = {
     theme: "dark",
     density: "comfortable",
+    fontScale: "medium",
     bottomOpen: true,
     logLines: [],
   };
@@ -66,14 +70,20 @@ export class UiStore {
 
   /** Set theme and apply the token swap immediately. */
   setTheme(theme: Theme): void {
-    applyToDocument(theme, this.state.density);
+    applyToDocument(theme, this.state.density, this.state.fontScale);
     this.emit({ theme });
   }
 
   /** Set density (row-height token) and apply immediately. */
   setDensity(density: Density): void {
-    applyToDocument(this.state.theme, density);
+    applyToDocument(this.state.theme, density, this.state.fontScale);
     this.emit({ density });
+  }
+
+  /** Set the UI text scale without changing workspace density. */
+  setFontScale(fontScale: FontScale): void {
+    applyToDocument(this.state.theme, this.state.density, fontScale);
+    this.emit({ fontScale });
   }
 
   toggleBottom(): void {

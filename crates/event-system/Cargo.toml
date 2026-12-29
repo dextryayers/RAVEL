@@ -1,0 +1,18 @@
+[package]
+name = "event-system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL bounded in-process domain event bus (no polling, no unbounded queues)"
+
+[lints]
+workspace = true
+
+[dependencies]
+shared-types = { path = "../shared-types" }
+serde.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+uuid.workspace = true

@@ -109,7 +109,13 @@ impl Operand {
     pub fn text(&self) -> String {
         match self {
             Operand::Register { name } => name.clone(),
-            Operand::Immediate { value } => format!("{value:#x}"),
+            Operand::Immediate { value } => {
+                if *value >= 0 {
+                    format!("{value:#x}")
+                } else {
+                    format!("-0x{:x}", value.unsigned_abs())
+                }
+            }
             Operand::Memory {
                 base,
                 index,
@@ -123,7 +129,7 @@ impl Operand {
                     s.push(':');
                 }
                 let mut first = true;
-                let mut term = |part: &str, s: &mut String, first: &mut bool| {
+                let term = |part: &str, s: &mut String, first: &mut bool| {
                     if !*first {
                         s.push('+');
                     }
@@ -147,7 +153,7 @@ impl Operand {
                         }
                         s.push_str(&format!("{disp:#x}"));
                     } else {
-                        s.push_str(&format!("{disp:#x}"));
+                        s.push_str(&format!("-0x{:x}", disp.unsigned_abs()));
                     }
                 }
                 s.push(']');

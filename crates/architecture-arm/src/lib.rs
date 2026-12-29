@@ -15,6 +15,7 @@ use architecture_core::{
     decode_error, AbiInfo, ArchMode, ArchitectureProvider, Endianness, FlowKind, Instruction,
     Operand,
 };
+use capstone::arch::ArchOperand;
 use capstone::prelude::*;
 use shared_types::{AddrRef, Confidence, RavelError, Rva};
 
@@ -135,7 +136,6 @@ fn decode_with(
         // Flow from Capstone groups (names: jump/call/ret/int/...).
         let mut is_jump = false;
         let mut is_call = false;
-        let mut conditional = false;
         for g in detail.groups() {
             match cs.group_name(*g).as_deref() {
                 Some("jump") => is_jump = true,
@@ -145,7 +145,7 @@ fn decode_with(
                 _ => {}
             }
         }
-        conditional = is_conditional_mnemonic(&mnemonic);
+        let conditional = is_conditional_mnemonic(&mnemonic);
         if flow == FlowKind::Unknown {
             if is_call && is_jump {
                 // bl/jal class: group(s) describe a direct call.
@@ -169,6 +169,11 @@ fn decode_with(
             } else {
                 FlowKind::IndirectJump
             };
+        }
+        // Capstone group coverage varies by arch version; `ret` is
+        // unambiguous by mnemonic in AArch64/ARM32 encodings we decode.
+        if mnemonic == "ret" && flow == FlowKind::Unknown {
+            flow = FlowKind::Return;
         }
 
         // Structured operands from arch detail.
@@ -267,7 +272,7 @@ fn reg_name_or(cs: &Capstone, id: capstone::RegId) -> String {
 fn map_operand(cs: &Capstone, op: &ArchOperand, op_str: &str) -> Operand {
     use capstone::arch::{arm::ArmOperandType, arm64::Arm64OperandType, ArchOperand};
     match op {
-        ArchOperand::Arm64(o) => match &o.op_type {
+        ArchOperand::Arm64Operand(o) => match &o.op_type {
             Arm64OperandType::Reg(id) => Operand::Register {
                 name: reg_name_or(cs, *id),
             },
@@ -284,7 +289,7 @@ fn map_operand(cs: &Capstone, op: &ArchOperand, op_str: &str) -> Operand {
                 raw: op_str.to_string(),
             },
         },
-        ArchOperand::Arm(o) => match &o.op_type {
+        ArchOperand::ArmOperand(o) => match &o.op_type {
             ArmOperandType::Reg(id) => Operand::Register {
                 name: reg_name_or(cs, *id),
             },

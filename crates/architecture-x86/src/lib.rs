@@ -103,16 +103,24 @@ impl ArchitectureProvider for X86Provider {
         for i in 0..insn.op_count() {
             let operand = match insn.op_kind(i) {
                 OpKind::Register => Operand::Register {
-                    name: insn.op_register(i).to_string(),
+                    name: reg_name(insn.op_register(i)),
                 },
-                OpKind::Immediate | OpKind::Immediate8to64 => Operand::Immediate {
-                    value: i128::from(insn.immediate_i64(i)),
+                OpKind::Immediate8
+                | OpKind::Immediate16
+                | OpKind::Immediate32
+                | OpKind::Immediate64
+                | OpKind::Immediate8to16
+                | OpKind::Immediate8to32
+                | OpKind::Immediate8to64
+                | OpKind::Immediate32to64 => Operand::Immediate {
+                    // iced stores immediates sign-extended in a u64.
+                    value: i128::from(insn.immediate(i) as i64),
                 },
                 OpKind::Memory => Operand::Memory {
                     base: register_name(insn.memory_base()),
                     index: register_name(insn.memory_index()),
-                    scale: insn.memory_scale(),
-                    disp: insn.memory_displacement_i64(),
+                    scale: insn.memory_index_scale(),
+                    disp: insn.memory_displacement64() as i64,
                     segment: register_name(insn.memory_segment()),
                 },
                 OpKind::NearBranch16 | OpKind::NearBranch32 | OpKind::NearBranch64 => {
@@ -144,8 +152,10 @@ impl ArchitectureProvider for X86Provider {
 
         Ok(Instruction {
             address: *at,
-            size: insn.len(),
-            mnemonic: insn.mnemonic().to_string().to_lowercase(),
+            size: insn.len() as u32,
+            // iced 1.22 Mnemonic has no Display; the formatter's first
+            // token is the canonical presentation mnemonic.
+            mnemonic: mnemonic_from_text(&full_text),
             operands,
             flow,
             branch_target,
@@ -162,8 +172,137 @@ fn register_name(reg: Register) -> Option<String> {
     if reg == Register::None {
         None
     } else {
-        Some(reg.to_string())
+        Some(reg_name(reg))
     }
+}
+
+/// Normalised register spelling. iced 1.22 `Register` has no Display;
+/// GPRs map through this table (stable enum variant names), vector/control
+/// registers through `number()` families, anything else falls back to a
+/// discriminant label (never empty, never wrong-family).
+fn reg_name(reg: Register) -> String {
+    use Register::*;
+    let named = match reg {
+        AL => "al",
+        CL => "cl",
+        DL => "dl",
+        BL => "bl",
+        AH => "ah",
+        CH => "ch",
+        DH => "dh",
+        BH => "bh",
+        SPL => "spl",
+        BPL => "bpl",
+        SIL => "sil",
+        DIL => "dil",
+        R8L => "r8l",
+        R9L => "r9l",
+        R10L => "r10l",
+        R11L => "r11l",
+        R12L => "r12l",
+        R13L => "r13l",
+        R14L => "r14l",
+        R15L => "r15l",
+        AX => "ax",
+        CX => "cx",
+        DX => "dx",
+        BX => "bx",
+        SP => "sp",
+        BP => "bp",
+        SI => "si",
+        DI => "di",
+        R8W => "r8w",
+        R9W => "r9w",
+        R10W => "r10w",
+        R11W => "r11w",
+        R12W => "r12w",
+        R13W => "r13w",
+        R14W => "r14w",
+        R15W => "r15w",
+        EAX => "eax",
+        ECX => "ecx",
+        EDX => "edx",
+        EBX => "ebx",
+        ESP => "esp",
+        EBP => "ebp",
+        ESI => "esi",
+        EDI => "edi",
+        R8D => "r8d",
+        R9D => "r9d",
+        R10D => "r10d",
+        R11D => "r11d",
+        R12D => "r12d",
+        R13D => "r13d",
+        R14D => "r14d",
+        R15D => "r15d",
+        RAX => "rax",
+        RCX => "rcx",
+        RDX => "rdx",
+        RBX => "rbx",
+        RSP => "rsp",
+        RBP => "rbp",
+        RSI => "rsi",
+        RDI => "rdi",
+        R8 => "r8",
+        R9 => "r9",
+        R10 => "r10",
+        R11 => "r11",
+        R12 => "r12",
+        R13 => "r13",
+        R14 => "r14",
+        R15 => "r15",
+        EIP => "eip",
+        RIP => "rip",
+        ES => "es",
+        CS => "cs",
+        SS => "ss",
+        DS => "ds",
+        FS => "fs",
+        GS => "gs",
+        _ => "",
+    };
+    if !named.is_empty() {
+        return named.to_string();
+    }
+    if reg.is_xmm() {
+        return format!("xmm{}", reg.number());
+    }
+    if reg.is_ymm() {
+        return format!("ymm{}", reg.number());
+    }
+    if reg.is_zmm() {
+        return format!("zmm{}", reg.number());
+    }
+    if reg.is_k() {
+        return format!("k{}", reg.number());
+    }
+    if reg.is_cr() {
+        return format!("cr{}", reg.number());
+    }
+    if reg.is_dr() {
+        return format!("dr{}", reg.number());
+    }
+    if reg.is_st() {
+        return format!("st{}", reg.number());
+    }
+    if reg.is_mm() {
+        return format!("mm{}", reg.number());
+    }
+    if reg.is_bnd() {
+        return format!("bnd{}", reg.number());
+    }
+    if reg.is_tmm() {
+        return format!("tmm{}", reg.number());
+    }
+    format!("reg{}", reg as u32)
+}
+
+fn mnemonic_from_text(formatted: &str) -> String {
+    formatted
+        .split_whitespace()
+        .next()
+        .unwrap_or("unknown")
+        .to_lowercase()
 }
 
 /// Presentation syntax for formatted views (never stored in the model).
@@ -185,7 +324,8 @@ pub fn format_instruction(insn: &iced_x86::Instruction, syntax: Syntax) -> Strin
             out
         }
         Syntax::Att => {
-            let mut formatter = iced_x86::AttFormatter::new();
+            // iced 1.22 names the AT&T (GAS) formatter GasFormatter.
+            let mut formatter = iced_x86::GasFormatter::new();
             let mut out = String::new();
             formatter.format(insn, &mut out);
             out
@@ -249,7 +389,7 @@ mod tests {
         // mov [rbp-4], edi decomposes structurally.
         let mov_mem = &insns[3];
         assert!(
-            matches!(&mov_mem.operands[1], Operand::Memory { disp: -4, .. }),
+            matches!(&mov_mem.operands[0], Operand::Memory { disp: -4, .. }),
             "operands: {:?}",
             mov_mem.operands
         );
@@ -273,7 +413,7 @@ mod tests {
         use capstone::prelude::*;
         let cs = Capstone::new()
             .x86()
-            .mode(Mode::Mode64)
+            .mode(capstone::arch::x86::ArchMode::Mode64)
             .detail(false)
             .build()
             .expect("capstone build");

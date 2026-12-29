@@ -1,0 +1,12 @@
+[package]
+name = "performance-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "RAVEL deterministic performance budgets and measurement reports"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

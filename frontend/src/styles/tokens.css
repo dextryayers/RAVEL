@@ -22,8 +22,10 @@
   --text-3: #6f7680;
 
   /* One restrained interactive accent; status colours are semantic only. */
-  --accent: #7aa2f7;
-  --accent-dim: #39466b;
+  --accent: #8b7cf6;
+  --accent-dim: #40386d;
+  --accent-strong: #a99cff;
+  --accent-wash: rgb(139 124 246 / 12%);
   --ok: #4cc38a;
   --warn: #e5a13d;
   --err: #e5536b;
@@ -52,9 +54,9 @@
   --sp-8: 32px;
 
   /* Radius: small and functional only. */
-  --r-panel: 4px;
-  --r-dialog: 6px;
-  --r-control: 4px;
+  --r-panel: 8px;
+  --r-dialog: 12px;
+  --r-control: 6px;
 
   /* Typography: system stacks (zero webfont bytes, offline first paint). */
   --font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -70,10 +72,11 @@
 
   /* Motion: functional transitions only, capped at 120ms. */
   --dur-fast: 120ms;
+  --dur-normal: 180ms;
   --ease-out: ease-out;
 
   /* Layout dimensions (App. I.2 defaults; PHASE-06 persists analyst drags). */
-  --topbar-h: 40px;
+  --topbar-h: 44px;
   --left-w: 280px;
   --right-w: 320px;
   --bottom-h: 180px;

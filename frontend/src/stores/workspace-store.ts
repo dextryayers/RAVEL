@@ -1,0 +1,186 @@
+/**
+ * Workspace interaction state for PHASE-06/07.
+ *
+ * This store owns view composition only. Binary facts remain in
+ * `projectStore`; an empty/unavailable viewer is therefore a real state, not
+ * a synthetic fixture.
+ */
+
+export type WorkspaceViewId =
+  | "overview"
+  | "assembly"
+  | "pseudocode"
+  | "hex"
+  | "graph";
+
+export interface WorkspaceTab {
+  id: WorkspaceViewId;
+  label: string;
+  icon: string;
+  closable: boolean;
+}
+
+export interface WorkspaceState {
+  tabs: readonly WorkspaceTab[];
+  activeView: WorkspaceViewId;
+  explorerOpen: boolean;
+  inspectorOpen: boolean;
+  consoleOpen: boolean;
+  commandPaletteOpen: boolean;
+  commandQuery: string;
+  selectedRva: string | null;
+  selectedBlock: string | null;
+  leftWidth: number;
+  rightWidth: number;
+}
+
+export interface WorkspaceLayout {
+  activeView: WorkspaceViewId;
+  explorerOpen: boolean;
+  inspectorOpen: boolean;
+  consoleOpen: boolean;
+  leftWidth: number;
+  rightWidth: number;
+}
+
+type Listener = (state: WorkspaceState) => void;
+
+const VIEW_META: Record<WorkspaceViewId, Omit<WorkspaceTab, "id">> = {
+  overview: { label: "Overview", icon: "grid", closable: false },
+  assembly: { label: "Assembly", icon: "code", closable: true },
+  pseudocode: { label: "Pseudocode", icon: "braces", closable: true },
+  hex: { label: "Hex", icon: "hex", closable: true },
+  graph: { label: "Graph", icon: "graph", closable: true },
+};
+
+const INITIAL: WorkspaceState = {
+  tabs: [{ id: "overview", ...VIEW_META.overview }],
+  activeView: "overview",
+  explorerOpen: true,
+  inspectorOpen: true,
+  consoleOpen: true,
+  commandPaletteOpen: false,
+  commandQuery: "",
+  selectedRva: null,
+  selectedBlock: null,
+  leftWidth: 272,
+  rightWidth: 308,
+};
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export class WorkspaceStore {
+  private state: WorkspaceState = { ...INITIAL };
+  private readonly listeners = new Set<Listener>();
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  getState(): WorkspaceState {
+    return this.state;
+  }
+
+  private emit(patch: Partial<WorkspaceState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) {
+      listener(this.state);
+    }
+  }
+
+  openView(view: WorkspaceViewId): void {
+    if (!this.state.tabs.some((tab) => tab.id === view)) {
+      const tab = { id: view, ...VIEW_META[view] };
+      this.emit({ tabs: [...this.state.tabs, tab], activeView: view });
+      return;
+    }
+    this.emit({ activeView: view });
+  }
+
+  closeView(view: WorkspaceViewId): void {
+    const tab = this.state.tabs.find((candidate) => candidate.id === view);
+    if (tab === undefined || !tab.closable) {
+      return;
+    }
+    const tabs = this.state.tabs.filter((candidate) => candidate.id !== view);
+    const activeView =
+      this.state.activeView === view
+        ? (tabs[tabs.length - 1]?.id ?? "overview")
+        : this.state.activeView;
+    this.emit({ tabs, activeView });
+  }
+
+  setActiveView(view: WorkspaceViewId): void {
+    this.openView(view);
+  }
+
+  setExplorerOpen(open: boolean): void {
+    this.emit({ explorerOpen: open });
+  }
+
+  setInspectorOpen(open: boolean): void {
+    this.emit({ inspectorOpen: open });
+  }
+
+  setConsoleOpen(open: boolean): void {
+    this.emit({ consoleOpen: open });
+  }
+
+  setCommandPaletteOpen(open: boolean): void {
+    this.emit({ commandPaletteOpen: open, commandQuery: open ? this.state.commandQuery : "" });
+  }
+
+  setCommandQuery(commandQuery: string): void {
+    this.emit({ commandQuery });
+  }
+
+  selectAddress(rva: string | null, block: string | null = null): void {
+    this.emit({ selectedRva: rva, selectedBlock: block });
+  }
+
+  setPanelWidths(leftWidth: number, rightWidth: number): void {
+    this.emit({
+      leftWidth: clamp(leftWidth, 220, 420),
+      rightWidth: clamp(rightWidth, 260, 460),
+    });
+  }
+
+  toLayout(): WorkspaceLayout {
+    const { activeView, explorerOpen, inspectorOpen, consoleOpen, leftWidth, rightWidth } =
+      this.state;
+    return { activeView, explorerOpen, inspectorOpen, consoleOpen, leftWidth, rightWidth };
+  }
+
+  applyLayout(value: unknown): boolean {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return false;
+    }
+    const record = value as Record<string, unknown>;
+    const activeView = record["activeView"];
+    const validView =
+      typeof activeView === "string" && activeView in VIEW_META
+        ? (activeView as WorkspaceViewId)
+        : "overview";
+    const bool = (key: string, fallback: boolean): boolean =>
+      typeof record[key] === "boolean" ? record[key] as boolean : fallback;
+    const number = (key: string, fallback: number): number =>
+      typeof record[key] === "number" && Number.isFinite(record[key])
+        ? record[key] as number
+        : fallback;
+    this.emit({
+      activeView: validView,
+      explorerOpen: bool("explorerOpen", this.state.explorerOpen),
+      inspectorOpen: bool("inspectorOpen", this.state.inspectorOpen),
+      consoleOpen: bool("consoleOpen", this.state.consoleOpen),
+      leftWidth: clamp(number("leftWidth", this.state.leftWidth), 220, 420),
+      rightWidth: clamp(number("rightWidth", this.state.rightWidth), 260, 460),
+    });
+    this.openView(validView);
+    return true;
+  }
+}
+
+export const workspaceStore = new WorkspaceStore();

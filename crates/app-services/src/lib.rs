@@ -9,7 +9,7 @@ use app_core::{AppCore, Config, DisassemblyMode, RawParams};
 use event_system::EventBus;
 use serde::{Deserialize, Serialize};
 use shared_types::{ApiError, Confidence, ImageId, RavelError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use telemetry::AuditEvent;
 
@@ -1014,6 +1014,87 @@ impl AppServices {
         if self.core.is_none() {
             return Err(no_project_error());
         }
+        let bundle = self.build_case_bundle(req)?;
+        Ok(Self::case_bundle_dto(
+            bundle,
+            false,
+            "Preview only: validated and redacted in memory; no case file was written.",
+        ))
+    }
+
+    /// Validate, export, and atomically save a case bundle under the open
+    /// project's `exports/cases/` directory.
+    pub fn save_case_bundle(
+        &self,
+        req: &CaseBundlePreviewRequest,
+    ) -> Result<CaseBundlePreviewDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        validate_case_id(&req.case_id)?;
+        let bundle = self.build_case_bundle(req)?;
+        let json = bundle
+            .to_json()
+            .map_err(|error| case_bundle_error(error, req.entries.len() as u64))?;
+        let path = self.case_bundle_path(&req.case_id)?;
+        let Some(dir) = path.parent() else {
+            return Err(bad_request("case bundle path has no parent directory"));
+        };
+        std::fs::create_dir_all(dir)
+            .map_err(|error| ApiError::from(RavelError::Store(error.to_string())))?;
+        let temp_path = dir.join(format!(
+            ".{}.{}.tmp-{}",
+            req.case_id,
+            bundle.integrity.get(..12).unwrap_or(&bundle.integrity),
+            std::process::id()
+        ));
+        std::fs::write(&temp_path, json.as_bytes())
+            .map_err(|error| ApiError::from(RavelError::Store(error.to_string())))?;
+        if let Err(error) = std::fs::rename(&temp_path, &path) {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(ApiError::from(RavelError::Store(error.to_string())));
+        }
+        let _ = core.record_audit(
+            &AuditEvent::new("analyst", "case.save", "ok").with_tier(2),
+        );
+        Ok(Self::case_bundle_dto(
+            bundle,
+            true,
+            "Saved and integrity-verified under project exports/cases/.",
+        ))
+    }
+
+    /// Load and verify a previously saved case bundle by case id.
+    pub fn load_case_bundle(
+        &self,
+        case_id: &str,
+    ) -> Result<CaseBundlePreviewDto, ApiError> {
+        if self.core.is_none() {
+            return Err(no_project_error());
+        }
+        validate_case_id(case_id)?;
+        let path = self.case_bundle_path(case_id)?;
+        let text = std::fs::read_to_string(&path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                ApiError::from(RavelError::NotFound {
+                    what: "case bundle",
+                    id: case_id.to_owned(),
+                })
+            } else {
+                ApiError::from(RavelError::Store(error.to_string()))
+            }
+        })?;
+        let bundle = case_bundle::CaseBundle::from_json(&text)
+            .map_err(|error| case_bundle_error(error, text.len() as u64))?;
+        Ok(Self::case_bundle_dto(
+            bundle,
+            true,
+            "Loaded from project exports/cases/ and integrity-verified on read.",
+        ))
+    }
+
+    fn build_case_bundle(
+        &self,
+        req: &CaseBundlePreviewRequest,
+    ) -> Result<case_bundle::CaseBundle, ApiError> {
         let mut entries = Vec::with_capacity(req.entries.len());
         for entry in &req.entries {
             let confidence = match entry.confidence.trim().to_ascii_lowercase().as_str() {
@@ -1037,22 +1118,22 @@ impl AppServices {
                 },
             });
         }
-        let bundle = case_bundle::CaseBundle::export(
+        case_bundle::CaseBundle::export(
             &req.case_id,
             req.notebook_revision,
             entries,
             &req.redaction_tokens,
             case_bundle::CaseLimits::default(),
         )
-        .map_err(|error| match error {
-            case_bundle::CaseError::EvidenceLimit => ApiError::from(RavelError::Limit {
-                resource: "case_bundle",
-                limit: case_bundle::CaseLimits::default().max_entries as u64,
-                observed: req.entries.len() as u64,
-            }),
-            other => bad_request(&other.to_string()),
-        })?;
-        Ok(CaseBundlePreviewDto {
+        .map_err(|error| case_bundle_error(error, req.entries.len() as u64))
+    }
+
+    fn case_bundle_dto(
+        bundle: case_bundle::CaseBundle,
+        persisted: bool,
+        disclosure: &str,
+    ) -> CaseBundlePreviewDto {
+        CaseBundlePreviewDto {
             entry_count: bundle.entries.len(),
             case_id: bundle.case_id,
             schema_revision: bundle.schema_revision,
@@ -1072,10 +1153,24 @@ impl AppServices {
                 .collect(),
             integrity: bundle.integrity,
             export_ready: true,
-            persisted: false,
-            disclosure:
-                "Preview only: validated and redacted in memory; no case file was written.".into(),
-        })
+            persisted,
+            disclosure: disclosure.into(),
+        }
+    }
+
+    fn case_bundle_path(&self, case_id: &str) -> Result<PathBuf, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let root = core.store().dir();
+        if root == Path::new(":memory:") {
+            return Err(ApiError::from(RavelError::Unsupported {
+                feature: "case bundle persistence".into(),
+                reason: "in-memory projects have no exports directory".into(),
+            }));
+        }
+        Ok(root
+            .join("exports")
+            .join("cases")
+            .join(format!("{case_id}.json")))
     }
 
     /// Whether a project is open.
@@ -1098,6 +1193,34 @@ impl AppServices {
     #[cfg(test)]
     pub(crate) fn core(&self) -> Option<&AppCore> {
         self.core.as_ref()
+    }
+}
+
+fn validate_case_id(case_id: &str) -> Result<(), ApiError> {
+    if case_id.is_empty()
+        || case_id.len() > 128
+        || case_id == "."
+        || case_id == ".."
+        || case_id.contains("..")
+        || !case_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.'))
+    {
+        return Err(bad_request(
+            "case_id must be 1..128 chars of [A-Za-z0-9._-] without traversal",
+        ));
+    }
+    Ok(())
+}
+
+fn case_bundle_error(error: case_bundle::CaseError, observed: u64) -> ApiError {
+    match error {
+        case_bundle::CaseError::EvidenceLimit => ApiError::from(RavelError::Limit {
+            resource: "case_bundle",
+            limit: case_bundle::CaseLimits::default().max_entries as u64,
+            observed,
+        }),
+        other => bad_request(&other.to_string()),
     }
 }
 
@@ -1468,6 +1591,57 @@ mod tests {
         assert_eq!(preview.entries[0].id, "alpha");
         assert!(!preview.entries[1].claim.contains("SECRET_VALUE"));
         assert_eq!(preview.integrity.len(), 64);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn case_bundle_save_and_load_roundtrip_under_project_exports() {
+        let dir = temp_dir("casesave");
+        let mut svc = AppServices::new();
+        let request = CaseBundlePreviewRequest {
+            case_id: "case-alpha".into(),
+            notebook_revision: 2,
+            entries: vec![EvidenceEntryDto {
+                id: "entry-point".into(),
+                claim: "entry point observed".into(),
+                confidence: "high".into(),
+                provenance: EvidenceProvenanceDto {
+                    source: "binary-loader".into(),
+                    locator: "rva:0x401000".into(),
+                },
+            }],
+            redaction_tokens: vec![],
+        };
+        let err = svc.save_case_bundle(&request).expect_err("needs project");
+        assert_eq!(err.code.as_str(), "NOT_FOUND");
+
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "case-save-demo".into(),
+        })
+        .expect("create");
+
+        let saved = svc.save_case_bundle(&request).expect("save");
+        assert!(saved.persisted);
+        assert!(saved.export_ready);
+        let path = dir.join("exports").join("cases").join("case-alpha.json");
+        assert!(path.is_file(), "saved bundle missing at {path:?}");
+
+        let loaded = svc.load_case_bundle("case-alpha").expect("load");
+        assert!(loaded.persisted);
+        assert_eq!(loaded.integrity, saved.integrity);
+        assert_eq!(loaded.entries.len(), 1);
+        assert_eq!(loaded.entries[0].id, "entry-point");
+
+        let traversal = svc.load_case_bundle("../escape").expect_err("traversal");
+        assert_eq!(traversal.code.as_str(), "PARSE");
+        let bad_save = svc
+            .save_case_bundle(&CaseBundlePreviewRequest {
+                case_id: "../escape".into(),
+                ..request
+            })
+            .expect_err("bad case id");
+        assert_eq!(bad_save.code.as_str(), "PARSE");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

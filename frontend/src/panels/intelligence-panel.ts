@@ -1,0 +1,203 @@
+/**
+ * Evidence-backed binary intelligence surface (PHASE-11).
+ *
+ * Indicators are deliberately presented as observations with limitations.
+ * This panel never turns a static signal into a malware, packer, or algorithm
+ * verdict.
+ */
+
+import { LitElement, css, html, type TemplateResult } from "lit";
+import { customElement, state } from "lit/decorators.js";
+import { uiStore } from "../stores/ui-store.js";
+
+@customElement("ravel-intelligence-panel")
+export class RavelIntelligencePanel extends LitElement {
+  @state() private hasAttempted = false;
+
+  static override styles = css`
+    :host {
+      display: block;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      background: var(--bg-0);
+      color: var(--text-1);
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: var(--sp-6); }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: var(--sp-4);
+      margin-bottom: var(--sp-5);
+    }
+    .eyebrow {
+      margin: 0 0 var(--sp-2);
+      color: var(--accent);
+      font: 600 var(--fs-xs) var(--font-mono);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    h2, h3 { margin: 0; }
+    h2 { font-size: 18px; }
+    h3 { font-size: 13px; }
+    .badge {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--text-2);
+      font: var(--fs-xs) var(--font-mono);
+      padding: 6px 10px;
+      white-space: nowrap;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: var(--sp-4);
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: var(--r-dialog);
+      background: var(--bg-1);
+      padding: var(--sp-4);
+    }
+    .card + .card { margin-top: var(--sp-4); }
+    .card p {
+      margin: var(--sp-2) 0 0;
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+      line-height: 1.55;
+    }
+    .banner {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--sp-3);
+      border: 1px solid var(--accent-dim);
+      border-radius: var(--r-control);
+      background: var(--accent-wash);
+      padding: var(--sp-3);
+    }
+    .mark {
+      display: inline-grid;
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      place-items: center;
+      border: 1px solid var(--accent);
+      border-radius: 50%;
+      color: var(--accent);
+      font: 700 var(--fs-xs) var(--font-mono);
+    }
+    .banner strong { font-size: var(--fs-sm); }
+    .banner p { margin: 3px 0 0; }
+    button {
+      min-height: var(--control-h);
+      margin-top: var(--sp-4);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-3);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { border-color: var(--accent-dim); background: var(--accent-wash); }
+    .empty {
+      display: grid;
+      place-items: center;
+      min-height: 220px;
+      margin-top: var(--sp-4);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--r-control);
+      color: var(--text-2);
+      text-align: center;
+      padding: var(--sp-5);
+    }
+    .empty strong { display: block; color: var(--text-1); }
+    .empty p { max-width: 440px; }
+    .taxonomy { margin-top: var(--sp-3); }
+    .taxonomy div {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-3);
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      font-size: var(--fs-sm);
+    }
+    .taxonomy span:last-child { color: var(--text-3); font-family: var(--font-mono); }
+    .caption { color: var(--text-3); font: var(--fs-xs) var(--font-mono); }
+    @media (max-width: 800px) {
+      .wrap { padding: var(--sp-4); }
+      .layout { grid-template-columns: 1fr; }
+      header { display: block; }
+      .badge { display: inline-block; margin-top: var(--sp-3); }
+    }
+  `;
+
+  private prepareScan(): void {
+    this.hasAttempted = true;
+    uiStore.log(
+      "binary.intelligence",
+      "info",
+      "Indicator scan was not started: image-analysis IPC endpoint is not connected",
+    );
+  }
+
+  override render(): TemplateResult {
+    return html`
+      <div class="wrap">
+        <header>
+          <div>
+            <p class="eyebrow">Phase 11 · evidence intelligence</p>
+            <h2>Indicators & signatures</h2>
+          </div>
+          <span class="badge">No image context</span>
+        </header>
+        <div class="layout">
+          <main class="card">
+            <div class="banner" role="note">
+              <span class="mark" aria-hidden="true">i</span>
+              <div>
+                <strong>Indicators are not verdicts</strong>
+                <p>Static signals retain their locator, rationale, confidence band, and limitations. They require analyst review.</p>
+              </div>
+            </div>
+            <button type="button" @click=${this.prepareScan}>Prepare indicator scan</button>
+            <div class="empty" aria-live="polite">
+              <div>
+                <strong>${this.hasAttempted ? "Analysis context unavailable" : "No indicators to display"}</strong>
+                <p>${this.hasAttempted
+                  ? "No scan result was produced. Compiler, crypto, packer, anti-analysis, and signature claims remain unassessed."
+                  : "Open an imported image to run bounded static indicators against real names, strings, sections, and instruction facts."}</p>
+              </div>
+            </div>
+          </main>
+          <aside>
+            <section class="card">
+              <h3>Finding taxonomy</h3>
+              <div class="taxonomy">
+                <div><span>Identification</span><span>unassessed</span></div>
+                <div><span>Packer / entropy</span><span>unassessed</span></div>
+                <div><span>Crypto-like patterns</span><span>unassessed</span></div>
+                <div><span>Suspicious behaviour</span><span>unassessed</span></div>
+                <div><span>Anti-analysis</span><span>unassessed</span></div>
+                <div><span>Signature packs</span><span>not configured</span></div>
+              </div>
+            </section>
+            <section class="card">
+              <h3>Trust boundary</h3>
+              <p>Imported rule packs are treated as untrusted declarative data. No arbitrary rule source is compiled or executed by the intelligence core.</p>
+              <p class="caption">Confidence is qualitative; percentages require a named corpus.</p>
+            </section>
+          </aside>
+        </div>
+      </div>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "ravel-intelligence-panel": RavelIntelligencePanel;
+  }
+}

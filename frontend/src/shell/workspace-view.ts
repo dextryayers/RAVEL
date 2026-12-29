@@ -16,6 +16,8 @@ import "../panels/pseudocode-view.js";
 import "../panels/ai-panel.js";
 import "../panels/mcp-monitor.js";
 import "../panels/debugger-panel.js";
+import "../panels/diff-panel.js";
+import "../panels/intelligence-panel.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -153,6 +155,10 @@ export class RavelWorkspaceView extends LitElement {
         return html`<ravel-mcp-monitor></ravel-mcp-monitor>`;
       case "debugger":
         return html`<ravel-debugger-panel></ravel-debugger-panel>`;
+      case "diff":
+        return html`<ravel-diff-panel></ravel-diff-panel>`;
+      case "intelligence":
+        return html`<ravel-intelligence-panel></ravel-intelligence-panel>`;
       case "overview":
       default:
         return html`<ravel-centre-panel></ravel-centre-panel>`;

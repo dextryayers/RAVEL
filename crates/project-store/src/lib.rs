@@ -8,6 +8,6 @@
 pub mod store;
 
 /// Latest schema version this build can migrate to.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
-pub use store::{ProjectDbInfo, ProjectStore};
+pub use store::{AnalysisRunRecord, BasicBlockInsert, ProjectDbInfo, ProjectStore};

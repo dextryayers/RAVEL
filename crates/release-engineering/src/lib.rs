@@ -4,6 +4,8 @@
 //! runners, clocks, and update transports are injected by the shell/CI layer.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::{Component, Path};
 use std::fmt;
 
 /// Maximum accepted artifact size in a release record.
@@ -327,6 +329,180 @@ impl RollbackRecord {
     }
 }
 
+/// Bounded support-bundle input record.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupportRecord {
+    /// Relative diagnostic label; host paths are not accepted.
+    pub path: String,
+    /// Diagnostic text or structured JSON rendered as text.
+    pub content: String,
+    /// Whether the entire value must be redacted.
+    pub sensitive: bool,
+}
+
+/// Support-bundle limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupportBundleLimits {
+    /// Maximum records retained.
+    pub max_entries: usize,
+    /// Maximum UTF-8 bytes retained across entries.
+    pub max_bytes: usize,
+}
+
+impl Default for SupportBundleLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: 128,
+            max_bytes: 4 * 1024 * 1024,
+        }
+    }
+}
+
+/// One redacted support-bundle entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupportBundleEntry {
+    /// Safe relative label.
+    pub path: String,
+    /// Redacted, bounded content.
+    pub content: String,
+}
+
+/// Deterministic support-bundle manifest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupportBundleManifest {
+    /// Manifest revision.
+    pub revision: u32,
+    /// Generation timestamp supplied by the caller.
+    pub generated_at_epoch: u64,
+    /// Sorted entries.
+    pub entries: Vec<SupportBundleEntry>,
+    /// Whether an input cap removed data.
+    pub truncated: bool,
+    /// User-visible disclosure.
+    pub disclosure: String,
+    /// SHA-256 over canonical entry metadata/content.
+    pub digest: String,
+}
+
+impl SupportBundleManifest {
+    /// Build a bounded, redacted manifest without reading or writing files.
+    pub fn from_records(
+        mut records: Vec<SupportRecord>,
+        redaction_tokens: &[String],
+        limits: SupportBundleLimits,
+        generated_at_epoch: u64,
+    ) -> Result<Self, ReleaseError> {
+        if limits.max_entries == 0 || limits.max_bytes == 0 {
+            return Err(ReleaseError::SupportLimit);
+        }
+        records.sort_by(|left, right| left.path.cmp(&right.path));
+        let total_records = records.len();
+        let mut entries = Vec::new();
+        let mut used_bytes = 0usize;
+        let mut truncated = false;
+        for record in records {
+            validate_support_path(&record.path)?;
+            if entries.len() >= limits.max_entries {
+                truncated = true;
+                break;
+            }
+            let redacted = if record.sensitive {
+                "[REDACTED]".to_owned()
+            } else {
+                redact_support(&record.content, redaction_tokens)
+            };
+            let remaining = limits.max_bytes.saturating_sub(used_bytes);
+            if remaining == 0 {
+                truncated = true;
+                break;
+            }
+            let content = bounded_utf8(&redacted, remaining);
+            if content.len() < redacted.len() {
+                truncated = true;
+            }
+            used_bytes = used_bytes.saturating_add(content.len());
+            entries.push(SupportBundleEntry {
+                path: record.path,
+                content,
+            });
+            if used_bytes >= limits.max_bytes {
+                truncated = total_records > entries.len();
+                break;
+            }
+        }
+        let disclosure = if truncated {
+            "Support bundle is bounded and truncated; it is not a complete diagnostic capture.".into()
+        } else {
+            "Support bundle includes only explicitly supplied, redacted diagnostic records.".into()
+        };
+        let digest = support_digest(&entries);
+        Ok(Self {
+            revision: 1,
+            generated_at_epoch,
+            entries,
+            truncated,
+            disclosure,
+            digest,
+        })
+    }
+
+    /// Verify the digest and path invariants before export or upload.
+    pub fn verify(&self) -> Result<(), ReleaseError> {
+        for entry in &self.entries {
+            validate_support_path(&entry.path)?;
+        }
+        if support_digest(&self.entries) != self.digest {
+            return Err(ReleaseError::SupportIntegrity);
+        }
+        Ok(())
+    }
+}
+
+fn validate_support_path(path: &str) -> Result<(), ReleaseError> {
+    let candidate = Path::new(path);
+    if path.trim().is_empty()
+        || candidate.is_absolute()
+        || candidate.components().any(|component| {
+            matches!(component, Component::ParentDir | Component::RootDir | Component::Prefix(_))
+        })
+    {
+        return Err(ReleaseError::UnsafeSupportPath);
+    }
+    Ok(())
+}
+
+fn redact_support(value: &str, tokens: &[String]) -> String {
+    tokens.iter().fold(value.to_owned(), |current, token| {
+        if token.is_empty() {
+            current
+        } else {
+            current.replace(token, "[REDACTED]")
+        }
+    })
+}
+
+fn bounded_utf8(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_owned();
+    }
+    let mut end = max_bytes;
+    while !value.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    value[..end].to_owned()
+}
+
+fn support_digest(entries: &[SupportBundleEntry]) -> String {
+    let mut hasher = Sha256::new();
+    for entry in entries {
+        hasher.update(entry.path.as_bytes());
+        hasher.update([0]);
+        hasher.update(entry.content.as_bytes());
+        hasher.update([0xff]);
+    }
+    format!("{:x}", hasher.finalize())
+}
+
 /// Injection seam for a platform/signing implementation.
 pub trait ArtifactVerifier {
     /// Return independently observed signature state.
@@ -364,6 +540,12 @@ pub enum ReleaseError {
     UpdatesDisabled,
     /// Rollback record is not auditable.
     InvalidRollback,
+    /// Support bundle limits are zero or otherwise unusable.
+    SupportLimit,
+    /// Support record path is absolute or traversal-shaped.
+    UnsafeSupportPath,
+    /// Support-bundle digest does not match its entries.
+    SupportIntegrity,
 }
 
 impl fmt::Display for ReleaseError {
@@ -375,6 +557,9 @@ impl fmt::Display for ReleaseError {
             Self::NoCompatibleUpdate => formatter.write_str("no compatible update"),
             Self::UpdatesDisabled => formatter.write_str("updates disabled by policy"),
             Self::InvalidRollback => formatter.write_str("invalid rollback provenance"),
+            Self::SupportLimit => formatter.write_str("support bundle limits must be greater than zero"),
+            Self::UnsafeSupportPath => formatter.write_str("unsafe support bundle path"),
+            Self::SupportIntegrity => formatter.write_str("support bundle integrity verification failed"),
         }
     }
 }

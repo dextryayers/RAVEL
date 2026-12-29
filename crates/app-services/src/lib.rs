@@ -62,10 +62,20 @@ pub struct ProjectDto {
     pub dir: String,
 }
 
+/// Request to persist the workspace layout JSON (Dockview serialisation in
+/// PHASE-06; the PHASE-01 shell stores theme/density/panel state here).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetWorkspaceLayoutRequest {
+    /// Layout JSON text. Must be a JSON object, bounded by
+    /// `Config.limits.max_ipc_payload_bytes` (PLAN App. J.2).
+    pub layout_json: String,
+}
+
 /// Service facade holding the optional open core. Not `Sync` by itself —
 /// adapters serialise access (Tauri `Mutex<AppServices>`).
 pub struct AppServices {
     core: Option<AppCore>,
+    config: Config,
 }
 
 impl Default for AppServices {
@@ -75,9 +85,26 @@ impl Default for AppServices {
 }
 
 impl AppServices {
-    /// Empty services (no project open).
+    /// Empty services (no project open) with default configuration.
     pub fn new() -> Self {
-        Self { core: None }
+        Self {
+            core: None,
+            config: Config::default(),
+        }
+    }
+
+    /// Empty services with an explicit configuration (validated when a
+    /// project is created/opened, via `app-core`).
+    pub fn with_config(config: Config) -> Self {
+        Self {
+            core: None,
+            config,
+        }
+    }
+
+    /// Active configuration (limits + scheduler caps).
+    pub fn config(&self) -> Config {
+        self.config
     }
 
     /// Liveness/version probe used by the shell on startup.
@@ -108,7 +135,7 @@ impl AppServices {
             Path::new(dir),
             name,
             env!("CARGO_PKG_VERSION"),
-            Config::default(),
+            self.config,
             EventBus::default(),
         )
         .map_err(ApiError::from)?;
@@ -127,7 +154,7 @@ impl AppServices {
         if dir.is_empty() {
             return Err(bad_request("dir must be non-empty"));
         }
-        let core = AppCore::open_project(Path::new(dir), Config::default(), EventBus::default())
+        let core = AppCore::open_project(Path::new(dir), self.config, EventBus::default())
             .map_err(ApiError::from)?;
         let dto = dto_of(&core)?;
         let _ = core.record_audit(
@@ -141,10 +168,7 @@ impl AppServices {
     pub fn current_project(&self) -> Result<ProjectDto, ApiError> {
         match &self.core {
             Some(core) => dto_of(core),
-            None => Err(ApiError::from(RavelError::NotFound {
-                what: "open project",
-                id: "none".into(),
-            })),
+            None => Err(no_project_error()),
         }
     }
 
@@ -153,12 +177,51 @@ impl AppServices {
         self.core.take().is_some()
     }
 
+    /// Persist the workspace layout for the open project (tier 2,
+    /// project-modify; audited). Rejects non-object JSON and payloads over
+    /// the configured IPC cap with `LIMIT_EXCEEDED` — never silent truncation.
+    pub fn set_workspace_layout(
+        &mut self,
+        req: SetWorkspaceLayoutRequest,
+    ) -> Result<(), ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let cap = self.config.limits.max_ipc_payload_bytes;
+        if req.layout_json.len() as u64 > cap {
+            return Err(ApiError::from(RavelError::Limit {
+                resource: "workspace_layout",
+                limit: cap,
+                observed: req.layout_json.len() as u64,
+            }));
+        }
+        let parsed: serde_json::Value =
+            serde_json::from_str(&req.layout_json).map_err(|e| {
+                bad_request(&format!("layout_json must be valid JSON: {e}"))
+            })?;
+        if !parsed.is_object() {
+            return Err(bad_request("layout_json must be a JSON object"));
+        }
+        core.store()
+            .set_workspace_layout(&req.layout_json)
+            .map_err(ApiError::from)?;
+        let _ = core.record_audit(
+            &AuditEvent::new("analyst", "workspace.layout.save", "ok").with_tier(2),
+        );
+        Ok(())
+    }
+
+    /// Stored workspace layout JSON for the open project, if any.
+    pub fn workspace_layout(&self) -> Result<Option<String>, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        core.store().workspace_layout().map_err(ApiError::from)
+    }
+
     /// Whether a project is open.
     pub fn has_project(&self) -> bool {
         self.core.is_some()
     }
 
-    /// Access the core (same-crate adapters/tests; not part of the wire surface).
+    /// Access the core (tests only; not part of the wire surface).
+    #[cfg(test)]
     pub(crate) fn core(&self) -> Option<&AppCore> {
         self.core.as_ref()
     }
@@ -173,6 +236,13 @@ fn dto_of(core: &AppCore) -> Result<ProjectDto, ApiError> {
         schema_version: info.schema_version,
         integrity_ok: info.integrity_ok,
         dir: core.store().dir().to_string_lossy().into_owned(),
+    })
+}
+
+fn no_project_error() -> ApiError {
+    ApiError::from(RavelError::NotFound {
+        what: "open project",
+        id: "none".into(),
     })
 }
 
@@ -237,6 +307,62 @@ mod tests {
         let ping = svc.ping();
         assert!(ping.project_open);
         assert_eq!(ping.schema_version, Some(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workspace_layout_roundtrip_and_caps() {
+        let dir = temp_dir("layout");
+        let mut small = Config::default();
+        small.limits.max_ipc_payload_bytes = 64;
+        let mut svc = AppServices::with_config(small);
+
+        // No project open: typed NOT_FOUND, not a panic.
+        let e = svc.workspace_layout().expect_err("no project");
+        assert_eq!(e.code.as_str(), "NOT_FOUND");
+
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: "layout-demo".into(),
+        })
+        .expect("create");
+        assert_eq!(svc.workspace_layout().expect("get none"), None);
+
+        svc.set_workspace_layout(SetWorkspaceLayoutRequest {
+            layout_json: r#"{"theme":"dark","density":"compact"}"#.into(),
+        })
+        .expect("set layout");
+        assert_eq!(
+            svc.workspace_layout().expect("get layout").as_deref(),
+            Some(r#"{"theme":"dark","density":"compact"}"#)
+        );
+
+        // Non-object JSON is rejected.
+        let e = svc
+            .set_workspace_layout(SetWorkspaceLayoutRequest {
+                layout_json: "[1,2]".into(),
+            })
+            .expect_err("array layout");
+        assert_eq!(e.code.as_str(), "PARSE");
+
+        // Invalid JSON is rejected.
+        let e = svc
+            .set_workspace_layout(SetWorkspaceLayoutRequest {
+                layout_json: "{nope".into(),
+            })
+            .expect_err("broken json");
+        assert_eq!(e.code.as_str(), "PARSE");
+
+        // Over the IPC cap: LIMIT_EXCEEDED, no silent truncation, old value kept.
+        let big = format!(r#"{{"pad":"{}"}}"#, "x".repeat(200));
+        let e = svc
+            .set_workspace_layout(SetWorkspaceLayoutRequest { layout_json: big })
+            .expect_err("oversized layout");
+        assert_eq!(e.code.as_str(), "LIMIT_EXCEEDED");
+        assert_eq!(
+            svc.workspace_layout().expect("still old").as_deref(),
+            Some(r#"{"theme":"dark","density":"compact"}"#)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

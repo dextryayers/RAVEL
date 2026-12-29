@@ -73,7 +73,12 @@ impl ControlFlowGraph {
                 }
             }
         }
-        let entry = blocks.first().map(|b| b.id);
+        let entry = function
+            .blocks
+            .iter()
+            .find(|b| b.start_rva == function.entry.rva)
+            .map(|b| b.id)
+            .or_else(|| function.blocks.iter().min_by_key(|b| b.id).map(|b| b.id));
         let dominators = compute_dominators(&blocks, entry);
         let loops = find_loops(&blocks, &dominators);
         Self {
@@ -100,12 +105,25 @@ fn compute_dominators(
     let Some(entry) = entry else {
         return HashMap::new();
     };
-    let mut dom: HashMap<BlockId, BTreeSet<BlockId>> = blocks
+    // Reachable set first: unreachable blocks have no defined dominators and
+    // must not leak into the map (or spawn spurious loops via find_loops).
+    let succ_of: HashMap<BlockId, &Vec<BlockId>> =
+        blocks.iter().map(|b| (b.id, &b.succ)).collect();
+    let mut reachable: BTreeSet<BlockId> = BTreeSet::new();
+    let mut stack = vec![entry];
+    while let Some(id) = stack.pop() {
+        if reachable.insert(id) {
+            if let Some(succ) = succ_of.get(&id) {
+                stack.extend(succ.iter().copied());
+            }
+        }
+    }
+    let mut dom: HashMap<BlockId, BTreeSet<BlockId>> = reachable
         .iter()
-        .map(|b| {
+        .map(|id| {
             (
-                b.id,
-                if b.id == entry {
+                *id,
+                if *id == entry {
                     BTreeSet::from([entry])
                 } else {
                     all.clone()
@@ -116,7 +134,10 @@ fn compute_dominators(
     let mut changed = true;
     while changed {
         changed = false;
-        for block in blocks.iter().filter(|b| b.id != entry) {
+        for block in blocks
+            .iter()
+            .filter(|b| b.id != entry && reachable.contains(&b.id))
+        {
             let predecessor_sets: Vec<BTreeSet<BlockId>> = block
                 .pred
                 .iter()
@@ -273,6 +294,36 @@ mod tests {
             var_confidence: shared_types::Confidence::Medium,
             diagnostics: vec![],
         }
+    }
+
+    #[test]
+    fn unreachable_blocks_have_no_dominators_or_loops() {
+        let mut function = sample();
+        function.blocks = vec![
+            IrBlock { id: BlockId(0), start_rva: Rva(0x1000), instrs: vec![], succ: vec![BlockId(1)], pred: vec![] },
+            IrBlock { id: BlockId(1), start_rva: Rva(0x1004), instrs: vec![], succ: vec![BlockId(0)], pred: vec![] },
+            // Unreachable self-loop: must not acquire dominator or loop facts.
+            IrBlock { id: BlockId(2), start_rva: Rva(0x1008), instrs: vec![], succ: vec![BlockId(2)], pred: vec![] },
+        ];
+        let cfg = ControlFlowGraph::from_function(&function);
+        assert!(!cfg.dominators.contains_key(&BlockId(2)), "unreachable block leaked into dominators: {:?}", cfg.dominators.keys().collect::<Vec<_>>());
+        assert_eq!(cfg.loops.len(), 1, "loops: {:?}", cfg.loops);
+        assert_eq!(cfg.loops[0].header, BlockId(0));
+        assert_eq!(cfg.loops[0].body, vec![BlockId(0), BlockId(1)]);
+        assert_eq!(reachable_blocks(&cfg), HashSet::from([BlockId(0), BlockId(1)]));
+    }
+
+    #[test]
+    fn entry_is_the_block_at_the_function_entry_rva() {
+        let mut function = sample();
+        function.entry = addr(0x1000);
+        function.blocks = vec![
+            IrBlock { id: BlockId(0), start_rva: Rva(0x2000), instrs: vec![], succ: vec![], pred: vec![] },
+            IrBlock { id: BlockId(1), start_rva: Rva(0x1000), instrs: vec![], succ: vec![BlockId(0)], pred: vec![] },
+        ];
+        let cfg = ControlFlowGraph::from_function(&function);
+        assert_eq!(cfg.entry, Some(BlockId(1)));
+        assert!(cfg.dominates(BlockId(1), BlockId(0)));
     }
 
     #[test]

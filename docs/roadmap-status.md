@@ -22,9 +22,13 @@
 Current PLAN-1 progress: **PHASE-00 re-verification** sources refreshed in
 `docs/architecture/technology-evaluation.md` + `spikes.md` (SPIKE-6/7); **PHASE-01**
 native-boundary spike delivered (`crates/native-probe`, sanitizer-verified C ABI seam,
-ADR-0013/0014). Everything else from the earlier plan remains foundation-grade per the
-table above; PLAN-1 exit gates (differential corpora, signed installers, cross-platform
-execution evidence) are not yet claimed.
+ADR-0013/0014); **PHASE-02** config ceilings reject oversized limits/scheduler caps,
+pure-policy crate boundaries tightened in the checker, dev baseline measurements
+refreshed; **PHASE-03** analyst-owned graph facts survive re-publication (versioned),
+disassembly publishes progress events and audits failures as well as successes.
+Everything else from the earlier plan remains foundation-grade per the table above;
+PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
+evidence) are not yet claimed.
 
 ## PHASE-01 exit checklist
 

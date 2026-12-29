@@ -222,7 +222,11 @@ pub struct FactMeta {
 
 impl FactMeta {
     /// Build metadata stamped "now".
-    pub fn new(provenance: Provenance, confidence: Confidence, rationale: impl Into<String>) -> Self {
+    pub fn new(
+        provenance: Provenance,
+        confidence: Confidence,
+        rationale: impl Into<String>,
+    ) -> Self {
         Self {
             provenance,
             confidence,
@@ -596,7 +600,7 @@ mod tests {
     fn id_display_parse_roundtrip() {
         let id = ProjectId::new();
         let s = id.to_string();
-        assert_eq!(s.parse::<ProjectId>().map(|p| p.as_uuid()), Ok(id.as_uuid()));
+        assert_eq!(s.parse::<ProjectId>().expect("parse id").as_uuid(), id.as_uuid());
         assert!(ProjectId::from_str("not-a-uuid").is_err());
     }
 

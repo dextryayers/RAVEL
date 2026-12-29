@@ -65,7 +65,7 @@ pub fn validate_tool_name(name: &str) -> Result<(), RavelError> {
     let bad = |why: &str| RavelError::Parse {
         kind: "tool name".into(),
         offset: None,
-        msg: format!("invalid tool name {name!r}: {why}"),
+        msg: format!("invalid tool name {name:?}: {why}"),
     };
     if name.is_empty() || name.len() > 80 {
         return Err(bad("length must be 1..=80"));
@@ -180,7 +180,7 @@ fn conflict_meta() -> shared_types::FactMeta {
             version: env!("CARGO_PKG_VERSION").into(),
         },
         shared_types::Confidence::Confirmed,
-        "duplicate tool registration".into(),
+        "duplicate tool registration",
     )
 }
 

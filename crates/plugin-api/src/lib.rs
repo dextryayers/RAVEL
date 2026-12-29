@@ -162,13 +162,12 @@ impl PluginManifest {
         };
         let id = &self.plugin.id;
         if !id.contains('.') || id.split('.').any(|seg| seg.is_empty()) {
-            return Err(bad(format!("plugin id {id!r} must be reverse-domain like org.example.name")));
+            return Err(bad(format!("plugin id {id:?} must be reverse-domain like org.example.name")));
         }
-        if !id
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-' || c == '_')
-        {
-            return Err(bad(format!("plugin id {id!r} contains invalid characters")));
+        if !id.chars().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-' || c == '_'
+        }) {
+            return Err(bad(format!("plugin id {id:?} contains invalid characters")));
         }
         if self.plugin.version.trim().is_empty() {
             return Err(bad("plugin version must be non-empty".into()));
@@ -192,7 +191,8 @@ impl PluginManifest {
                     return Err(bad(
                         "native-trusted plugin must set native_trusted_acknowledged = true (host approval still required)"
                             .into(),
-                ));
+                    ));
+                }
             }
         }
         if self.limits.fuel == 0 || self.limits.memory_mb == 0 || self.limits.timeout_s == 0 {

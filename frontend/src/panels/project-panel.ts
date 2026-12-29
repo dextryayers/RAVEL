@@ -1,0 +1,491 @@
+/**
+ * `ravel-project-panel` — left explorer host for PHASE-01 (PLAN §33).
+ *
+ * Real create/open/close flows against `project-store` (Rust). No binary
+ * import exists yet (PHASE-02): this panel manages *projects* only, and
+ * says so. Error state renders the App. B.4 message + hint verbatim.
+ *
+ * Public contract: `focusOpenDir()` / `focusCreateDir()` move keyboard
+ * focus into the named form (used by the shell shortcuts/actions).
+ */
+
+import { LitElement, css, html, type TemplateResult } from "lit";
+import { customElement, state } from "lit/decorators.js";
+import type { ApiError } from "../contracts/dto.js";
+import { ipc } from "../services/ipc-client.js";
+import {
+  projectStore,
+  type ProjectState,
+} from "../stores/project-store.js";
+import { uiStore } from "../stores/ui-store.js";
+
+@customElement("ravel-project-panel")
+export class RavelProjectPanel extends LitElement {
+  @state() private projectState: ProjectState = projectStore.getState();
+  @state() private createDir = "";
+  @state() private createName = "";
+  @state() private openDirValue = "";
+  @state() private busy = false;
+  @state() private formError: ApiError | null = null;
+
+  private unsubscribe: (() => void) | null = null;
+
+  static override styles = css`
+    :host {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      height: 100%;
+      background: var(--bg-1);
+      color: var(--text-1);
+      overflow-y: auto;
+    }
+    header {
+      padding: var(--sp-3) var(--sp-3) var(--sp-2);
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-2);
+      border-bottom: 1px solid var(--border);
+    }
+    section {
+      padding: var(--sp-3);
+      border-bottom: 1px solid var(--border);
+    }
+    h3 {
+      margin: 0 0 var(--sp-2);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+    }
+    p.hint {
+      margin: 0 0 var(--sp-2);
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+    }
+    label {
+      display: block;
+      margin: var(--sp-2) 0 4px;
+      font-size: var(--fs-xs);
+      color: var(--text-2);
+    }
+    input[type="text"] {
+      width: 100%;
+      height: var(--control-h);
+      padding: 0 var(--sp-2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-0);
+      color: var(--text-1);
+      font-family: var(--font-mono);
+      font-size: var(--fs-sm);
+    }
+    input[type="text"]:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .row {
+      display: flex;
+      gap: var(--sp-2);
+      margin-top: var(--sp-2);
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: var(--control-h);
+      padding: 0 var(--sp-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      cursor: pointer;
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out);
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--border-strong);
+    }
+    button:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0b0e14;
+      font-weight: 600;
+    }
+    button.primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+    .grow {
+      flex: 1;
+    }
+    .error-box {
+      margin: var(--sp-3);
+      padding: var(--sp-3);
+      border: 1px solid var(--err);
+      border-radius: var(--r-panel);
+      background: var(--bg-2);
+      font-size: var(--fs-sm);
+    }
+    .error-box .code {
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+      color: var(--err);
+      letter-spacing: 0.06em;
+    }
+    .error-box .hint {
+      color: var(--text-2);
+      margin-top: 4px;
+    }
+    dl {
+      margin: 0;
+      font-size: var(--fs-sm);
+    }
+    dt {
+      color: var(--text-3);
+      font-size: var(--fs-xs);
+      margin-top: var(--sp-2);
+    }
+    dt:first-child {
+      margin-top: 0;
+    }
+    dd {
+      margin: 0;
+      word-break: break-all;
+    }
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+      font-size: var(--fs-sm);
+      color: var(--text-2);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-3);
+      flex: none;
+    }
+    .dot.ok {
+      background: var(--ok);
+    }
+    .dot.err {
+      background: var(--err);
+    }
+    .dot.warn {
+      background: var(--warn);
+    }
+  `;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.unsubscribe = projectStore.subscribe((s) => {
+      this.projectState = s;
+      if (s.lastError !== null) {
+        this.formError = s.lastError;
+      }
+    });
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+  }
+
+  /** Move keyboard focus to the Open-project directory input. */
+  focusOpenDir(): void {
+    const el = this.renderRoot.querySelector<HTMLInputElement>("#open-dir");
+    el?.focus();
+    el?.select();
+  }
+
+  /** Move keyboard focus to the Create-project directory input. */
+  focusCreateDir(): void {
+    const el = this.renderRoot.querySelector<HTMLInputElement>("#create-dir");
+    el?.focus();
+    el?.select();
+  }
+
+  private get connected(): boolean {
+    return this.projectState.status === "connected";
+  }
+
+  private async pickInto(target: "create" | "open"): Promise<void> {
+    let picked: string | null;
+    try {
+      picked = await ipc.pickProjectDir();
+    } catch (error) {
+      uiStore.log(
+        "project.pick_dir",
+        "error",
+        error instanceof Error ? error.message : "folder picker failed",
+      );
+      return;
+    }
+    if (picked === null) {
+      return;
+    }
+    if (target === "create") {
+      this.createDir = picked;
+    } else {
+      this.openDirValue = picked;
+    }
+  }
+
+  private async onCreate(event: Event): Promise<void> {
+    event.preventDefault();
+    const dir = this.createDir.trim();
+    const name = this.createName.trim();
+    if (dir === "" || name === "") {
+      this.formError = {
+        code: "PARSE",
+        message: "Directory and project name are both required.",
+        retryable: false,
+      };
+      return;
+    }
+    this.busy = true;
+    this.formError = null;
+    const result = await projectStore.create(dir, name);
+    this.busy = false;
+    if (result.ok) {
+      uiStore.log("project.create", "ok", `${result.value.name} @ ${dir}`);
+    } else {
+      this.formError = result.error;
+      uiStore.log("project.create", "error", result.error.message);
+    }
+  }
+
+  private async onOpen(event: Event): Promise<void> {
+    event.preventDefault();
+    const dir = this.openDirValue.trim();
+    if (dir === "") {
+      this.formError = {
+        code: "PARSE",
+        message: "Project directory is required.",
+        retryable: false,
+      };
+      return;
+    }
+    this.busy = true;
+    this.formError = null;
+    const result = await projectStore.open(dir);
+    this.busy = false;
+    if (result.ok) {
+      uiStore.log("project.open", "ok", `${result.value.name} @ ${dir}`);
+    } else {
+      this.formError = result.error;
+      uiStore.log("project.open", "error", result.error.message);
+    }
+  }
+
+  private async onClose(): Promise<void> {
+    this.busy = true;
+    const result = await projectStore.close();
+    this.busy = false;
+    if (result.ok) {
+      uiStore.log("project.close", "ok", result.value ? "closed" : "nothing was open");
+    } else {
+      uiStore.log("project.close", "error", result.error.message);
+    }
+  }
+
+  private async onRetryConnect(): Promise<void> {
+    this.busy = true;
+    this.formError = null;
+    const result = await projectStore.connect();
+    this.busy = false;
+    if (result.ok) {
+      uiStore.log("backend.connect", "ok", `api v${result.value.api_version}`);
+    } else {
+      this.formError = result.error;
+      uiStore.log("backend.connect", "error", result.error.message);
+    }
+  }
+
+  private statusLine(): TemplateResult {
+    const s = this.projectState;
+    if (s.status === "connected") {
+      return html`<div class="status-line">
+        <span class="dot ok" aria-hidden="true"></span>Backend connected
+      </div>`;
+    }
+    if (s.status === "connecting") {
+      return html`<div class="status-line" role="status">
+        <span class="dot warn" aria-hidden="true"></span>Contacting backend…
+      </div>`;
+    }
+    return html`<div class="status-line">
+      <span class="dot err" aria-hidden="true"></span>Backend unreachable
+    </div>`;
+  }
+
+  private errorBox(): TemplateResult {
+    const e = this.formError;
+    if (e === null) {
+      return html``;
+    }
+    return html`<div class="error-box" role="alert">
+      <div class="code">${e.code}${e.retryable ? " · retryable" : ""}</div>
+      <div>${e.message}</div>
+      ${e.hint !== undefined ? html`<div class="hint">${e.hint}</div>` : ""}
+    </div>`;
+  }
+
+  private currentProjectCard(): TemplateResult {
+    const p = this.projectState.project;
+    if (p === null) {
+      return html``;
+    }
+    return html`
+      <section aria-label="Current project">
+        <h3>Current project</h3>
+        <dl>
+          <dt>Name</dt>
+          <dd>${p.name}</dd>
+          <dt>Directory</dt>
+          <dd class="mono">${p.dir}</dd>
+          <dt>Project ID</dt>
+          <dd class="mono">${p.id}</dd>
+          <dt>Schema / integrity</dt>
+          <dd>
+            v${p.schema_version} ·
+            ${p.integrity_ok ? html`<span style="color:var(--ok)">integrity OK</span>` : html`<span style="color:var(--err)">integrity FAILED</span>`}
+          </dd>
+        </dl>
+        <div class="row">
+          <button type="button" class="grow" ?disabled=${this.busy} @click=${this.onClose}>
+            Close project
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  override render(): TemplateResult {
+    const canUseForms = this.connected && !this.busy;
+    const browseTitle = ipc.isTauri
+      ? "Browse for folder"
+      : "Folder picker is available in the desktop app only";
+    return html`
+      <header>Project</header>
+      <section aria-label="Backend connection">
+        ${this.statusLine()}
+        ${this.connected
+          ? ""
+          : html`<div class="row">
+              <button
+                type="button"
+                class="grow"
+                ?disabled=${this.busy}
+                @click=${this.onRetryConnect}
+              >
+                Retry connection
+              </button>
+            </div>`}
+      </section>
+      ${this.errorBox()} ${this.currentProjectCard()}
+      <section aria-label="Create project">
+        <h3>Create project</h3>
+        <p class="hint">
+          A project is a directory holding <span class="mono">project.sqlite</span> plus
+          artifacts/backups/exports (PLAN App. F.1).
+        </p>
+        <form @submit=${this.onCreate}>
+          <label for="create-dir">Directory</label>
+          <input
+            id="create-dir"
+            class="mono"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="/path/to/project"
+            .value=${this.createDir}
+            ?disabled=${!canUseForms}
+            @input=${(e: Event) => {
+              this.createDir = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <label for="create-name">Project name</label>
+          <input
+            id="create-name"
+            type="text"
+            autocomplete="off"
+            placeholder="My investigation"
+            .value=${this.createName}
+            ?disabled=${!canUseForms}
+            @input=${(e: Event) => {
+              this.createName = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <div class="row">
+            <button
+              type="button"
+              title=${browseTitle}
+              ?disabled=${!ipc.isTauri || this.busy}
+              @click=${() => void this.pickInto("create")}
+            >
+              Browse…
+            </button>
+            <button type="submit" class="primary grow" ?disabled=${!canUseForms}>
+              Create project
+            </button>
+          </div>
+        </form>
+      </section>
+      <section aria-label="Open project">
+        <h3>Open project</h3>
+        <form @submit=${this.onOpen}>
+          <label for="open-dir">Project directory</label>
+          <input
+            id="open-dir"
+            class="mono"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="/path/to/project"
+            .value=${this.openDirValue}
+            ?disabled=${!canUseForms}
+            @input=${(e: Event) => {
+              this.openDirValue = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <div class="row">
+            <button
+              type="button"
+              title=${browseTitle}
+              ?disabled=${!ipc.isTauri || this.busy}
+              @click=${() => void this.pickInto("open")}
+            >
+              Browse…
+            </button>
+            <button type="submit" class="primary grow" ?disabled=${!canUseForms}>
+              Open project
+            </button>
+          </div>
+        </form>
+      </section>
+    `;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "ravel-project-panel": RavelProjectPanel;
+  }
+}

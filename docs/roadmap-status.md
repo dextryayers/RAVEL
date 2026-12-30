@@ -96,7 +96,10 @@ warnings-as-errors, exceptions/RTTI off, hidden visibility — verified
 FNV-1a64, histogram; `ravel_strings.c`: ASCII/UTF-16LE string scan with
 caps + truncation flag) and C++ kernels expanded (BMH all-occurrences
 ≈106× naive Rust, Aho-Corasick ≈12.5× on 1 MiB dev buffers; 20/20 probe
-tests green including under ASan+UBSan).
+tests green including under ASan+UBSan); **NCC-04/05** C++ windowed entropy
++ band classification (mirrors intelligence thresholds) and a relocation-
+invariant structural fingerprint kernel for diff matching (≈3× / ≈1.5× Rust
+references on dev buffers; 23/23 probe tests green incl. sanitizers).
 **Deep-improve sweep:** native sources are real files now — C++ kernels in
 `native/ravel_probe.cpp` and a pure-C CRC-32 kernel in `native/ravel_crc32.c`
 (no Rust-embedded strings; ≈1.5× Rust table reference on 1 MiB dev buffers,

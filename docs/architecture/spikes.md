@@ -151,6 +151,15 @@ C ABI) for heavy byte work, while tiny scalar kernels (SPIKE-8) still belong
 in Rust. Production adoption still requires per-kernel corpus benchmarks on
 the three reference profiles; numbers above are dev-machine evidence only.
 
+Native kernel expansion (PLAN-C-CPP NCC-04/05, executed): C++ windowed
+entropy (sliding histogram, full windows only) with band classification
+matching the intelligence engine thresholds (5.5 / 7.2 bits per byte), and a
+structural fingerprint kernel (domain-tagged FNV-1a64 over token sequence +
+canonicalized edge/string sets; entry addresses deliberately excluded so
+relocation preserves the hash). Dev bench: entropy-windows ≈3× and
+fingerprint ≈1.5× (including wrapper-side concat/sort) vs Rust references.
+23/23 probe tests pass under ASan+UBSan locally.
+
 Native kernel expansion (PLAN-C-CPP NCC-02/03, executed): pure-C
 `ravel_checksums.c` (Adler-32, FNV-1a64, 256-bucket histogram) and
 `ravel_strings.c` (ASCII/UTF-16LE printable-run scan with caller caps +

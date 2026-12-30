@@ -1,20 +1,23 @@
 /**
- * Structural binary diff surface (PHASE-11).
+ * Structural binary diff surface (PLAN-1 PHASE-16).
  *
- * The diff engine is implemented in Rust, but no desktop IPC endpoint exists
- * yet. This panel therefore exposes the workflow and its evidence contract
- * without inventing a comparison result.
+ * Snapshots are built in Rust from each image's candidate functions over
+ * bounded disassembly/detail pages; truncation is reported, never hidden.
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { IpcError, ipc } from "../services/ipc-client.js";
+import type { DiffReportDto } from "../contracts/dto.js";
 import { uiStore } from "../stores/ui-store.js";
 
 @customElement("ravel-diff-panel")
 export class RavelDiffPanel extends LitElement {
   @state() private leftImage = "";
   @state() private rightImage = "";
-  @state() private hasAttempted = false;
+  @state() private report: DiffReportDto | null = null;
+  @state() private loading = false;
+  @state() private errorMessage: string | null = null;
 
   static override styles = css`
     :host {
@@ -144,6 +147,17 @@ export class RavelDiffPanel extends LitElement {
     }
     .checks li span:last-child { color: var(--text-3); font-family: var(--font-mono); }
     .caption { color: var(--text-3); font: var(--fs-xs) var(--font-mono); }
+    .drows { margin: var(--sp-3) 0 0; padding: 0; list-style: none; }
+    .drows li {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-3);
+      padding: 8px 0;
+      border-top: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+    }
+    .drows .changes { color: var(--text-3); text-align: right; }
     @media (max-width: 800px) {
       .wrap { padding: var(--sp-4); }
       .layout { grid-template-columns: 1fr; }
@@ -153,13 +167,78 @@ export class RavelDiffPanel extends LitElement {
     }
   `;
 
-  private requestDiff(): void {
-    this.hasAttempted = true;
-    uiStore.log(
-      "binary.diff",
-      "info",
-      "Diff was not started: desktop IPC endpoint is not connected",
-    );
+  private async requestDiff(): Promise<void> {
+    const left = this.leftImage.trim();
+    const right = this.rightImage.trim();
+    if (left === "" || right === "" || left === right) {
+      return;
+    }
+    this.loading = true;
+    this.errorMessage = null;
+    try {
+      this.report = await ipc.imageDiff(left, right);
+      uiStore.log(
+        "binary.diff",
+        "ok",
+        `${this.report.functions.length} function rows compared (${this.report.algorithm})`,
+      );
+    } catch (error) {
+      this.report = null;
+      this.errorMessage = error instanceof IpcError
+        ? error.api.message
+        : error instanceof Error
+          ? error.message
+          : "The diff could not be prepared.";
+      uiStore.log("binary.diff", "error", this.errorMessage);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private renderDiffResult(): TemplateResult {
+    if (this.loading) {
+      return html`<div class="empty" aria-live="polite"><div><strong>Preparing diff…</strong><p>Building snapshots from bounded disassembly pages.</p></div></div>`;
+    }
+    if (this.errorMessage !== null) {
+      return html`<div class="empty" role="alert"><div><strong>Diff unavailable</strong><p>${this.errorMessage}</p></div></div>`;
+    }
+    if (this.report === null) {
+      return html`
+        <div class="empty" aria-live="polite">
+          <div>
+            <strong>Select two imported images</strong>
+            <p>A result will appear here only after both image snapshots are loaded and the Rust diff service returns a verified report.</p>
+          </div>
+        </div>
+      `;
+    }
+    const counts = new Map<string, number>();
+    for (const row of this.report.functions) {
+      counts.set(row.kind, (counts.get(row.kind) ?? 0) + 1);
+    }
+    const summary = [...counts.entries()].map(([kind, count]) => `${kind}: ${count}`).join(" · ");
+    const shown = this.report.functions.slice(0, 200);
+    return html`
+      <section aria-labelledby="diff-result-title">
+        <h3 id="diff-result-title">Comparison report</h3>
+        <p>${summary || "no function rows"}</p>
+        ${this.report.truncated
+          ? html`<p class="caption" role="status">Source pages were truncated; this comparison is bounded, not complete.</p>`
+          : ""}
+        <ul class="drows">
+          ${shown.map((row) => html`
+            <li>
+              <span class="mono">${row.left_entry_rva ?? "—"} → ${row.right_entry_rva ?? "—"}</span>
+              <span>${row.kind} · ${row.similarity}</span>
+              <span class="changes">${row.changes.join("; ") || "no normalized changes"}</span>
+            </li>
+          `)}
+        </ul>
+        ${this.report.functions.length > shown.length
+          ? html`<p class="caption">Showing ${shown.length} of ${this.report.functions.length} rows.</p>`
+          : ""}
+      </section>
+    `;
   }
 
   override render(): TemplateResult {
@@ -170,7 +249,7 @@ export class RavelDiffPanel extends LitElement {
       ? "Enter both image IDs to prepare a diff."
       : left === right
         ? "Left and right must be different images."
-        : "Ready to prepare. The desktop IPC endpoint is not connected yet, so no result will be fabricated.";
+        : "Ready to prepare a structural comparison from candidate-function snapshots.";
     return html`
       <div class="wrap">
         <header>
@@ -178,7 +257,7 @@ export class RavelDiffPanel extends LitElement {
             <p class="eyebrow">PLAN-1 PHASE-16 · structural analysis</p>
             <h2>Binary diff</h2>
           </div>
-          <span class="badge">No comparison loaded</span>
+          <span class="badge">${this.report !== null ? `${this.report.functions.length} function rows compared` : "No comparison loaded"}</span>
         </header>
         <div class="layout">
           <main class="card">
@@ -201,17 +280,10 @@ export class RavelDiffPanel extends LitElement {
                   @input=${(event: Event) => { this.rightImage = (event.target as HTMLInputElement).value; }}
                 />
               </label>
-              <button type="submit" ?disabled=${!canPrepare} aria-describedby="diff-hint">Prepare diff</button>
+              <button type="submit" ?disabled=${!canPrepare || this.loading} aria-describedby="diff-hint">${this.loading ? "Preparing…" : "Prepare diff"}</button>
             </form>
             <p class="caption" id="diff-hint" role="status">${prepareHint}</p>
-            <div class="empty" aria-live="polite">
-              <div>
-                <strong>${this.hasAttempted ? "Diff backend unavailable" : "Select two imported images"}</strong>
-                <p>${this.hasAttempted
-                  ? "The request was not converted into a result. No function, CFG, similarity, or change claim is available."
-                  : "A result will appear here only after both image snapshots are loaded and the Rust diff service returns a verified report."}</p>
-              </div>
-            </div>
+            ${this.renderDiffResult()}
           </main>
           <aside>
             <section class="card notice">
@@ -221,9 +293,9 @@ export class RavelDiffPanel extends LitElement {
             <section class="card">
               <h3>Planned views</h3>
               <ul class="checks">
-                <li><span>Function changes</span><span>pending</span></li>
-                <li><span>CFG edge changes</span><span>pending</span></li>
-                <li><span>Relocations</span><span>pending</span></li>
+                <li><span>Function changes</span><span>${this.report !== null ? "loaded" : "pending"}</span></li>
+                <li><span>CFG edge changes</span><span>${this.report !== null ? "loaded" : "pending"}</span></li>
+                <li><span>Relocations</span><span>${this.report !== null ? "loaded" : "pending"}</span></li>
                 <li><span>Semantic similarity</span><span>research-only</span></li>
               </ul>
               <p class="caption">No semantic score is fabricated before a corpus-backed implementation exists.</p>

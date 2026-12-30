@@ -8,12 +8,17 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { IpcError, ipc } from "../services/ipc-client.js";
+import type { IntelligenceReportDto } from "../contracts/dto.js";
 import { projectStore, type ProjectState } from "../stores/project-store.js";
 import { uiStore } from "../stores/ui-store.js";
 
 @customElement("ravel-intelligence-panel")
 export class RavelIntelligencePanel extends LitElement {
   @state() private hasAttempted = false;
+  @state() private report: IntelligenceReportDto | null = null;
+  @state() private loading = false;
+  @state() private errorMessage: string | null = null;
   @state() private projectState: ProjectState = projectStore.getState();
   private unsubscribes: Array<() => void> = [];
 
@@ -153,13 +158,74 @@ export class RavelIntelligencePanel extends LitElement {
     }
   `;
 
-  private prepareScan(): void {
+  private async prepareScan(): Promise<void> {
+    const imageId = this.projectState.selectedImageId;
+    if (imageId === null) {
+      return;
+    }
     this.hasAttempted = true;
-    uiStore.log(
-      "binary.intelligence",
-      "info",
-      "Indicator scan was not started: image-analysis IPC endpoint is not connected",
-    );
+    this.loading = true;
+    this.errorMessage = null;
+    try {
+      this.report = await ipc.imageIntelligence(imageId);
+      uiStore.log(
+        "binary.intelligence",
+        "ok",
+        `${this.report.indicators.length} indicators (review required)`,
+      );
+    } catch (error) {
+      this.report = null;
+      this.errorMessage = error instanceof IpcError
+        ? error.api.message
+        : error instanceof Error
+          ? error.message
+          : "The indicator scan could not be prepared.";
+      uiStore.log("binary.intelligence", "error", this.errorMessage);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private renderScanResult(): TemplateResult {
+    if (this.loading) {
+      return html`<div class="empty" aria-live="polite"><div><strong>Scanning…</strong><p>Evaluating bounded names, strings, mnemonics, and sampled section entropy.</p></div></div>`;
+    }
+    if (this.errorMessage !== null) {
+      return html`<div class="empty" role="alert"><div><strong>Scan unavailable</strong><p>${this.errorMessage}</p></div></div>`;
+    }
+    if (this.report === null) {
+      return html`
+        <div class="empty" aria-live="polite">
+          <div>
+            <strong>${this.hasAttempted ? "No indicators to display" : "No indicators to display"}</strong>
+            <p>Open an imported image to run bounded static indicators against real names, strings, sections, and instruction facts.</p>
+          </div>
+        </div>
+      `;
+    }
+    const shown = this.report.indicators.slice(0, 200);
+    return html`
+      <section aria-labelledby="intel-result-title">
+        <h3 id="intel-result-title">Indicators (${this.report.indicators.length})</h3>
+        <p class="caption">${this.report.disclosure}</p>
+        <ul class="taxonomy">
+          ${shown.map((indicator) => html`
+            <li>
+              <strong>${indicator.label}</strong>
+              <span>${indicator.kind} · ${indicator.confidence}</span>
+              <div>${indicator.observation}</div>
+              <div class="caption">Evidence: ${indicator.evidence.map((item) => item.locator).join(", ") || "none"}</div>
+            </li>
+          `)}
+        </ul>
+        ${this.report.indicators.length > shown.length
+          ? html`<p class="caption">Showing ${shown.length} of ${this.report.indicators.length} indicators.</p>`
+          : ""}
+        ${this.report.limitations.length > 0
+          ? html`<p class="caption" role="status">Limitations: ${this.report.limitations.join(" ")}</p>`
+          : ""}
+      </section>
+    `;
   }
 
   override render(): TemplateResult {
@@ -184,21 +250,14 @@ export class RavelIntelligencePanel extends LitElement {
             </div>
             <button
               type="button"
-              ?disabled=${!hasImage}
+              ?disabled=${!hasImage || this.loading}
               aria-describedby="intel-hint"
               @click=${this.prepareScan}
-            >Prepare indicator scan</button>
+            >${this.loading ? "Scanning…" : "Prepare indicator scan"}</button>
             <p class="caption" id="intel-hint" role="status">${hasImage
-              ? "Image selected. The scan endpoint is not connected yet, so no indicators will be fabricated."
+              ? "Image selected. Runs a bounded scan over real facts; indicators always require analyst review."
               : "Select an imported image first; scanning stays unavailable without real image facts."}</p>
-            <div class="empty" aria-live="polite">
-              <div>
-                <strong>${this.hasAttempted ? "Analysis context unavailable" : "No indicators to display"}</strong>
-                <p>${this.hasAttempted
-                  ? "No scan result was produced. Compiler, crypto, packer, anti-analysis, and signature claims remain unassessed."
-                  : "Open an imported image to run bounded static indicators against real names, strings, sections, and instruction facts."}</p>
-              </div>
-            </div>
+            ${this.renderScanResult()}
           </main>
           <aside>
             <section class="card">

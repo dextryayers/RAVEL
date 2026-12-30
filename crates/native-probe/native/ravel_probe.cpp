@@ -4,8 +4,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <new>
 #include <vector>
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#define RAVEL_HAVE_AVX2_RUNTIME 1
+#endif
 
 extern "C" {
 
@@ -139,8 +144,53 @@ int32_t ravel_probe_entropy_milli(const uint8_t* data, uint64_t len, uint32_t* o
     return 0;
 }
 
+uint32_t ravel_probe_has_avx2() {
+#if defined(RAVEL_HAVE_AVX2_RUNTIME)
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("avx2") ? 1u : 0u;
+#else
+    return 0u;
+#endif
+}
+
+#if defined(RAVEL_HAVE_AVX2_RUNTIME)
+__attribute__((target("avx2"))) static int64_t ravel_find_avx2(const uint8_t* haystack,
+                                                               uint64_t hay_len,
+                                                               const uint8_t* needle,
+                                                               uint64_t needle_len) {
+    const uint64_t limit = hay_len - needle_len;
+    const __m256i first = _mm256_set1_epi8(static_cast<char>(needle[0]));
+    const __m256i last = _mm256_set1_epi8(static_cast<char>(needle[needle_len - 1]));
+    uint64_t i = 0;
+    while (i + 32 + needle_len - 1 <= hay_len) {
+        const __m256i block_first = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(haystack + i));
+        const __m256i block_last =
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(haystack + i + needle_len - 1));
+        uint32_t mask = static_cast<uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(block_first, first))) &
+                        static_cast<uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(block_last, last)));
+        while (mask != 0) {
+            const uint64_t bit = static_cast<uint64_t>(__builtin_ctz(mask));
+            const uint64_t pos = i + bit;
+            if (pos <= limit && std::memcmp(haystack + pos, needle, static_cast<size_t>(needle_len)) == 0) {
+                return static_cast<int64_t>(pos);
+            }
+            mask &= mask - 1;
+        }
+        i += 32;
+    }
+    for (; i <= limit; ++i) {
+        if (std::memcmp(haystack + i, needle, static_cast<size_t>(needle_len)) == 0) {
+            return static_cast<int64_t>(i);
+        }
+    }
+    return -1;
+}
+#endif
+
 // Boyer-Moore-Horspool substring search. Returns 0 with *out = first match
 // index, 1 when the needle is absent, or a negative contract error.
+// On x86-64 GCC/Clang builds with runtime AVX2 support, an AVX2 candidate
+// scan answers first (identical semantics); otherwise scalar BMH runs.
 int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
                                    const uint8_t* needle, uint64_t needle_len,
                                    uint64_t* out) {
@@ -157,6 +207,16 @@ int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
     if (needle_len > hay_len) {
         return 1;
     }
+#if defined(RAVEL_HAVE_AVX2_RUNTIME)
+    if (ravel_probe_has_avx2() != 0) {
+        const int64_t found = ravel_find_avx2(haystack, hay_len, needle, needle_len);
+        if (found >= 0) {
+            *out = static_cast<uint64_t>(found);
+            return 0;
+        }
+        return 1;
+    }
+#endif
     uint64_t shift[256];
     for (int b = 0; b < 256; ++b) {
         shift[b] = needle_len;

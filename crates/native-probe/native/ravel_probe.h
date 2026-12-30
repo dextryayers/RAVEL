@@ -116,6 +116,10 @@ int32_t ravel_debug_read_regs(int32_t pid, uint64_t* out_values, uint32_t out_ca
                               uint32_t* out_count);
 int32_t ravel_debug_detach(int32_t pid, int32_t resume);
 
+/* Runtime CPU feature probe for the SIMD dispatch path (1 = AVX2 usable
+ * on this host/compiler combination, 0 otherwise). Stateless. */
+uint32_t ravel_probe_has_avx2(void);
+
 typedef struct ProbeCtx ProbeCtx;
 
 ProbeCtx* ravel_probe_create(void);

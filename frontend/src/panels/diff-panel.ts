@@ -158,6 +158,37 @@ export class RavelDiffPanel extends LitElement {
       header { display: block; }
       .badge { display: inline-block; margin-top: var(--sp-3); }
     }
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    :host { animation: ravel-fade-in var(--dur-normal) var(--ease-out) both; }
+    button, select {
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
+    }
+    button:active:not(:disabled) { transform: scale(0.985); }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select,
+    textarea {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-wash);
+      outline: none;
+    }
+    tbody tr { transition: background var(--dur-fast) var(--ease-out); }
+    tbody tr:hover { background: var(--hover-bg); }
+
   `;
 
   private async requestDiff(): Promise<void> {
@@ -221,7 +252,7 @@ export class RavelDiffPanel extends LitElement {
         <ul class="drows">
           ${shown.map((row) => html`
             <li>
-              <span class="mono">${row.left_entry_rva ?? "—"} → ${row.right_entry_rva ?? "—"}</span>
+              <span class="mono">${row.left_entry_rva ?? "none"} → ${row.right_entry_rva ?? "none"}</span>
               <span>${row.kind} · ${row.similarity}</span>
               <span class="changes">${row.changes.join("; ") || "no normalized changes"}</span>
             </li>

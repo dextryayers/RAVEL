@@ -42,6 +42,47 @@ import "./workspace-view.js";
 
 const LAYOUT_SAVE_DEBOUNCE_MS = 400;
 
+function svgIcon(paths: string): TemplateResult {
+  return html`<svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+    .innerHTML=${paths}
+  ></svg>`;
+}
+
+const ICON_FOLDER = svgIcon(
+  '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+);
+const ICON_CODE = svgIcon(
+  '<path d="M8 8 3.5 12 8 16"/><path d="m16 8 4.5 4L16 16"/><path d="M13.5 5l-3 14"/>',
+);
+const ICON_BRACES = svgIcon(
+  '<path d="M8.5 4.5c-1.8 0-2.5 1-2.5 2.5v3c0 1-.4 1.8-1.2 2 .8.2 1.2 1 1.2 2v3c0 1.5.7 2.5 2.5 2.5M15.5 4.5c1.8 0 2.5 1 2.5 2.5v3c0 1 .4 1.8 1.2 2-.8.2-1.2 1-1.2 2v3c0 1.5-.7 2.5-2.5 2.5"/>',
+);
+const ICON_GRAPH = svgIcon(
+  '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.2 7.2 15.6 7.8M7 8.3l1.3 7M16.4 10.1 11.1 16.3"/>',
+);
+const ICON_TERMINAL = svgIcon(
+  '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M6 9.5 9.5 12 6 14.5"/><path d="M11.5 14.8H17"/>',
+);
+const ICON_SLIDERS = svgIcon(
+  '<path d="M4 6h9M17.5 6H20M4 12h3M11.5 12H20M4 18h11M19.5 18H20"/><circle cx="15" cy="6" r="2"/><circle cx="9.5" cy="12" r="2"/><circle cx="17.5" cy="18" r="2"/>',
+);
+const ICON_ARCHIVE = svgIcon(
+  '<rect x="3.5" y="4" width="17" height="4.5" rx="1"/><path d="M5.5 8.5v9A1.5 1.5 0 0 0 7 19h10a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M10 12.5h4"/>',
+);
+const ICON_SEAL = svgIcon(
+  '<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.5 2.5 4.9-5.1"/>',
+);
+
 interface FocusFormDetail {
   mode: "create" | "open";
 }
@@ -72,6 +113,26 @@ export class RavelApp extends LitElement {
   private appliedLayoutForProjectId: string | null = null;
 
   static override styles = css`
+    @keyframes panel-in {
+      from {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    @keyframes dialog-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -87,12 +148,68 @@ export class RavelApp extends LitElement {
       flex: 1;
       min-height: 0;
     }
+    .rail {
+      width: var(--rail-w);
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 7px;
+      background: var(--bg-1);
+      border-right: 1px solid var(--border);
+    }
+    .rail-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-2);
+      cursor: pointer;
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
+    }
+    .rail-btn:hover {
+      background: var(--bg-2);
+      color: var(--text-1);
+      transform: translateX(1px);
+    }
+    .rail-btn:active {
+      transform: scale(0.94);
+    }
+    .rail-btn[aria-pressed="true"],
+    .rail-btn.active-view {
+      background: var(--accent-wash);
+      border-color: var(--accent-dim);
+      color: var(--accent-strong);
+    }
+    .rail-btn .rail-hex {
+      font: 700 11px var(--font-mono);
+    }
+    .rail-sep {
+      width: 24px;
+      height: 1px;
+      margin: 4px 0;
+      background: var(--border-strong);
+    }
+    .rail-spacer {
+      flex: 1;
+    }
     .left {
       width: var(--left-w);
       flex: none;
       border-right: 1px solid var(--border);
+      background: var(--bg-1);
       min-height: 0;
       display: flex;
+      animation: panel-in var(--dur-normal) var(--ease-out) both;
     }
     .left > * {
       flex: 1;
@@ -112,8 +229,10 @@ export class RavelApp extends LitElement {
       width: var(--right-w);
       flex: none;
       border-left: 1px solid var(--border);
+      background: var(--bg-1);
       min-height: 0;
       display: flex;
+      animation: panel-in var(--dur-normal) var(--ease-out) both;
     }
     .right > * {
       flex: 1;
@@ -123,6 +242,8 @@ export class RavelApp extends LitElement {
       height: var(--bottom-h);
       flex: none;
       display: flex;
+      border-top: 1px solid var(--border);
+      animation: panel-in var(--dur-normal) var(--ease-out) both;
     }
     .bottom > * {
       flex: 1;
@@ -134,12 +255,16 @@ export class RavelApp extends LitElement {
       box-shadow: var(--shadow-dialog);
       background: var(--bg-1);
       color: var(--text-1);
-      padding: var(--sp-4);
-      max-width: 440px;
+      padding: var(--sp-5);
+      max-width: 460px;
       width: calc(100vw - 48px);
     }
+    dialog[open] {
+      animation: dialog-in var(--dur-normal) var(--ease-spring) both;
+    }
     dialog::backdrop {
-      background: rgb(0 0 0 / 45%);
+      background: rgb(2 4 10 / 55%);
+      backdrop-filter: blur(2px);
     }
     dialog h2 {
       margin: 0 0 var(--sp-3);
@@ -223,6 +348,18 @@ export class RavelApp extends LitElement {
     if (this.layoutSaveTimer !== undefined) {
       window.clearTimeout(this.layoutSaveTimer);
     }
+  }
+
+  private toggleExplorer(): void {
+    workspaceStore.setExplorerOpen(!this.workspaceState.explorerOpen);
+  }
+
+  private toggleInspector(): void {
+    workspaceStore.setInspectorOpen(!this.workspaceState.inspectorOpen);
+  }
+
+  private toggleConsole(): void {
+    workspaceStore.setConsoleOpen(!this.workspaceState.consoleOpen);
   }
 
   private onProjectStateChanged(s: ProjectState): void {
@@ -406,6 +543,77 @@ export class RavelApp extends LitElement {
         .workspaceState=${this.workspaceState}
       ></ravel-topbar>
       <div class="main" style=${workspaceStyle}>
+        <div class="rail" role="toolbar" aria-label="Workspace panels" aria-orientation="vertical">
+          <button
+            type="button"
+            class="rail-btn"
+            aria-pressed=${this.workspaceState.explorerOpen ? "true" : "false"}
+            aria-label="Toggle explorer panel"
+            title="Explorer"
+            @click=${this.toggleExplorer}
+          >${ICON_FOLDER}</button>
+          <span class="rail-sep" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.activeView === "assembly" ? "active-view" : ""}"
+            aria-label="Open assembly view"
+            title="Assembly (Ctrl+1)"
+            @click=${() => workspaceStore.openView("assembly")}
+          >${ICON_CODE}</button>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.activeView === "pseudocode" ? "active-view" : ""}"
+            aria-label="Open pseudocode view"
+            title="Pseudocode (Ctrl+2)"
+            @click=${() => workspaceStore.openView("pseudocode")}
+          >${ICON_BRACES}</button>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.activeView === "hex" ? "active-view" : ""}"
+            aria-label="Open hex view"
+            title="Hex (Ctrl+3)"
+            @click=${() => workspaceStore.openView("hex")}
+          ><span class="rail-hex" aria-hidden="true">0x</span></button>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.activeView === "graph" ? "active-view" : ""}"
+            aria-label="Open graph view"
+            title="Graph (Ctrl+4)"
+            @click=${() => workspaceStore.openView("graph")}
+          >${ICON_GRAPH}</button>
+          <span class="rail-spacer"></span>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.activeView === "evidence" ? "active-view" : ""}"
+            aria-label="Open evidence cabinet"
+            title="Evidence cabinet"
+            @click=${() => workspaceStore.openView("evidence")}
+          >${ICON_ARCHIVE}</button>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.activeView === "release" ? "active-view" : ""}"
+            aria-label="Open release center"
+            title="Release center"
+            @click=${() => workspaceStore.openView("release")}
+          >${ICON_SEAL}</button>
+          <span class="rail-sep" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="rail-btn"
+            aria-pressed=${this.workspaceState.inspectorOpen ? "true" : "false"}
+            aria-label="Toggle inspector panel"
+            title="Inspector"
+            @click=${this.toggleInspector}
+          >${ICON_SLIDERS}</button>
+          <button
+            type="button"
+            class="rail-btn"
+            aria-pressed=${this.workspaceState.consoleOpen ? "true" : "false"}
+            aria-label="Toggle console panel"
+            title="Console"
+            @click=${this.toggleConsole}
+          >${ICON_TERMINAL}</button>
+        </div>
         ${this.workspaceState.explorerOpen
           ? html`<div class="left"><ravel-project-panel></ravel-project-panel></div>`
           : ""}
@@ -447,8 +655,8 @@ export class RavelApp extends LitElement {
           </tr>
         </table>
         <p style="color:var(--text-2);font-size:var(--fs-sm)">
-          Only shortcuts listed here are implemented in this build — the
-          full App. I.3 map arrives with the workspace (PHASE-06).
+          Only shortcuts listed here are implemented in this build. The
+          full shortcut map arrives with the workspace.
         </p>
         <button type="button" @click=${this.closeHelp}>Close</button>
       </dialog>

@@ -28,6 +28,16 @@ export class RavelCommandPalette extends LitElement {
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
+    @keyframes palette-in {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
     :host { display: contents; }
     dialog {
       width: min(560px, calc(100vw - 32px));
@@ -39,7 +49,8 @@ export class RavelCommandPalette extends LitElement {
       color: var(--text-1);
       box-shadow: var(--shadow-dialog);
     }
-    dialog::backdrop { background: rgb(0 0 0 / 45%); }
+    dialog[open] { animation: palette-in var(--dur-normal) var(--ease-spring) both; }
+    dialog::backdrop { background: rgb(2 4 10 / 55%); backdrop-filter: blur(2px); }
     .search {
       display: flex;
       align-items: center;
@@ -73,10 +84,20 @@ export class RavelCommandPalette extends LitElement {
       text-align: left;
       cursor: pointer;
     }
+    button {
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
+    }
     button:hover, button:focus-visible, button.selected {
       border-color: var(--accent-dim);
       background: var(--bg-2);
       outline: none;
+    }
+    button.selected {
+      box-shadow: inset 3px 0 0 var(--accent);
+      background: var(--active-bg);
     }
     .label { font-weight: 600; }
     .hint { color: var(--text-3); font: var(--fs-xs) var(--font-mono); }

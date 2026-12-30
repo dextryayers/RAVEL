@@ -1,0 +1,73 @@
+name: Native fuzz nightly
+
+# PHASE-18.02.001 campaign: scheduled (not per-push) fuzzing of the native
+# probe kernels. Two independent legs:
+#   1. libFuzzer + ASan/UBSan over the real C/C++ kernel sources via
+#      crates/native-probe/fuzz/fuzz_probe.cpp (checked-in corpus seeds
+#      include the fixed dominator-buffer regression input).
+#   2. Scaled deterministic seeded smoke (RAVEL_FUZZ_CASES/RAVEL_FUZZ_SEED)
+#      through the Rust wrappers, so the campaign also covers the FFI
+#      translation layer the harness bypasses.
+# A crash in either leg fails the run and uploads the artifact for triage.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  libfuzzer:
+    name: libFuzzer campaign (ASan/UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build fuzz harness (clang, fuzzer+address+undefined)
+        run: |
+          clang++ -std=c++17 -g -O1 -fno-exceptions -fno-rtti \
+            -fno-omit-frame-pointer \
+            -fsanitize=fuzzer,address,undefined \
+            -Icrates/native-probe/native \
+            crates/native-probe/fuzz/fuzz_probe.cpp \
+            crates/native-probe/native/ravel_probe.cpp \
+            crates/native-probe/native/ravel_graph.cpp \
+            crates/native-probe/native/ravel_crc32.c \
+            crates/native-probe/native/ravel_checksums.c \
+            crates/native-probe/native/ravel_strings.c \
+            -o /tmp/ravel-fuzz-harness
+
+      - name: Run 120s fuzz campaign
+        run: |
+          mkdir -p /tmp/ravel-fuzz-out
+          /tmp/ravel-fuzz-harness crates/native-probe/fuzz/corpus /tmp/ravel-fuzz-out \
+            -max_total_time=120 -rss_limit_mb=2048
+
+      - name: Upload crash artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-fuzz-crashes
+          path: |
+            crash-*
+            /tmp/ravel-fuzz-out
+          if-no-files-found: ignore
+
+  seeded-campaign:
+    name: Seeded native campaign (20k cases)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.85.1 (pinned toolchain)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85.1"
+
+      - name: Run scaled seeded fuzz-smoke
+        env:
+          RAVEL_FUZZ_CASES: "20000"
+          RAVEL_FUZZ_SEED: "20261231"
+        run: cargo test -p native-probe --lib seeded_fuzz --locked -- --nocapture

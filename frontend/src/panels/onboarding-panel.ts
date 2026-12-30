@@ -38,6 +38,16 @@ export class RavelOnboardingPanel extends LitElement {
   private unsubscribe: (() => void) | null = null;
 
   static override styles = css`
+    @keyframes rise {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
     :host {
       display: block;
       height: 100%;
@@ -47,13 +57,41 @@ export class RavelOnboardingPanel extends LitElement {
       background: var(--bg-0);
       color: var(--text-1);
     }
-    .wrap { padding: var(--sp-3); }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: var(--sp-8) var(--sp-6);
+    }
+    .rise { animation: rise var(--dur-slow) var(--ease-out) both; }
+    .d1 { animation-delay: 60ms; }
+    .d2 { animation-delay: 140ms; }
+    .d3 { animation-delay: 220ms; }
     header {
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       gap: var(--sp-4);
-      margin-bottom: var(--sp-5);
+      margin-bottom: var(--sp-6);
+    }
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-3);
+    }
+    .brand-logo {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-card);
+    }
+    .brand-sub {
+      color: var(--accent-2);
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      margin-top: 3px;
     }
     h2, h3 { margin: 0; }
     h2 { font-size: var(--fs-title); }
@@ -74,13 +112,28 @@ export class RavelOnboardingPanel extends LitElement {
     }
     .card {
       border: 1px solid var(--border);
-      border-radius: var(--r-dialog);
+      border-radius: var(--r-panel);
       background: var(--bg-1);
-      padding: var(--sp-4);
+      padding: var(--sp-5);
+      transition:
+        transform var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out);
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-card);
     }
     .card + .card { margin-top: var(--sp-4); }
     .card p { margin: var(--sp-2) 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.55; }
-    .rail { border-left: 3px solid var(--warn); background: var(--accent-wash); padding: var(--sp-3); }
+    .rail {
+      border: 1px solid var(--accent-dim);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--r-control);
+      background: var(--accent-wash);
+      padding: var(--sp-4);
+    }
     .steps { display: grid; gap: var(--sp-3); margin-top: var(--sp-4); }
     .fact {
       display: grid;
@@ -102,10 +155,22 @@ export class RavelOnboardingPanel extends LitElement {
       padding: 0 var(--sp-3);
       cursor: pointer;
       font-weight: 600;
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
     }
-    button:hover:not(:disabled) { border-color: var(--accent-dim); background: var(--accent-wash); }
+    button:hover:not(:disabled) { border-color: var(--accent-dim); background: var(--bg-3); transform: translateY(-1px); }
+    button:active:not(:disabled) { transform: scale(0.98); }
     button:focus-visible, input:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
     button:disabled { cursor: not-allowed; opacity: .55; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--on-accent);
+      box-shadow: 0 6px 20px rgb(139 124 255 / 35%);
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
     form { display: grid; gap: var(--sp-3); margin-top: var(--sp-4); }
     label { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; }
     input {
@@ -116,6 +181,16 @@ export class RavelOnboardingPanel extends LitElement {
       color: var(--text-1);
       padding: 0 var(--sp-3);
       font: var(--fs-sm) var(--font-mono);
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-wash);
+      background: var(--bg-2);
+      outline: none;
     }
     .error { border-left: 3px solid var(--err); background: var(--bg-2); padding: var(--sp-3); }
     .error p { margin: 4px 0 0; }
@@ -254,9 +329,13 @@ export class RavelOnboardingPanel extends LitElement {
     const canUseBackend = this.backendAvailable && !this.busy;
     return html`
       <div class="wrap" aria-busy=${this.loading || this.busy ? "true" : "false"}>
-        <header>
-          <div>
-            <h2>Set up your workspace</h2>
+        <header class="rise">
+          <div class="brand-lockup">
+            <img class="brand-logo" src="/logo.png" alt="" width="46" height="46" />
+            <div>
+              <h2>Set up your workspace</h2>
+              <div class="brand-sub">RAVEL · First run</div>
+            </div>
           </div>
           <span class="badge">${this.loading ? "checking backend" : this.backendAvailable ? "backend connected" : "backend unavailable"}</span>
         </header>
@@ -273,7 +352,7 @@ export class RavelOnboardingPanel extends LitElement {
 
         <div class="layout">
           <main>
-            <section class="card">
+            <section class="card rise d1">
               <div class="rail">
                 <h3>Start with a project</h3>
                 <p>
@@ -339,7 +418,7 @@ export class RavelOnboardingPanel extends LitElement {
                         placeholder="Analysis project"
                       />
                     </label>
-                    <button type="submit" ?disabled=${this.busy}>
+                    <button type="submit" class="primary" ?disabled=${this.busy}>
                       ${this.busy ? "Creating…" : "Create and open"}
                     </button>
                   </form>
@@ -348,7 +427,7 @@ export class RavelOnboardingPanel extends LitElement {
           </main>
 
           <aside>
-            <section class="card">
+            <section class="card rise d2">
               <h3>Optional AI provider</h3>
               <p>
                 Provider setup is <span class="mono">not_assessed</span> by this
@@ -360,7 +439,7 @@ export class RavelOnboardingPanel extends LitElement {
                 </button>
               </div>
             </section>
-            <section class="card">
+            <section class="card rise d3">
               <h3>Sample project</h3>
               <p>
                 No bundled sample is attached to this build, so the sample

@@ -89,6 +89,30 @@ extern "C" {
         out_written: *mut u64,
         out_truncated: *mut i32,
     ) -> i32;
+    fn ravel_probe_find_substring_all(
+        haystack: *const u8,
+        hay_len: u64,
+        needle: *const u8,
+        needle_len: u64,
+        out_offsets: *mut u64,
+        out_cap: u64,
+        out_written: *mut u64,
+        out_truncated: *mut i32,
+    ) -> i32;
+    fn ravel_probe_aho_corasick(
+        haystack: *const u8,
+        hay_len: u64,
+        patterns_concat: *const u8,
+        patterns_len: u64,
+        pattern_offsets: *const u64,
+        pattern_lens: *const u64,
+        pattern_count: u64,
+        out_offsets: *mut u64,
+        out_pattern_idx: *mut u64,
+        out_cap: u64,
+        out_written: *mut u64,
+        out_truncated: *mut i32,
+    ) -> i32;
     fn ravel_probe_find_substring(
         haystack: *const u8,
         hay_len: u64,
@@ -348,6 +372,109 @@ pub fn probe_find_substring(haystack: &[u8], needle: &[u8]) -> Result<Option<u64
     }
 }
 
+/// Maximum match results one search wrapper call will allocate for.
+pub const MAX_MATCH_RESULTS: usize = 100_000;
+/// Maximum patterns accepted by the Aho-Corasick wrapper.
+pub const MAX_AC_PATTERNS: usize = 256;
+/// Maximum total pattern bytes accepted by the Aho-Corasick wrapper.
+pub const MAX_AC_PATTERN_BYTES: usize = 8192;
+
+fn validate_match_cap(max_results: usize) -> Result<u64, ProbeError> {
+    if max_results == 0 || max_results > MAX_MATCH_RESULTS {
+        return Err(ProbeError::InvalidArgument);
+    }
+    Ok(u64::try_from(max_results).unwrap_or(u64::MAX))
+}
+
+/// All occurrences of `needle` in `haystack` (overlapping included), plus
+/// a truncation flag when more existed than `max_results`.
+pub fn probe_find_substring_all(
+    haystack: &[u8],
+    needle: &[u8],
+    max_results: usize,
+) -> Result<(Vec<u64>, bool), ProbeError> {
+    if needle.is_empty() {
+        return Err(ProbeError::InvalidArgument);
+    }
+    let cap = validate_match_cap(max_results)?;
+    let mut offsets = vec![0u64; max_results];
+    let mut written: u64 = 0;
+    let mut truncated: i32 = 0;
+    // SAFETY: buffers sized by validated caps; native side checks nulls.
+    let code = unsafe {
+        ravel_probe_find_substring_all(
+            slice_ptr(haystack),
+            slice_len(haystack),
+            slice_ptr(needle),
+            slice_len(needle),
+            offsets.as_mut_ptr(),
+            cap,
+            &mut written,
+            &mut truncated,
+        )
+    };
+    map_code(code)?;
+    let written = usize::try_from(written).unwrap_or(0).min(max_results);
+    offsets.truncate(written);
+    Ok((offsets, truncated != 0))
+}
+
+/// Multi-pattern scan (Aho-Corasick on the native side): returns
+/// (offset, pattern index) hits in scan order, plus truncation flag.
+pub fn probe_aho_corasick(
+    haystack: &[u8],
+    patterns: &[&[u8]],
+    max_results: usize,
+) -> Result<(Vec<(u64, u64)>, bool), ProbeError> {
+    let cap = validate_match_cap(max_results)?;
+    if patterns.is_empty() || patterns.len() > MAX_AC_PATTERNS {
+        return Err(ProbeError::InvalidArgument);
+    }
+    let mut concat: Vec<u8> = Vec::new();
+    let mut offsets: Vec<u64> = Vec::with_capacity(patterns.len());
+    let mut lens: Vec<u64> = Vec::with_capacity(patterns.len());
+    for pattern in patterns {
+        if pattern.is_empty() {
+            return Err(ProbeError::InvalidArgument);
+        }
+        offsets.push(u64::try_from(concat.len()).unwrap_or(u64::MAX));
+        lens.push(u64::try_from(pattern.len()).unwrap_or(u64::MAX));
+        concat.extend_from_slice(pattern);
+        if concat.len() > MAX_AC_PATTERN_BYTES {
+            return Err(ProbeError::InvalidArgument);
+        }
+    }
+    let mut out_offsets = vec![0u64; max_results];
+    let mut out_idx = vec![0u64; max_results];
+    let mut written: u64 = 0;
+    let mut truncated: i32 = 0;
+    // SAFETY: all buffers sized by validated caps; native side revalidates
+    // pattern shapes before building the automaton.
+    let code = unsafe {
+        ravel_probe_aho_corasick(
+            slice_ptr(haystack),
+            slice_len(haystack),
+            slice_ptr(&concat),
+            slice_len(&concat),
+            offsets.as_ptr(),
+            lens.as_ptr(),
+            u64::try_from(patterns.len()).unwrap_or(u64::MAX),
+            out_offsets.as_mut_ptr(),
+            out_idx.as_mut_ptr(),
+            cap,
+            &mut written,
+            &mut truncated,
+        )
+    };
+    map_code(code)?;
+    let written = usize::try_from(written).unwrap_or(0).min(max_results);
+    let mut hits = Vec::with_capacity(written);
+    for index in 0..written {
+        hits.push((out_offsets[index], out_idx[index]));
+    }
+    Ok((hits, truncated != 0))
+}
+
 /// Opaque native context (PHASE-04.02 handle façade pattern).
 #[repr(C)]
 struct ProbeContextRaw {
@@ -581,6 +708,53 @@ mod tests {
         let (hits, truncated) = probe_utf16le_strings(&data, 4, 16).expect("utf16 scan");
         assert!(!truncated);
         assert_eq!(hits, vec![(2, 5)]);
+    }
+
+    #[test]
+    fn find_substring_all_reports_overlaps_and_truncation() {
+        assert_eq!(
+            probe_find_substring_all(b"ababab", b"ab", 16),
+            Ok((vec![0, 2, 4], false))
+        );
+        assert_eq!(
+            probe_find_substring_all(b"aaaa", b"aa", 16),
+            Ok((vec![0, 1, 2], false))
+        );
+        assert_eq!(probe_find_substring_all(b"abc", b"z", 16), Ok((vec![], false)));
+        assert_eq!(
+            probe_find_substring_all(b"ababab", b"ab", 2),
+            Ok((vec![0, 2], true))
+        );
+        assert_eq!(probe_find_substring_all(b"abc", b"", 16), Err(ProbeError::InvalidArgument));
+    }
+
+    #[test]
+    fn aho_corasick_matches_all_patterns() {
+        let (hits, truncated) =
+            probe_aho_corasick(b"ravel native ravel", &[b"ravel", b"native", b"ve"], 64)
+                .expect("ac scan");
+        assert!(!truncated);
+        let mut sorted = hits.clone();
+        sorted.sort();
+        // (offset, pattern index): ravel@0, ve@2, native@6, ve@10, ravel@13, ve@15
+        assert_eq!(sorted, vec![(0, 0), (2, 2), (6, 1), (10, 2), (13, 0), (15, 2)]);
+    }
+
+    #[test]
+    fn aho_corasick_rejects_invalid_pattern_sets() {
+        assert_eq!(
+            probe_aho_corasick(b"abc", &[], 16),
+            Err(ProbeError::InvalidArgument)
+        );
+        assert_eq!(
+            probe_aho_corasick(b"abc", &[b""], 16),
+            Err(ProbeError::InvalidArgument)
+        );
+        let oversized = vec![b'x'; MAX_AC_PATTERN_BYTES + 1];
+        assert_eq!(
+            probe_aho_corasick(b"abc", &[oversized.as_slice()], 16),
+            Err(ProbeError::InvalidArgument)
+        );
     }
 
     #[test]

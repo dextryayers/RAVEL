@@ -71,6 +71,29 @@ fn rust_histogram(bytes: &[u8]) -> [u64; 256] {
     counts
 }
 
+fn rust_find_all(haystack: &[u8], needle: &[u8]) -> Vec<u64> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return Vec::new();
+    }
+    haystack
+        .windows(needle.len())
+        .enumerate()
+        .filter(|(_, window)| *window == needle)
+        .map(|(index, _)| index as u64)
+        .collect()
+}
+
+fn rust_ac_naive(haystack: &[u8], patterns: &[&[u8]]) -> Vec<(u64, u64)> {
+    let mut hits = Vec::new();
+    for (pattern_idx, pattern) in patterns.iter().enumerate() {
+        for offset in rust_find_all(haystack, pattern) {
+            hits.push((offset, pattern_idx as u64));
+        }
+    }
+    hits.sort();
+    hits
+}
+
 fn rust_find(haystack: &[u8], needle: &[u8]) -> Option<u64> {
     if needle.is_empty() {
         return Some(0);
@@ -208,5 +231,45 @@ fn main() {
         assert_eq!(got, expected_hist);
     }
     println!("rust   histogram (1 MiB) x{BIG_ITERS}: {:.2} ms", ms(start));
+
+    const SMALL_ITERS: usize = 50;
+    let expected_all = rust_find_all(&big, needle);
+    let start = Instant::now();
+    for _ in 0..SMALL_ITERS {
+        let (got, truncated) =
+            native_probe::probe_find_substring_all(black_box(&big), black_box(needle), 1024)
+                .expect("native find all");
+        assert_eq!(got, expected_all);
+        assert!(!truncated);
+    }
+    println!("native find-all (1 MiB, BMH) x{SMALL_ITERS}: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..SMALL_ITERS {
+        let got = black_box(rust_find_all(black_box(&big), black_box(needle)));
+        assert_eq!(got, expected_all);
+    }
+    println!("rust   find-all (1 MiB, naive windows) x{SMALL_ITERS}: {:.2} ms", ms(start));
+
+    let patterns: [&[u8]; 3] = [b"RAVEL-ANCHOR-PATTERN", b"ANCHOR", b"PATTERN"];
+    let expected_ac = rust_ac_naive(&big, &patterns);
+    let start = Instant::now();
+    for _ in 0..SMALL_ITERS {
+        let (got, truncated) =
+            native_probe::probe_aho_corasick(black_box(&big), &patterns, 4096)
+                .expect("native ac");
+        let mut sorted = got.clone();
+        sorted.sort();
+        assert_eq!(sorted, expected_ac);
+        assert!(!truncated);
+    }
+    println!("native aho-corasick (1 MiB, 3 patterns) x{SMALL_ITERS}: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..SMALL_ITERS {
+        let got = black_box(rust_ac_naive(black_box(&big), &patterns));
+        assert_eq!(got, expected_ac);
+    }
+    println!("rust   ac-naive (1 MiB, 3 patterns) x{SMALL_ITERS}: {:.2} ms", ms(start));
     println!("ffi bench OK");
 }

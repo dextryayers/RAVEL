@@ -68,6 +68,25 @@ int32_t ravel_probe_aho_corasick(const uint8_t* haystack, uint64_t hay_len,
                                  uint64_t out_cap, uint64_t* out_written,
                                  int32_t* out_truncated);
 
+/* Windowed entropy (stateless): full windows only, starts at 0, stride,
+ * 2*stride, ... while start + window <= len. Class bands: <5500 milli =
+ * low, <7200 = medium, >=7200 = high (mirrors the intelligence engine). */
+int32_t ravel_probe_entropy_windows(const uint8_t* data, uint64_t len, uint64_t window,
+                                    uint64_t stride, uint32_t* out_milli, uint64_t out_cap,
+                                    uint64_t* out_written, int32_t* out_truncated);
+uint32_t ravel_probe_entropy_class(uint32_t milli);
+/* Structural fingerprint (stateless): FNV-1a64 over domain-tagged token
+ * sequence (order-sensitive), edge list and string list as provided —
+ * canonical ordering (sorted/deduped) is the caller's contract, verified
+ * against their reference implementation in tests. Lengths must sum
+ * exactly to the concat lengths or the call returns -5. */
+int32_t ravel_probe_structural_fingerprint(const uint8_t* tokens_concat, uint64_t tokens_len,
+                                           const uint64_t* token_lens, uint64_t token_count,
+                                           const uint32_t* edges, uint64_t edge_count,
+                                           const uint8_t* strings_concat, uint64_t strings_len,
+                                           const uint64_t* string_lens, uint64_t string_count,
+                                           uint64_t* out);
+
 typedef struct ProbeCtx ProbeCtx;
 
 ProbeCtx* ravel_probe_create(void);

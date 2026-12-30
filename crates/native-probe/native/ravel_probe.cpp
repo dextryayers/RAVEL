@@ -350,4 +350,167 @@ int32_t ravel_probe_aho_corasick(const uint8_t* haystack, uint64_t hay_len,
     return 0;
 }
 
+int32_t ravel_probe_entropy_windows(const uint8_t* data, uint64_t len, uint64_t window,
+                                    uint64_t stride, uint32_t* out_milli, uint64_t out_cap,
+                                    uint64_t* out_written, int32_t* out_truncated) {
+    if (out_milli == nullptr || out_written == nullptr || out_truncated == nullptr) {
+        return -1;
+    }
+    if (len > 0 && data == nullptr) {
+        return -2;
+    }
+    if (window == 0 || stride == 0 || out_cap == 0) {
+        return -5;
+    }
+    *out_written = 0;
+    *out_truncated = 0;
+    if (len < window) {
+        return 0;
+    }
+    uint64_t counts[256] = {};
+    for (uint64_t i = 0; i < window; ++i) {
+        counts[data[i]] += 1;
+    }
+    uint64_t written = 0;
+    int32_t truncated = 0;
+    for (uint64_t start = 0;; start += stride) {
+        double entropy = 0.0;
+        for (int b = 0; b < 256; ++b) {
+            if (counts[b] == 0) {
+                continue;
+            }
+            const double p = static_cast<double>(counts[b]) / static_cast<double>(window);
+            entropy -= p * (std::log(p) / std::log(2.0));
+        }
+        long rounded = std::lround(entropy * 1000.0);
+        if (rounded < 0) {
+            rounded = 0;
+        }
+        if (rounded > 8000) {
+            rounded = 8000;
+        }
+        if (written < out_cap) {
+            out_milli[written] = static_cast<uint32_t>(rounded);
+            written += 1;
+        } else {
+            truncated = 1;
+            break;
+        }
+        const uint64_t next = start + stride;
+        if (next + window > len) {
+            break;
+        }
+        if (stride >= window) {
+            for (int b = 0; b < 256; ++b) {
+                counts[b] = 0;
+            }
+            for (uint64_t i = next; i < next + window; ++i) {
+                counts[data[i]] += 1;
+            }
+        } else {
+            for (uint64_t i = start; i < next; ++i) {
+                counts[data[i]] -= 1;
+            }
+            for (uint64_t i = start + window; i < next + window; ++i) {
+                counts[data[i]] += 1;
+            }
+        }
+    }
+    *out_written = written;
+    *out_truncated = truncated;
+    return 0;
+}
+
+uint32_t ravel_probe_entropy_class(uint32_t milli) {
+    // Bands mirror the intelligence engine: >= 7.2 bits/byte is the
+    // high-entropy packer signal threshold; below 5.5 is low.
+    if (milli >= 7200) {
+        return 2;
+    }
+    if (milli >= 5500) {
+        return 1;
+    }
+    return 0;
+}
+
+namespace {
+
+inline void fnv_mix_byte(uint64_t& hash, uint8_t byte) {
+    hash ^= static_cast<uint64_t>(byte);
+    hash *= 1099511628211ull;
+}
+
+inline void fnv_mix_u64(uint64_t& hash, uint64_t value) {
+    for (int i = 0; i < 8; ++i) {
+        fnv_mix_byte(hash, static_cast<uint8_t>((value >> (8 * i)) & 0xFFu));
+    }
+}
+
+}  // namespace
+
+int32_t ravel_probe_structural_fingerprint(const uint8_t* tokens_concat, uint64_t tokens_len,
+                                           const uint64_t* token_lens, uint64_t token_count,
+                                           const uint32_t* edges, uint64_t edge_count,
+                                           const uint8_t* strings_concat, uint64_t strings_len,
+                                           const uint64_t* string_lens, uint64_t string_count,
+                                           uint64_t* out) {
+    if (out == nullptr) {
+        return -1;
+    }
+    if ((tokens_len > 0 && tokens_concat == nullptr) ||
+        (strings_len > 0 && strings_concat == nullptr) ||
+        (token_count > 0 && token_lens == nullptr) ||
+        (edge_count > 0 && edges == nullptr) ||
+        (string_count > 0 && string_lens == nullptr)) {
+        return -2;
+    }
+    uint64_t token_bytes = 0;
+    for (uint64_t i = 0; i < token_count; ++i) {
+        token_bytes += token_lens[i];
+        if (token_bytes > tokens_len) {
+            return -5;
+        }
+    }
+    if (token_bytes != tokens_len) {
+        return -5;
+    }
+    uint64_t string_bytes = 0;
+    for (uint64_t i = 0; i < string_count; ++i) {
+        string_bytes += string_lens[i];
+        if (string_bytes > strings_len) {
+            return -5;
+        }
+    }
+    if (string_bytes != strings_len) {
+        return -5;
+    }
+    uint64_t hash = 14695981039346656037ull;
+    fnv_mix_byte(hash, static_cast<uint8_t>('T'));
+    uint64_t offset = 0;
+    for (uint64_t i = 0; i < token_count; ++i) {
+        fnv_mix_u64(hash, token_lens[i]);
+        for (uint64_t k = 0; k < token_lens[i]; ++k) {
+            fnv_mix_byte(hash, tokens_concat[offset + k]);
+        }
+        offset += token_lens[i];
+    }
+    fnv_mix_byte(hash, static_cast<uint8_t>('E'));
+    fnv_mix_u64(hash, edge_count);
+    for (uint64_t i = 0; i < edge_count; ++i) {
+        fnv_mix_u64(hash, static_cast<uint64_t>(edges[i * 2]));
+        fnv_mix_u64(hash, static_cast<uint64_t>(edges[i * 2 + 1]));
+    }
+    fnv_mix_byte(hash, static_cast<uint8_t>('S'));
+    offset = 0;
+    for (uint64_t i = 0; i < string_count; ++i) {
+        fnv_mix_u64(hash, string_lens[i]);
+        for (uint64_t k = 0; k < string_lens[i]; ++k) {
+            fnv_mix_byte(hash, strings_concat[offset + k]);
+        }
+        offset += string_lens[i];
+    }
+    *out = hash;
+    return 0;
+}
+
 }  // extern "C"

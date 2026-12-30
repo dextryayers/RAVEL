@@ -131,14 +131,15 @@ export class RavelApp extends LitElement {
     dialog {
       border: 1px solid var(--border-strong);
       border-radius: var(--r-dialog);
+      box-shadow: var(--shadow-dialog);
       background: var(--bg-1);
       color: var(--text-1);
-      padding: var(--sp-6);
+      padding: var(--sp-4);
       max-width: 440px;
       width: calc(100vw - 48px);
     }
     dialog::backdrop {
-      background: rgb(0 0 0 / 55%);
+      background: rgb(0 0 0 / 45%);
     }
     dialog h2 {
       margin: 0 0 var(--sp-3);

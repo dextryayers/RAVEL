@@ -47,7 +47,7 @@ export class RavelWorkspaceView extends LitElement {
     .tabs {
       display: flex;
       align-items: stretch;
-      min-height: 38px;
+      min-height: var(--tab-h);
       overflow-x: auto;
       border-bottom: 1px solid var(--border);
       background: var(--bg-1);
@@ -63,9 +63,9 @@ export class RavelWorkspaceView extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: var(--sp-2);
-      min-width: 116px;
-      min-height: 38px;
-      padding: 0 var(--sp-3);
+      min-width: 104px;
+      min-height: var(--tab-h);
+      padding: 0 var(--sp-2);
       border: 0;
       border-bottom: 2px solid transparent;
       background: transparent;
@@ -86,14 +86,12 @@ export class RavelWorkspaceView extends LitElement {
     }
     .icon {
       display: inline-grid;
-      width: 18px;
-      height: 18px;
+      min-width: 16px;
+      height: 16px;
       place-items: center;
-      border: 1px solid currentColor;
-      border-radius: 4px;
       color: var(--accent);
-      font: 9px var(--font-mono);
-      opacity: .85;
+      font: 10px var(--font-mono);
+      opacity: .75;
     }
     .label { overflow: hidden; text-overflow: ellipsis; }
     .close {

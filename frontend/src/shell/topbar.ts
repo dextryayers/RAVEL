@@ -75,7 +75,7 @@ export class RavelTopbar extends LitElement {
       height: 22px;
       padding: 0 var(--sp-2);
       border: 1px solid var(--border);
-      border-radius: 11px;
+      border-radius: var(--r-control);
       background: var(--bg-2);
       color: var(--text-2);
       font-size: var(--fs-xs);

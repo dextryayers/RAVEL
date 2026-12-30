@@ -23,3 +23,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+# libFuzzer generated corpus units (checked-in seeds use named files)
+crates/native-probe/fuzz/corpus/[0-9a-f][0-9a-f][0-9a-f]*
+!crates/native-probe/fuzz/corpus/seed-ravel
+!crates/native-probe/fuzz/corpus/crash-dominator-buffer-regression
+crash-*

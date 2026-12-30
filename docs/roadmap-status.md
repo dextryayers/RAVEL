@@ -136,6 +136,18 @@ truncation-safe), diff exact-matching uses a native fingerprint hash index
 example plugin manifests (`examples/plugins/{format,analysis,ui-panel}-demo`)
 validate and stage through the policy host with approval intersection proven
 by test — guest execution remains honestly unclaimed;
+**PHASE-18/19/20 hardening:** scheduled native fuzz campaign
+(`.github/workflows/native-fuzz-nightly.yml`: clang libFuzzer+ASan/UBSan
+harness over the real kernel sources plus a 20 000-case env-scaled seeded
+run — local evidence: 283 121 runs/45 s clean after the campaign itself
+caught and fixed an under-sized dominator buffer in the harness, regression
+seed kept in `crates/native-probe/fuzz/corpus/`), a native SBOM completeness
+gate in CI (`scripts/check_native_sbom.py`: every first-party TU listed,
+no unverified licence on shipped rows; first-party licence still undeclared
+at root and warned, not hidden), and a seeded-secret support-bundle drill
+proving secrets planted in content are redacted and secrets planted in path
+labels now fail closed. Signed packages, installer clean-room matrices, and
+first CI nightly runs remain unclaimed;
 and a first-party Linux ptrace helper (`ravel_debug_linux.cpp`: attach,
 16-register read, detach) behind the consent-gated Rust wrapper — proven
 against a real child process standalone and in the 28-test probe suite

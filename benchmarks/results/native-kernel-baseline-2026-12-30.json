@@ -1,0 +1,30 @@
+{
+  "recorded_at": "2026-12-30",
+  "phase": "PLAN-C-CPP NCC-13.01 baseline (NOT ratified budgets; ratification requires the three reference profiles in PLAN-1 PHASE-18)",
+  "profile": "dev-machine release profile (cargo bench -p native-probe); do not quote as CI budgets",
+  "environment": {
+    "os": "Linux x86_64 (dev workstation)",
+    "rustc": "1.85.1"
+  },
+  "harness": "crates/native-probe/benches/ffi.rs (custom harness, no criterion)",
+  "kernels": [
+    {"kernel": "sum_i64", "input": "1024 i64", "iterations": 2000, "native_ms": 1.06, "rust_ms": 0.16, "verdict": "native loses (FFI-bound scalar kernel; keep in Rust)"},
+    {"kernel": "fnv1a32", "input": "4096 B", "iterations": 2000, "native_ms": 7.73, "rust_ms": 7.75, "verdict": "parity"},
+    {"kernel": "entropy_milli", "input": "1 MiB", "iterations": 200, "native_ms": 92.39, "rust_ms": 72.92, "verdict": "native slower in release (earlier debug-profile win does not ratify)"},
+    {"kernel": "find_substring_bmh", "input": "1 MiB, needle near end", "iterations": 200, "native_ms": 33.09, "rust_ms": 660.24, "verdict": "native wins ~20x vs naive windows reference"},
+    {"kernel": "crc32_c", "input": "1 MiB", "iterations": 200, "native_ms": 405.05, "rust_ms": 395.98, "verdict": "parity with Rust table reference"},
+    {"kernel": "adler32_c", "input": "1 MiB", "iterations": 200, "native_ms": 50.92, "rust_ms": 54.97, "verdict": "parity (native ~1.1x)"},
+    {"kernel": "byte_histogram_c", "input": "1 MiB", "iterations": 200, "native_ms": 89.97, "rust_ms": 72.54, "verdict": "native slower in release"},
+    {"kernel": "find_substring_all_bmh", "input": "1 MiB", "iterations": 50, "native_ms": 8.44, "rust_ms": 150.34, "verdict": "native wins ~18x vs naive windows reference"},
+    {"kernel": "aho_corasick", "input": "1 MiB, 3 patterns", "iterations": 50, "native_ms": 137.53, "rust_ms": 446.32, "verdict": "native wins ~3.2x vs naive per-pattern reference"},
+    {"kernel": "entropy_windows", "input": "1 MiB, 4 KiB windows", "iterations": 50, "native_ms": 41.89, "rust_ms": 38.48, "verdict": "parity (native ~1.1x slower)"},
+    {"kernel": "structural_fingerprint", "input": "512 tokens, 511 edges, 128 strings", "iterations": 2000, "native_ms": 38.64, "rust_ms": 32.11, "verdict": "native slower incl. wrapper concat/sort per call"},
+    {"kernel": "fold_constants", "input": "10k ops", "iterations": 200, "native_ms": 37.83, "rust_ms": 4.95, "verdict": "native loses ~7.6x at per-call granularity (wrapper transpose); adoption gated on zero-copy columnar input"},
+    {"kernel": "dominators", "input": "chain graph, 2000 nodes", "iterations": 20, "native_ms": 124.68, "rust_ms": 2435.55, "verdict": "native wins ~19.5x vs naive Rust set reference"}
+  ],
+  "notes": [
+    "Release-profile numbers supersede earlier debug-profile comparisons for ratification purposes; debug builds made the Rust references artificially slow.",
+    "Clear native wins are pattern search (BMH single/all, Aho-Corasick) and dominators. Simple byte loops are at parity or slower natively in release and stay in Rust unless a named corpus on a reference profile says otherwise.",
+    "Budgets are ratified only from multi-run medians on the three reference profiles (PLAN-C-CPP NCC-13.01 / PLAN-1 PHASE-18); this file records the dev baseline and per-kernel verdicts."
+  ]
+}

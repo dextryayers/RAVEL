@@ -56,6 +56,10 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo bench -p project-store --locked
 
+      - name: Native kernel bench smoke (Linux)
+        if: runner.os == 'Linux'
+        run: cargo bench -p native-probe --locked
+
       - name: Set up Python for boundary check
         uses: actions/setup-python@v5
         with:

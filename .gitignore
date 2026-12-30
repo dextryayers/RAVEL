@@ -13,6 +13,8 @@ backups/
 exports/
 # Flatpak / local
 .flatpak-builder/
+# Python (client library tests)
+__pycache__/
 # Editors / OS
 .vscode/
 .idea/

@@ -108,6 +108,12 @@ incl. sanitizers, after fixing a fixpoint oscillation bug);
 **NCC-08/09** decoder roles decided with verified upstream licences
 (ADR-0016: Capstone BSD-3, Frida wxWindows/LGPL-family; Rust decoders stay
 primary, differential test extended to fixture `.text` at ≥90% agreement)
+**NCC-10/11** Python automation shipped as a stdlib-only MCP sidecar
+client (`python/ravel_client.py`, ADR-0017: subprocess over PyO3 for
+isolation/reuse/packaging), with domain helpers for all 8 tools, a
+matching parity table (`docs/architecture/mcp-python-parity.md`), tests
+in CI, and a live smoke proven against the real `ravel-mcp` binary
+(initialize + exact tool registry + spec `inputSchema` 4096 cap);
 and a first-party Linux ptrace helper (`ravel_debug_linux.cpp`: attach,
 16-register read, detach) behind the consent-gated Rust wrapper — proven
 against a real child process standalone and in the 28-test probe suite

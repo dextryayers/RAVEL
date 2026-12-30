@@ -1052,6 +1052,216 @@ impl AppServices {
         })
     }
 
+    /// Bounded static intelligence scan over real image facts (names,
+    /// strings, mnemonics, sampled section entropy). Indicators are
+    /// observations for analyst review, never verdicts.
+    pub fn image_intelligence(
+        &self,
+        image_id: &str,
+    ) -> Result<binary_intelligence::IntelligenceReport, ApiError> {
+        let detail = self.image_detail(image_id)?;
+        let mut limitations: Vec<String> = Vec::new();
+        let (mnemonics, disasm_truncated) =
+            match self.disassemble(DisassembleRequest {
+                image_id: image_id.to_string(),
+                mode: "recursive".into(),
+                thumb: false,
+            }) {
+                Ok(disasm) => (
+                    disasm
+                        .instructions
+                        .iter()
+                        .map(|instruction| instruction.mnemonic.clone())
+                        .collect::<Vec<_>>(),
+                    disasm.truncated || disasm.instructions_truncated,
+                ),
+                Err(error) => {
+                    limitations.push(format!(
+                        "Disassembly was unavailable for this scan: {}",
+                        error.message
+                    ));
+                    (Vec::new(), false)
+                }
+            };
+        let mut names: Vec<String> = Vec::new();
+        for symbol in &detail.symbols {
+            names.push(symbol.name.clone());
+            if let Some(demangled) = &symbol.demangled {
+                names.push(demangled.clone());
+            }
+        }
+        let mut sampled_entropy = false;
+        let mut sections = Vec::new();
+        for section in detail.sections.iter().take(256) {
+            let entropy = if section.file_size > 0 {
+                let length = u32::try_from(section.file_size.min(MAX_HEX_WINDOW_BYTES as u64))
+                    .unwrap_or(MAX_HEX_WINDOW_BYTES);
+                self.image_bytes_window(&ImageBytesWindowRequest {
+                    image_id: image_id.to_string(),
+                    rva: section.rva.clone(),
+                    length,
+                })
+                .ok()
+                .and_then(|window| {
+                    if window.bytes.is_empty() {
+                        None
+                    } else {
+                        Some(shannon_entropy(&window.bytes))
+                    }
+                })
+            } else {
+                None
+            };
+            if entropy.is_some() {
+                sampled_entropy = true;
+            }
+            sections.push(binary_intelligence::SectionSignal {
+                name: section.name.clone(),
+                entropy,
+                executable: section.executable,
+            });
+        }
+        let input = binary_intelligence::IntelligenceInput {
+            image_id: detail.image.id.clone(),
+            names: clamp_intel_items(names),
+            mnemonics: clamp_intel_items(mnemonics),
+            strings: clamp_intel_items(
+                detail.strings.iter().map(|item| item.text.clone()).collect(),
+            ),
+            sections,
+        };
+        let mut report = binary_intelligence::IndicatorEngine::new()
+            .scan(&input)
+            .map_err(|error| bad_request(&error.to_string()))?;
+        if sampled_entropy {
+            limitations.push(
+                "Section entropy was sampled from at most the first 4096 bytes of each section."
+                    .into(),
+            );
+        }
+        if detail.symbols_truncated || detail.strings_truncated || disasm_truncated {
+            limitations.push(
+                "Source pages were bounded or truncated; the scan covers supplied facts only."
+                    .into(),
+            );
+        }
+        report.limitations.extend(limitations);
+        Ok(report)
+    }
+
+    /// Structural diff between two images' candidate functions, built from
+    /// real disassembly/detail facts. Truncation of any source page is
+    /// carried into the report instead of being hidden.
+    pub fn image_diff(
+        &self,
+        left_image_id: &str,
+        right_image_id: &str,
+    ) -> Result<binary_diff::DiffReport, ApiError> {
+        let (left, left_truncated) = self.diff_snapshot(left_image_id)?;
+        let (right, right_truncated) = self.diff_snapshot(right_image_id)?;
+        let mut report = binary_diff::DiffEngine
+            .compare(&left, &right)
+            .map_err(|error| bad_request(&error.to_string()))?;
+        report.truncated = left_truncated || right_truncated;
+        Ok(report)
+    }
+
+    fn diff_snapshot(
+        &self,
+        image_id: &str,
+    ) -> Result<(binary_diff::BinarySnapshot, bool), ApiError> {
+        let detail = self.image_detail(image_id)?;
+        let disasm = self.disassemble(DisassembleRequest {
+            image_id: image_id.to_string(),
+            mode: "recursive".into(),
+            thumb: false,
+        })?;
+        let mut truncated = disasm.truncated
+            || disasm.instructions_truncated
+            || disasm.blocks_truncated
+            || detail.strings_truncated;
+        let parse = |value: &str| {
+            u64::from_str_radix(value.trim().trim_start_matches("0x"), 16).ok()
+        };
+        let strings: Vec<(u64, String)> = detail
+            .strings
+            .iter()
+            .filter_map(|item| parse(&item.rva).map(|rva| (rva, item.text.clone())))
+            .collect();
+        let mut functions = Vec::new();
+        for candidate in &disasm.candidates {
+            let Some(entry) = parse(&candidate.entry_rva) else {
+                continue;
+            };
+            let end = candidate
+                .end_rva
+                .as_deref()
+                .and_then(parse)
+                .unwrap_or(u64::MAX);
+            let in_range = |rva: u64| rva >= entry && rva < end;
+            let mut tokens: Vec<String> = Vec::new();
+            let mut call_targets: Vec<String> = Vec::new();
+            for instruction in &disasm.instructions {
+                let Some(rva) = parse(&instruction.rva) else {
+                    continue;
+                };
+                if !in_range(rva) {
+                    continue;
+                }
+                if tokens.len() < binary_diff::MAX_FINGERPRINT_TOKENS {
+                    tokens.push(instruction.mnemonic.clone());
+                } else {
+                    truncated = true;
+                }
+                if instruction.flow == "call" {
+                    if let Some(target) = &instruction.branch_target {
+                        call_targets.push(target.clone());
+                    }
+                }
+            }
+            let blocks: Vec<&BlockDto> = disasm
+                .blocks
+                .iter()
+                .filter(|block| parse(&block.start_rva).is_some_and(in_range))
+                .collect();
+            let local_index: std::collections::BTreeMap<String, usize> = blocks
+                .iter()
+                .enumerate()
+                .map(|(index, block)| (block.start_rva.clone(), index))
+                .collect();
+            let mut cfg_edges = Vec::new();
+            for (from, block) in blocks.iter().enumerate() {
+                for successor in &block.successors {
+                    if let Some(to) = local_index.get(successor) {
+                        cfg_edges.push((from as u32, *to as u32));
+                    }
+                }
+            }
+            let string_refs: Vec<String> = strings
+                .iter()
+                .filter(|(rva, _)| in_range(*rva))
+                .map(|(_, text)| truncate_bytes(text, binary_diff::MAX_REF_BYTES))
+                .collect();
+            functions.push(binary_diff::FunctionSnapshot {
+                function_id: format!("fn:{entry:#x}"),
+                entry_rva: hex_addr(entry),
+                name: candidate.name.clone(),
+                instruction_tokens: tokens,
+                cfg_edges,
+                string_refs,
+                call_targets,
+            });
+        }
+        Ok((
+            binary_diff::BinarySnapshot {
+                image_id: detail.image.id.clone(),
+                sha256: Some(detail.image.sha256.clone()),
+                functions,
+            },
+            truncated,
+        ))
+    }
+
     /// Current release evidence snapshot.
     ///
     /// No artifact repository or signing verifier is injected into this facade
@@ -1379,6 +1589,45 @@ fn parse_u64_flexible(s: &str) -> Result<u64, ApiError> {
     value.map_err(|_| bad_request(&format!("raw_base {s:?} is not a valid integer")))
 }
 
+fn truncate_bytes(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value[..end].to_owned()
+}
+
+fn clamp_intel_items(items: Vec<String>) -> Vec<String> {
+    items
+        .into_iter()
+        .take(binary_intelligence::MAX_INPUT_ITEMS)
+        .map(|item| truncate_bytes(&item, binary_intelligence::MAX_INPUT_STRING_BYTES))
+        .collect()
+}
+
+fn shannon_entropy(bytes: &[u8]) -> f32 {
+    if bytes.is_empty() {
+        return 0.0;
+    }
+    let mut counts = [0u64; 256];
+    for byte in bytes {
+        counts[usize::from(*byte)] += 1;
+    }
+    let len = bytes.len() as f64;
+    let entropy: f64 = counts
+        .iter()
+        .filter(|count| **count > 0)
+        .map(|count| {
+            let p = *count as f64 / len;
+            -p * p.log2()
+        })
+        .sum();
+    entropy as f32
+}
+
 fn no_project_error() -> ApiError {
     ApiError::from(RavelError::NotFound {
         what: "open project",
@@ -1615,6 +1864,57 @@ mod tests {
             .expect_err("missing image");
         assert_eq!(missing.code.as_str(), "NOT_FOUND");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn imported_hello(tag: &str) -> (AppServices, String) {
+        let dir = temp_dir(tag);
+        let mut svc = AppServices::new();
+        svc.create_project(CreateProjectRequest {
+            dir: dir.to_string_lossy().into_owned(),
+            name: format!("{tag}-demo"),
+        })
+        .expect("create");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/bin/hello-elf");
+        let imported = svc
+            .import_binary(ImportBinaryRequest {
+                path: fixture.to_string_lossy().into_owned(),
+                raw_base: None,
+                raw_arch: None,
+            })
+            .expect("import");
+        (svc, imported[0].id.clone())
+    }
+
+    #[test]
+    fn intelligence_scan_uses_real_image_facts() {
+        let (svc, image_id) = imported_hello("intel");
+        let report = svc.image_intelligence(&image_id).expect("intelligence");
+        assert_eq!(report.image_id, image_id);
+        assert!(report.disclosure.contains("not malware"));
+        assert!(report
+            .indicators
+            .iter()
+            .all(|indicator| indicator.requires_analyst_review));
+        assert!(report
+            .limitations
+            .iter()
+            .any(|note| note.contains("sampled") || note.contains("bounded") || note.contains("truncated")),
+            "limitations must disclose sampling/bounds: {:?}", report.limitations);
+    }
+
+    #[test]
+    fn diff_of_image_against_itself_is_all_unchanged() {
+        let (svc, image_id) = imported_hello("imgdiff");
+        let report = svc.image_diff(&image_id, &image_id).expect("diff");
+        assert_eq!(report.left_image_id, image_id);
+        assert_eq!(report.right_image_id, image_id);
+        assert_eq!(report.algorithm, "structural-cfg-v1");
+        assert!(!report.functions.is_empty(), "candidates must become diff rows");
+        assert!(report
+            .functions
+            .iter()
+            .all(|diff| diff.kind == binary_diff::FunctionChangeKind::Unchanged));
     }
 
     #[test]

@@ -4,7 +4,11 @@
 //! aggregates only named samples and never fabricates a zero or percentage.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Minimum compatible samples before a budget may pass or fail (PHASE-18
+/// ratification: single runs are tracked warnings, never verdicts).
+pub const MIN_SAMPLES_PER_BUDGET: usize = 3;
 
 /// One explicit performance budget.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -113,6 +117,15 @@ impl PerformanceReport {
         for measurement in measurements {
             measurement.validate()?;
         }
+        let mut identities = BTreeSet::new();
+        for budget in budgets {
+            if !identities.insert((budget.metric.clone(), budget.unit.clone())) {
+                return Err(PerformanceError::Invalid(format!(
+                    "duplicate budget for {} ({})",
+                    budget.metric, budget.unit
+                )));
+            }
+        }
         let mut groups: BTreeMap<(&str, &str), Vec<f64>> = BTreeMap::new();
         for measurement in measurements {
             if let Some(value) = measurement.value {
@@ -127,7 +140,14 @@ impl PerformanceReport {
             .map(|budget| {
                 let values = groups.get(&(budget.metric.as_str(), budget.unit.as_str()));
                 let observed = values.and_then(|values| percentile(values, 95));
+                let count = values.map_or(0, Vec::len);
                 let (status, detail) = match observed {
+                    Some(_) if count < MIN_SAMPLES_PER_BUDGET => (
+                        BudgetStatus::Unavailable,
+                        format!(
+                            "insufficient samples: {count} < {MIN_SAMPLES_PER_BUDGET} required to ratify this budget"
+                        ),
+                    ),
                     Some(value) if value <= budget.max_value => (
                         BudgetStatus::Passed,
                         format!("p95 {:.3} {} <= budget {:.3} {}", value, budget.unit, budget.max_value, budget.unit),
@@ -220,7 +240,11 @@ mod tests {
     fn evaluates_pass_and_exceeded_budgets_from_real_samples() {
         let report = PerformanceReport::evaluate(
             &[budget("disassembly", 20.0)],
-            &[measurement("disassembly", 12.0), measurement("disassembly", 24.0)],
+            &[
+                measurement("disassembly", 12.0),
+                measurement("disassembly", 24.0),
+                measurement("disassembly", 10.0),
+            ],
             false,
         )
         .expect("report");
@@ -234,6 +258,37 @@ mod tests {
             .expect("report");
         assert_eq!(report.results[0].status, BudgetStatus::Unavailable);
         assert_eq!(report.results[0].observed, None);
+    }
+
+    #[test]
+    fn single_sample_cannot_ratify_a_budget() {
+        let one = PerformanceReport::evaluate(
+            &[budget("disassembly", 20.0)],
+            &[measurement("disassembly", 1.0)],
+            false,
+        )
+        .expect("report");
+        assert_eq!(one.results[0].status, BudgetStatus::Unavailable);
+        assert_eq!(one.results[0].sample_count, 1);
+        assert!(one.results[0].detail.contains("3"), "{}", one.results[0].detail);
+
+        let two = PerformanceReport::evaluate(
+            &[budget("disassembly", 20.0)],
+            &[measurement("disassembly", 1.0), measurement("disassembly", 2.0)],
+            false,
+        )
+        .expect("report");
+        assert_eq!(two.results[0].status, BudgetStatus::Unavailable);
+    }
+
+    #[test]
+    fn duplicate_budgets_are_rejected() {
+        let result = PerformanceReport::evaluate(
+            &[budget("disassembly", 20.0), budget("disassembly", 30.0)],
+            &[measurement("disassembly", 1.0)],
+            false,
+        );
+        assert!(result.is_err());
     }
 
     #[test]

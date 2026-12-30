@@ -2837,6 +2837,8 @@ dependencies = [
  "ai-agents",
  "app-core",
  "app-services",
+ "binary-diff",
+ "binary-intelligence",
  "mcp-protocol",
  "mcp-server",
  "serde",

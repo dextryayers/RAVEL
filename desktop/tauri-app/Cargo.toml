@@ -29,6 +29,8 @@ app-services = { path = "../../crates/app-services" }
 ai-agents = { path = "../../crates/ai-agents" }
 mcp-protocol = { path = "../../crates/mcp-protocol" }
 mcp-server = { path = "../../crates/mcp-server" }
+binary-diff = { path = "../../crates/binary-diff" }
+binary-intelligence = { path = "../../crates/binary-intelligence" }
 telemetry = { path = "../../crates/telemetry" }
 
 [build-dependencies]

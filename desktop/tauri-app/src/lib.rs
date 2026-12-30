@@ -85,6 +85,25 @@ fn image_bytes_window(
     lock(&state)?.backend_mut().image_bytes_window(&request)
 }
 
+/// Bounded static intelligence scan over one image's real facts.
+#[tauri::command]
+fn image_intelligence(
+    state: State<'_, AppState>,
+    image_id: String,
+) -> Result<binary_intelligence::IntelligenceReport, ApiError> {
+    lock(&state)?.backend_mut().image_intelligence(&image_id)
+}
+
+/// Structural diff between two images' candidate functions.
+#[tauri::command]
+fn image_diff(
+    state: State<'_, AppState>,
+    left_image_id: String,
+    right_image_id: String,
+) -> Result<binary_diff::DiffReport, ApiError> {
+    lock(&state)?.backend_mut().image_diff(&left_image_id, &right_image_id)
+}
+
 /// Load and integrity-verify a saved case bundle by case id.
 #[tauri::command]
 fn load_case_bundle(
@@ -274,7 +293,9 @@ pub fn run_with_services(services: AppServices) {
             case_bundle_preview,
             save_case_bundle,
             load_case_bundle,
-            image_bytes_window
+            image_bytes_window,
+            image_intelligence,
+            image_diff
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

@@ -1,5 +1,5 @@
 /**
- * Evidence-backed binary intelligence surface (PHASE-11).
+ * Evidence-backed binary intelligence surface (PLAN-1 PHASE-16).
  *
  * Indicators are deliberately presented as observations with limitations.
  * This panel never turns a static signal into a malware, packer, or algorithm
@@ -8,11 +8,29 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { projectStore, type ProjectState } from "../stores/project-store.js";
 import { uiStore } from "../stores/ui-store.js";
 
 @customElement("ravel-intelligence-panel")
 export class RavelIntelligencePanel extends LitElement {
   @state() private hasAttempted = false;
+  @state() private projectState: ProjectState = projectStore.getState();
+  private unsubscribes: Array<() => void> = [];
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.unsubscribes.push(
+      projectStore.subscribe((state) => {
+        this.projectState = state;
+      }),
+    );
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    for (const unsubscribe of this.unsubscribes) unsubscribe();
+    this.unsubscribes = [];
+  }
 
   static override styles = css`
     :host {
@@ -101,7 +119,8 @@ export class RavelIntelligencePanel extends LitElement {
       cursor: pointer;
       font-weight: 600;
     }
-    button:hover { border-color: var(--accent-dim); background: var(--accent-wash); }
+    button:hover:not(:disabled) { border-color: var(--accent-dim); background: var(--accent-wash); }
+    button:disabled { cursor: not-allowed; opacity: .55; }
     .empty {
       display: grid;
       place-items: center;
@@ -144,14 +163,15 @@ export class RavelIntelligencePanel extends LitElement {
   }
 
   override render(): TemplateResult {
+    const hasImage = this.projectState.selectedImageId !== null;
     return html`
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">Phase 11 · evidence intelligence</p>
+            <p class="eyebrow">PLAN-1 PHASE-16 · evidence intelligence</p>
             <h2>Indicators & signatures</h2>
           </div>
-          <span class="badge">No image context</span>
+          <span class="badge">${hasImage ? "Image context selected" : "No image context"}</span>
         </header>
         <div class="layout">
           <main class="card">
@@ -162,7 +182,15 @@ export class RavelIntelligencePanel extends LitElement {
                 <p>Static signals retain their locator, rationale, confidence band, and limitations. They require analyst review.</p>
               </div>
             </div>
-            <button type="button" @click=${this.prepareScan}>Prepare indicator scan</button>
+            <button
+              type="button"
+              ?disabled=${!hasImage}
+              aria-describedby="intel-hint"
+              @click=${this.prepareScan}
+            >Prepare indicator scan</button>
+            <p class="caption" id="intel-hint" role="status">${hasImage
+              ? "Image selected. The scan endpoint is not connected yet, so no indicators will be fabricated."
+              : "Select an imported image first; scanning stays unavailable without real image facts."}</p>
             <div class="empty" aria-live="polite">
               <div>
                 <strong>${this.hasAttempted ? "Analysis context unavailable" : "No indicators to display"}</strong>

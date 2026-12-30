@@ -111,7 +111,8 @@ export class RavelDiffPanel extends LitElement {
       font-weight: 600;
       white-space: nowrap;
     }
-    button:hover { border-color: var(--accent-dim); background: var(--accent-wash); }
+    button:hover:not(:disabled) { border-color: var(--accent-dim); background: var(--accent-wash); }
+    button:disabled { cursor: not-allowed; opacity: .55; }
     .empty {
       display: grid;
       place-items: center;
@@ -162,11 +163,19 @@ export class RavelDiffPanel extends LitElement {
   }
 
   override render(): TemplateResult {
+    const left = this.leftImage.trim();
+    const right = this.rightImage.trim();
+    const canPrepare = left !== "" && right !== "" && left !== right;
+    const prepareHint = left === "" || right === ""
+      ? "Enter both image IDs to prepare a diff."
+      : left === right
+        ? "Left and right must be different images."
+        : "Ready to prepare. The desktop IPC endpoint is not connected yet, so no result will be fabricated.";
     return html`
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">Phase 11 · structural analysis</p>
+            <p class="eyebrow">PLAN-1 PHASE-16 · structural analysis</p>
             <h2>Binary diff</h2>
           </div>
           <span class="badge">No comparison loaded</span>
@@ -175,7 +184,7 @@ export class RavelDiffPanel extends LitElement {
           <main class="card">
             <h3>Compare analysis snapshots</h3>
             <p>Function matching uses entry RVA first, then exact bounded fingerprints. CFG changes are reported as structural observations, never as semantic equivalence.</p>
-            <div class="form">
+            <form class="form" @submit=${(event: Event) => { event.preventDefault(); if (canPrepare) this.requestDiff(); }}>
               <label>Left image ID
                 <input
                   aria-label="Left image ID"
@@ -192,8 +201,9 @@ export class RavelDiffPanel extends LitElement {
                   @input=${(event: Event) => { this.rightImage = (event.target as HTMLInputElement).value; }}
                 />
               </label>
-              <button type="button" @click=${this.requestDiff}>Prepare diff</button>
-            </div>
+              <button type="submit" ?disabled=${!canPrepare} aria-describedby="diff-hint">Prepare diff</button>
+            </form>
+            <p class="caption" id="diff-hint" role="status">${prepareHint}</p>
             <div class="empty" aria-live="polite">
               <div>
                 <strong>${this.hasAttempted ? "Diff backend unavailable" : "Select two imported images"}</strong>

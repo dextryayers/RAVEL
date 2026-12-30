@@ -16,6 +16,13 @@ pub enum ProbeError {
     Overflow,
     /// A required context handle was null.
     NullContext,
+    /// Native ABI version does not match the wrapper's expected version.
+    AbiMismatch {
+        /// Version the wrapper was built against.
+        expected: u32,
+        /// Version reported by the native side.
+        found: u32,
+    },
     /// Native side returned an unmapped error code.
     Native(i32),
 }
@@ -27,6 +34,9 @@ impl std::fmt::Display for ProbeError {
             Self::NullInput => formatter.write_str("native probe input buffer is null"),
             Self::Overflow => formatter.write_str("native probe result overflow"),
             Self::NullContext => formatter.write_str("native probe context is null"),
+            Self::AbiMismatch { expected, found } => {
+                write!(formatter, "native probe ABI version {found} does not match expected {expected}")
+            }
             Self::Native(code) => write!(formatter, "native probe failed with code {code}"),
         }
     }
@@ -72,6 +82,22 @@ fn map_code(code: i32) -> Result<(), ProbeError> {
         -3 => Err(ProbeError::Overflow),
         -4 => Err(ProbeError::NullContext),
         other => Err(ProbeError::Native(other)),
+    }
+}
+
+/// ABI version this wrapper was built against (PLAN-C-CPP NCC-01.04).
+pub const EXPECTED_ABI_VERSION: u32 = 1;
+
+/// Fail closed unless the native side reports [`EXPECTED_ABI_VERSION`].
+pub fn verify_abi() -> Result<(), ProbeError> {
+    let found = abi_version();
+    if found == EXPECTED_ABI_VERSION {
+        Ok(())
+    } else {
+        Err(ProbeError::AbiMismatch {
+            expected: EXPECTED_ABI_VERSION,
+            found,
+        })
     }
 }
 
@@ -326,6 +352,33 @@ mod tests {
             probe_crc32(b"The quick brown fox jumps over the lazy dog"),
             Ok(0x414F_A339)
         );
+    }
+
+    #[test]
+    fn abi_version_gate_accepts_current_version() {
+        assert_eq!(EXPECTED_ABI_VERSION, abi_version());
+        assert_eq!(verify_abi(), Ok(()));
+    }
+
+    #[test]
+    fn stateless_kernels_are_safe_under_concurrency() {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..50 {
+                        assert_eq!(probe_entropy_milli(b"ab"), Ok(1000));
+                        assert_eq!(probe_crc32(b"123456789"), Ok(0xCBF4_3926));
+                        assert_eq!(
+                            probe_find_substring(b"hello ravel world", b"ravel"),
+                            Ok(Some(6))
+                        );
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("worker thread");
+        }
     }
 
     #[test]

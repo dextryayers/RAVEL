@@ -1,6 +1,17 @@
 #pragma once
 
-/* RAVEL native probe C ABI (ADR-0013 seam spike).
+/* RAVEL native probe C ABI v1 (ADR-0013 seam; contract per PLAN-C-CPP.md
+ * NCC-01):
+ *  - Stateless functions (sum/fnv1a32/entropy/crc32/find_substring) are
+ *    pure: safe to call concurrently from any thread, no globals, no
+ *    allocation. Results are deterministic across calls and platforms.
+ *  - Context functions (create/destroy/context_*) own one ProbeCtx:
+ *    a context must be used by one thread at a time and destroyed
+ *    exactly once; failed calls (-1..-4) do not mutate the context.
+ *  - ravel_probe_find_substring additionally returns 1 = needle absent
+ *    (not an error); every other function returns 0 on success.
+ *  - Callers must check abi_version() via the Rust wrapper's verify_abi()
+ *    gate before relying on this surface.
  *
  * Plain C linkage only: no STL types, no exceptions, no ownership across
  * the boundary. Buffers are described by (pointer, length) pairs; output

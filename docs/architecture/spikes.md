@@ -151,6 +151,18 @@ C ABI) for heavy byte work, while tiny scalar kernels (SPIKE-8) still belong
 in Rust. Production adoption still requires per-kernel corpus benchmarks on
 the three reference profiles; numbers above are dev-machine evidence only.
 
+Release-profile correction (PLAN-C-CPP NCC-13.01): when the full bench ran
+under `cargo bench` (release), several earlier debug-profile "wins"
+evaporated — entropy, histogram, entropy-windows, fingerprint, crc32 and
+adler32 are at parity or slower natively in release, while pattern search
+(BMH single ~20×, find-all ~18×, Aho-Corasick ~3.2×) and dominators (~19.5×)
+remain clear native wins. The ratifiable record is
+`benchmarks/results/native-kernel-baseline-2026-12-30.json`; simple byte
+loops stay in Rust unless a reference-profile corpus proves otherwise.
+Native AI inference engines were researched (ADR-0018: ONNX Runtime and
+llama.cpp are both MIT upstream) and adoption deferred — no named task,
+model provenance, or eval evidence yet.
+
 Native kernel expansion (PLAN-C-CPP NCC-06/07, executed): C++ constant
 folding mirroring `decompiler_native::simplify_value` width masking, plus a
 graph engine TU (`ravel_graph.cpp`): sorted/deduped CSR build, iterative

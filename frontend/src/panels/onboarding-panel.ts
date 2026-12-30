@@ -47,7 +47,7 @@ export class RavelOnboardingPanel extends LitElement {
       background: var(--bg-0);
       color: var(--text-1);
     }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: var(--sp-6); }
+    .wrap { padding: var(--sp-3); }
     header {
       display: flex;
       justify-content: space-between;
@@ -63,8 +63,8 @@ export class RavelOnboardingPanel extends LitElement {
       text-transform: uppercase;
     }
     h2, h3 { margin: 0; }
-    h2 { font-size: 18px; }
-    h3 { font-size: 13px; }
+    h2 { font-size: var(--fs-title); }
+    h3 { font-size: var(--fs-sm); font-weight: 600; }
     .badge {
       border: 1px solid var(--border);
       border-radius: 999px;

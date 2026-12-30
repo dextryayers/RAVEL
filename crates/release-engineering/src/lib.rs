@@ -10,6 +10,12 @@ use std::fmt;
 
 /// Maximum accepted artifact size in a release record.
 pub const MAX_ARTIFACT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Maximum support-bundle entries a caller may configure.
+pub const MAX_SUPPORT_ENTRIES: usize = 10_000;
+/// Maximum support-bundle bytes a caller may configure.
+pub const MAX_SUPPORT_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum redaction tokens accepted for support/case exports.
+pub const MAX_REDACTION_TOKENS: usize = 1024;
 
 /// Release distribution channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,9 +273,28 @@ impl ReleaseCandidate {
         let mut reasons = Vec::new();
         let mut approved = true;
         let gates = self.gates.clone();
+        if gates.is_empty() {
+            approved = false;
+            reasons.push("no release gates supplied".into());
+        }
+        let mut seen_gate_ids = std::collections::BTreeSet::new();
         for gate in &gates {
+            if !seen_gate_ids.insert(gate.id.clone()) {
+                approved = false;
+                reasons.push(format!("duplicate gate id {}", gate.id));
+                continue;
+            }
             match gate.status {
-                GateStatus::Passed => reasons.push(format!("{} passed", gate.id)),
+                GateStatus::Passed => {
+                    if gate.evidence.iter().any(|item| !item.trim().is_empty()) {
+                        reasons.push(format!("{} passed", gate.id));
+                    } else if gate.mandatory {
+                        approved = false;
+                        reasons.push(format!("{} passed without evidence", gate.id));
+                    } else {
+                        reasons.push(format!("{} passed without evidence (non-blocking)", gate.id));
+                    }
+                }
                 GateStatus::Waived => {
                     if gate.waiver.as_ref().is_some_and(|waiver| waiver.valid_at(now_epoch)) {
                         reasons.push(format!("{} waived with an unexpired exception", gate.id));
@@ -351,6 +376,7 @@ impl UpdatePolicy {
                 artifact.platform == platform
                     && artifact.channel == channel
                     && artifact.version > *current
+                    && artifact.validate().is_ok()
                     && (channel == ReleaseChannel::Nightly
                         || artifact.signature == SignatureState::Verified)
             })
@@ -448,10 +474,22 @@ impl SupportBundleManifest {
         limits: SupportBundleLimits,
         generated_at_epoch: u64,
     ) -> Result<Self, ReleaseError> {
-        if limits.max_entries == 0 || limits.max_bytes == 0 {
+        if limits.max_entries == 0
+            || limits.max_bytes == 0
+            || limits.max_entries > MAX_SUPPORT_ENTRIES
+            || limits.max_bytes > MAX_SUPPORT_BYTES
+            || redaction_tokens.len() > MAX_REDACTION_TOKENS
+        {
             return Err(ReleaseError::SupportLimit);
         }
         records.sort_by(|left, right| left.path.cmp(&right.path));
+        let mut seen_paths = std::collections::BTreeSet::new();
+        for record in &records {
+            validate_support_path(&record.path)?;
+            if !seen_paths.insert(record.path.clone()) {
+                return Err(ReleaseError::UnsafeSupportPath);
+            }
+        }
         let total_records = records.len();
         let mut entries = Vec::new();
         let mut used_bytes = 0usize;
@@ -756,5 +794,86 @@ mod tests {
             )
             .expect("selection");
         assert_eq!(selected.version, Version::parse("1.2.0").expect("version"));
+    }
+
+    #[test]
+    fn candidate_without_gates_or_evidence_is_not_approved() {
+        let no_gates = ReleaseCandidate {
+            version: Version::parse("1.0.0").expect("version"),
+            channel: ReleaseChannel::Stable,
+            artifacts: vec![artifact("1.0.0", ReleaseChannel::Stable, SignatureState::Verified)],
+            gates: vec![],
+        };
+        let decision = no_gates.evaluate(1_000);
+        assert!(!decision.approved);
+        assert!(decision.reasons.iter().any(|reason| reason.contains("no release gates")));
+
+        let mut hollow = gate("platform.matrix", GateStatus::Passed, None);
+        hollow.evidence = vec![];
+        let no_evidence = ReleaseCandidate {
+            version: Version::parse("1.0.0").expect("version"),
+            channel: ReleaseChannel::Stable,
+            artifacts: vec![artifact("1.0.0", ReleaseChannel::Stable, SignatureState::Verified)],
+            gates: vec![hollow],
+        };
+        assert!(!no_evidence.evaluate(1_000).approved);
+
+        let duplicate = ReleaseCandidate {
+            version: Version::parse("1.0.0").expect("version"),
+            channel: ReleaseChannel::Stable,
+            artifacts: vec![artifact("1.0.0", ReleaseChannel::Stable, SignatureState::Verified)],
+            gates: vec![
+                gate("platform.matrix", GateStatus::Passed, None),
+                gate("platform.matrix", GateStatus::Passed, None),
+            ],
+        };
+        assert!(!duplicate.evaluate(1_000).approved);
+    }
+
+    #[test]
+    fn update_selection_skips_invalid_artifact_records() {
+        let policy = UpdatePolicy::default();
+        let mut invalid_newer = artifact("1.3.0", ReleaseChannel::Stable, SignatureState::Verified);
+        invalid_newer.sha256 = "bad".into();
+        let candidates = vec![
+            invalid_newer,
+            artifact("1.2.0", ReleaseChannel::Stable, SignatureState::Verified),
+        ];
+        let selected = policy
+            .select(
+                &Version::parse("1.0.0").expect("version"),
+                ReleaseChannel::Stable,
+                TargetPlatform::LinuxX64,
+                &candidates,
+            )
+            .expect("selection");
+        assert_eq!(selected.version, Version::parse("1.2.0").expect("version"));
+    }
+
+    #[test]
+    fn support_bundle_rejects_duplicate_paths_and_oversized_limits() {
+        let record = |content: &str| SupportRecord {
+            path: "logs/app.log".into(),
+            content: content.into(),
+            sensitive: false,
+        };
+        let duplicate = SupportBundleManifest::from_records(
+            vec![record("one"), record("two")],
+            &[],
+            SupportBundleLimits::default(),
+            10,
+        );
+        assert!(duplicate.is_err());
+
+        let oversized = SupportBundleManifest::from_records(
+            vec![record("one")],
+            &[],
+            SupportBundleLimits {
+                max_entries: MAX_SUPPORT_ENTRIES + 1,
+                max_bytes: 1024,
+            },
+            10,
+        );
+        assert!(matches!(oversized, Err(ReleaseError::SupportLimit)));
     }
 }

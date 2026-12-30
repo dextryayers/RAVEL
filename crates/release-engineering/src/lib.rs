@@ -486,6 +486,15 @@ impl SupportBundleManifest {
         let mut seen_paths = std::collections::BTreeSet::new();
         for record in &records {
             validate_support_path(&record.path)?;
+            // PHASE-20.01 drill: a secret planted in the path label itself
+            // must fail closed — paths are never redacted, so accepting one
+            // would leak the token into every digest/serialized bundle.
+            if redaction_tokens
+                .iter()
+                .any(|token| !token.is_empty() && record.path.contains(token.as_str()))
+            {
+                return Err(ReleaseError::UnsafeSupportPath);
+            }
             if !seen_paths.insert(record.path.clone()) {
                 return Err(ReleaseError::UnsafeSupportPath);
             }

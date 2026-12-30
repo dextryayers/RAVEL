@@ -40,6 +40,37 @@ fn support_bundle_redacts_secrets_and_discloses_truncation() {
 }
 
 #[test]
+fn seeded_secret_drill_no_secret_survives_anywhere() {
+    // PHASE-20.01 drill: seed secrets in every field class and require the
+    // serialized bundle to contain none of them.
+    let tokens = vec!["SECRET_VALUE".to_string(), "hunter2".to_string()];
+    let seeded = SupportBundleManifest::from_records(
+        vec![
+            record("logs/app.log", "token=SECRET_VALUE password=hunter2", false),
+            record("notes.txt", "the hunter2 strikes back", false),
+            record("private.env", "SECRET_VALUE", true),
+        ],
+        &tokens,
+        SupportBundleLimits::default(),
+        1_700_000_000,
+    )
+    .expect("bundle");
+    let serialized = format!("{seeded:?}");
+    assert!(!serialized.contains("SECRET_VALUE"), "{serialized}");
+    assert!(!serialized.contains("hunter2"), "{serialized}");
+    assert!(seeded.verify().is_ok());
+
+    // A secret planted in the path label itself must fail closed.
+    let path_seeded = SupportBundleManifest::from_records(
+        vec![record("logs/SECRET_VALUE.log", "clean", false)],
+        &tokens,
+        SupportBundleLimits::default(),
+        1_700_000_000,
+    );
+    assert!(matches!(path_seeded, Err(ReleaseError::UnsafeSupportPath)));
+}
+
+#[test]
 fn support_bundle_digest_is_deterministic_and_tamper_is_rejected() {
     let first = SupportBundleManifest::from_records(
         vec![record("b.log", "B", false), record("a.log", "A", false)],

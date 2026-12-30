@@ -19,6 +19,7 @@ import {
   isMcpJsonRpcResponse,
   isOnboardingStatusDto,
   isPingResponse,
+  isPseudocodeDto,
   isProjectDto,
   isReleaseStatusDto,
   toApiError,
@@ -39,6 +40,7 @@ import {
   type OnboardingStatusDto,
   type PingResponse,
   type ProjectDto,
+  type PseudocodeDto,
   type ReleaseStatusDto,
 } from "../contracts/dto.js";
 
@@ -298,6 +300,15 @@ export class IpcClient {
       "image_diff",
       { leftImageId, rightImageId },
       isDiffReportDto,
+    );
+  }
+
+  /** Experimental native pseudocode for one known function candidate. */
+  imagePseudocode(imageId: string, entryRva: string): Promise<PseudocodeDto> {
+    return this.call(
+      "image_pseudocode",
+      { imageId, entryRva },
+      isPseudocodeDto,
     );
   }
 

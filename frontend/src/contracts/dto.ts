@@ -693,6 +693,29 @@ export function isDiffReportDto(value: unknown): value is DiffReportDto {
   );
 }
 
+/** Native pseudocode result with provenance and source map. */
+export interface PseudocodeDto {
+  entry_rva: string;
+  text: string;
+  provenance: Record<string, unknown>;
+  source_map: Array<Record<string, unknown>>;
+  experimental: boolean;
+}
+
+export function isPseudocodeDto(value: unknown): value is PseudocodeDto {
+  return (
+    isRecord(value) &&
+    typeof value["entry_rva"] === "string" &&
+    typeof value["text"] === "string" &&
+    isRecord(value["provenance"]) &&
+    Array.isArray(value["source_map"]) &&
+    value["source_map"].every(
+      (item) => isRecord(item) && typeof item["line"] === "number",
+    ) &&
+    typeof value["experimental"] === "boolean"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

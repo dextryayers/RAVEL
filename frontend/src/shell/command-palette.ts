@@ -37,9 +37,9 @@ export class RavelCommandPalette extends LitElement {
       border-radius: var(--r-dialog);
       background: var(--bg-1);
       color: var(--text-1);
-      box-shadow: 0 20px 70px rgb(0 0 0 / 42%);
+      box-shadow: var(--shadow-dialog);
     }
-    dialog::backdrop { background: rgb(5 7 12 / 68%); backdrop-filter: blur(2px); }
+    dialog::backdrop { background: rgb(0 0 0 / 45%); }
     .search {
       display: flex;
       align-items: center;

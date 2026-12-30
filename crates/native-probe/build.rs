@@ -9,6 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 
 const PROBE_CPP: &str = r#"
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <new>
@@ -109,6 +110,81 @@ int32_t ravel_probe_context_fnv1a32(ProbeCtx* ctx, const uint8_t* data, uint64_t
 
 uint64_t ravel_probe_context_calls(const ProbeCtx* ctx) {
     return ctx == nullptr ? 0 : ctx->calls;
+}
+
+int32_t ravel_probe_entropy_milli(const uint8_t* data, uint64_t len, uint32_t* out) {
+    if (out == nullptr) {
+        return -1;
+    }
+    if (len > 0 && data == nullptr) {
+        return -2;
+    }
+    if (len == 0) {
+        *out = 0;
+        return 0;
+    }
+    uint64_t counts[256] = {};
+    for (uint64_t i = 0; i < len; ++i) {
+        counts[data[i]] += 1;
+    }
+    double entropy = 0.0;
+    for (int b = 0; b < 256; ++b) {
+        if (counts[b] == 0) {
+            continue;
+        }
+        const double p = static_cast<double>(counts[b]) / static_cast<double>(len);
+        entropy -= p * (std::log(p) / std::log(2.0));
+    }
+    long rounded = std::lround(entropy * 1000.0);
+    if (rounded < 0) {
+        rounded = 0;
+    }
+    if (rounded > 8000) {
+        rounded = 8000;
+    }
+    *out = static_cast<uint32_t>(rounded);
+    return 0;
+}
+
+// Boyer-Moore-Horspool substring search. Returns 0 with *out = first match
+// index, 1 when the needle is absent, or a negative contract error.
+int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
+                                   const uint8_t* needle, uint64_t needle_len,
+                                   uint64_t* out) {
+    if (out == nullptr) {
+        return -1;
+    }
+    if ((hay_len > 0 && haystack == nullptr) || (needle_len > 0 && needle == nullptr)) {
+        return -2;
+    }
+    if (needle_len == 0) {
+        *out = 0;
+        return 0;
+    }
+    if (needle_len > hay_len) {
+        return 1;
+    }
+    uint64_t shift[256];
+    for (int b = 0; b < 256; ++b) {
+        shift[b] = needle_len;
+    }
+    for (uint64_t i = 0; i + 1 < needle_len; ++i) {
+        shift[needle[i]] = needle_len - 1 - i;
+    }
+    uint64_t i = 0;
+    const uint64_t last_start = hay_len - needle_len;
+    while (i <= last_start) {
+        int64_t j = static_cast<int64_t>(needle_len) - 1;
+        while (j >= 0 && needle[static_cast<size_t>(j)] == haystack[i + static_cast<size_t>(j)]) {
+            --j;
+        }
+        if (j < 0) {
+            *out = i;
+            return 0;
+        }
+        i += shift[haystack[i + needle_len - 1]];
+    }
+    return 1;
 }
 
 }  // extern "C"

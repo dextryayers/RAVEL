@@ -53,6 +53,14 @@ extern "C" {
         out: *mut u32,
     ) -> i32;
     fn ravel_probe_context_calls(ctx: *const ProbeContextRaw) -> u64;
+    fn ravel_probe_entropy_milli(data: *const u8, len: u64, out: *mut u32) -> i32;
+    fn ravel_probe_find_substring(
+        haystack: *const u8,
+        hay_len: u64,
+        needle: *const u8,
+        needle_len: u64,
+        out: *mut u64,
+    ) -> i32;
 }
 
 fn map_code(code: i32) -> Result<(), ProbeError> {
@@ -103,6 +111,51 @@ pub fn probe_fnv1a32(bytes: &[u8]) -> Result<u32, ProbeError> {
     let code = unsafe { ravel_probe_fnv1a32(ptr, len, &mut out) };
     map_code(code)?;
     Ok(out)
+}
+
+/// Shannon entropy of `bytes` in milli-bits per byte (0..=8000), computed
+/// by the native probe (section-entropy kernel for binary intelligence).
+pub fn probe_entropy_milli(bytes: &[u8]) -> Result<u32, ProbeError> {
+    let mut out: u32 = 0;
+    let ptr = if bytes.is_empty() {
+        std::ptr::null()
+    } else {
+        bytes.as_ptr()
+    };
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    // SAFETY: same slice contract as `probe_fnv1a32`.
+    let code = unsafe { ravel_probe_entropy_milli(ptr, len, &mut out) };
+    map_code(code)?;
+    Ok(out)
+}
+
+/// First occurrence of `needle` in `haystack` (Boyer-Moore-Horspool on the
+/// native side), or `None` when absent. An empty needle matches at 0.
+pub fn probe_find_substring(haystack: &[u8], needle: &[u8]) -> Result<Option<u64>, ProbeError> {
+    let mut out: u64 = 0;
+    let hay_ptr = if haystack.is_empty() {
+        std::ptr::null()
+    } else {
+        haystack.as_ptr()
+    };
+    let needle_ptr = if needle.is_empty() {
+        std::ptr::null()
+    } else {
+        needle.as_ptr()
+    };
+    let hay_len = u64::try_from(haystack.len()).unwrap_or(u64::MAX);
+    let needle_len = u64::try_from(needle.len()).unwrap_or(u64::MAX);
+    // SAFETY: both pointers are valid for their lengths (or null when the
+    // corresponding length is 0, which the probe accepts), and `out` is a
+    // live aligned stack slot.
+    let code = unsafe {
+        ravel_probe_find_substring(hay_ptr, hay_len, needle_ptr, needle_len, &mut out)
+    };
+    match code {
+        0 => Ok(Some(out)),
+        1 => Ok(None),
+        other => Err(map_code(other).expect_err("non-found codes are errors")),
+    }
 }
 
 /// Opaque native context (PHASE-04.02 handle façade pattern).
@@ -222,6 +275,30 @@ mod tests {
         assert_eq!(ctx.calls(), 2);
         assert_eq!(ctx.sum(&[i64::MAX, 1]), Err(ProbeError::Overflow));
         assert_eq!(ctx.calls(), 2, "failed calls must not advance the counter");
+    }
+
+    #[test]
+    fn entropy_milli_matches_reference_values() {
+        assert_eq!(probe_entropy_milli(b""), Ok(0));
+        assert_eq!(probe_entropy_milli(b"aaaa"), Ok(0));
+        assert_eq!(probe_entropy_milli(b"ab"), Ok(1000));
+        let uniform: Vec<u8> = (0..=255u8).collect();
+        assert_eq!(probe_entropy_milli(&uniform), Ok(8000));
+    }
+
+    #[test]
+    fn find_substring_locates_first_match_or_none() {
+        assert_eq!(probe_find_substring(b"hello ravel world", b"ravel"), Ok(Some(6)));
+        assert_eq!(probe_find_substring(b"hello ravel world", b"ravel ravel"), Ok(None));
+        assert_eq!(probe_find_substring(b"aaaa", b"aa"), Ok(Some(0)));
+        assert_eq!(probe_find_substring(b"", b"x"), Ok(None));
+        assert_eq!(probe_find_substring(b"abc", b""), Ok(Some(0)));
+        assert_eq!(probe_find_substring(b"", b""), Ok(Some(0)));
+    }
+
+    #[test]
+    fn find_substring_handles_pattern_longer_than_haystack() {
+        assert_eq!(probe_find_substring(b"ab", b"abcd"), Ok(None));
     }
 
     #[test]

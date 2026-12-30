@@ -28,3 +28,6 @@ crates/native-probe/fuzz/corpus/[0-9a-f][0-9a-f][0-9a-f]*
 !crates/native-probe/fuzz/corpus/seed-ravel
 !crates/native-probe/fuzz/corpus/crash-dominator-buffer-regression
 crash-*
+# Local installer artifacts + tauri-build generated schemas (rebuildable)
+installers/
+desktop/tauri-app/gen/

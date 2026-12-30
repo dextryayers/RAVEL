@@ -136,6 +136,7 @@ truncation-safe), diff exact-matching uses a native fingerprint hash index
 example plugin manifests (`examples/plugins/{format,analysis,ui-panel}-demo`)
 validate and stage through the policy host with approval intersection proven
 by test — guest execution remains honestly unclaimed;
+**Cross-platform note (2026-12-31):** the shell needed three fixes to compile at all against the current lockfile — dialog calls now use the 2.9 builder API (`dialog().file().blocking_pick_*` from async commands), `beforeBuildCommand` paths corrected for the CLI's parent-dir cwd, and the app icon converted to RGBA; lockfile `cargo-platform 0.3.5` requires rustc 1.97, so the shell toolchain pin was raised 1.94→1.97 in `rust-toolchain.toml`, the shell manifest, and both CI workflows (workspace MSRV 1.85 unchanged). First local Linux installers built and launch-smoke-tested from the `.deb` payload (`.deb`/`.rpm` in the gitignored `installers/`).
 **PHASE-18/19/20 hardening:** scheduled native fuzz campaign
 (`.github/workflows/native-fuzz-nightly.yml`: clang libFuzzer+ASan/UBSan
 harness over the real kernel sources plus a 20 000-case env-scaled seeded

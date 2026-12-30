@@ -18,9 +18,15 @@ fn target_is_windows() -> bool {
 }
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=RAVEL_SANITIZE");
     println!("cargo:rerun-if-changed=native/ravel_probe.cpp");
     println!("cargo:rerun-if-changed=native/ravel_crc32.c");
     println!("cargo:rerun-if-changed=native/ravel_probe.h");
+
+    // Opt-in sanitizer build (NCC-00.04): RAVEL_SANITIZE=1 instruments the
+    // native TUs with ASan+UBSan and forwards the flags to the final link.
+    // Off by default; CI's native-sanitizer job turns it on.
+    let sanitize = env::var_os("RAVEL_SANITIZE").is_some_and(|value| value != "0");
 
     let mut cpp = cc::Build::new();
     cpp.cpp(true)
@@ -36,6 +42,11 @@ fn main() {
             .flag_if_supported("-fno-rtti")
             .flag_if_supported("-fvisibility=hidden");
     }
+    if sanitize && !target_is_windows() {
+        cpp.flag("-fsanitize=address,undefined").flag("-g");
+        println!("cargo:rustc-link-arg=-lasan");
+        println!("cargo:rustc-link-arg=-lubsan");
+    }
     cpp.compile("ravel_probe");
 
     let mut c = cc::Build::new();
@@ -48,6 +59,9 @@ fn main() {
     } else {
         c.flag_if_supported("-Werror")
             .flag_if_supported("-fvisibility=hidden");
+    }
+    if sanitize && !target_is_windows() {
+        c.flag("-fsanitize=address,undefined").flag("-g");
     }
     c.compile("ravel_crc32");
 }

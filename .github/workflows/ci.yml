@@ -172,6 +172,25 @@ jobs:
       - name: Clippy Tauri shell (warnings are errors)
         run: cargo clippy -p ravel-tauri-app --all-targets --locked -- -D warnings
 
+  native-sanitizer:
+    name: Native sanitizer (ASan/UBSan, native-probe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nightly Rust with source component
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "nightly"
+          components: "rust-src"
+          targets: "x86_64-unknown-linux-gnu"
+
+      - name: Build native probe with AddressSanitizer + UBSan
+        env:
+          RAVEL_SANITIZE: "1"
+          RUSTFLAGS: "-Zsanitizer=address"
+        run: cargo test -Zbuild-std --target x86_64-unknown-linux-gnu -p native-probe --lib --locked
+
   frontend:
     name: Frontend (typecheck, build, audit)
     runs-on: ubuntu-latest

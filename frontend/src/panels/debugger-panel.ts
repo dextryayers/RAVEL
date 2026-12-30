@@ -49,7 +49,7 @@ export class RavelDebuggerPanel extends LitElement {
       background: var(--bg-0);
       color: var(--text-1);
     }
-    .wrap { max-width: 1100px; margin: 0 auto; padding: var(--sp-6); }
+    .wrap { padding: var(--sp-3); }
     header {
       display: flex;
       justify-content: space-between;
@@ -65,8 +65,8 @@ export class RavelDebuggerPanel extends LitElement {
       text-transform: uppercase;
     }
     h2, h3 { margin: 0; }
-    h2 { font-size: 18px; }
-    h3 { font-size: 13px; }
+    h2 { font-size: var(--fs-title); }
+    h3 { font-size: var(--fs-sm); font-weight: 600; }
     .state {
       border: 1px solid var(--border);
       border-radius: 999px;
@@ -204,7 +204,7 @@ export class RavelDebuggerPanel extends LitElement {
       border-radius: var(--r-dialog);
       background: var(--bg-1);
       padding: var(--sp-5);
-      box-shadow: 0 18px 72px rgb(0 0 0 / 42%);
+      box-shadow: var(--shadow-dialog);
     }
     .dialog ul { margin: var(--sp-3) 0 0; padding-left: 20px; color: var(--text-2); }
     .dialog-actions { display: flex; gap: var(--sp-2); }

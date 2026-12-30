@@ -9,6 +9,14 @@ use shared_types::RavelError;
 
 /// Current `plugin-api` major version (`ravel_api = "1.x"`).
 pub const CURRENT_API_MAJOR: &str = "1";
+/// Maximum fuel budget a manifest may declare.
+pub const MAX_FUEL: u64 = 10_000_000_000;
+/// Maximum memory budget (MiB) a manifest may declare.
+pub const MAX_MEMORY_MB: u32 = 8192;
+/// Maximum wall-clock budget (seconds) a manifest may declare.
+pub const MAX_TIMEOUT_S: u32 = 600;
+/// Maximum bytes in a manifest entry path.
+pub const MAX_ENTRY_BYTES: usize = 512;
 
 /// Plugin kind (one manifest per plugin; kinds compose via multiple plugins).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +74,7 @@ pub enum FsAccess {
 /// Capabilities a plugin requests. Everything defaults to deny; the host
 /// intersects these with user approval at install time (PHASE-12).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Capabilities {
     /// Read the program knowledge graph.
     #[serde(default)]
@@ -83,6 +92,7 @@ pub struct Capabilities {
 
 /// Resource limits enforced by the host (fuel/memory/time).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PluginLimits {
     /// Instruction fuel budget.
     pub fuel: u64,
@@ -104,6 +114,7 @@ impl Default for PluginLimits {
 
 /// `[plugin]` table of the manifest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PluginMeta {
     /// Reverse-domain id, e.g. `org.example.strings-plus`.
     pub id: String,
@@ -130,6 +141,7 @@ pub struct PluginMeta {
 
 /// Full plugin manifest (`plugin.toml`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PluginManifest {
     /// Plugin metadata.
     pub plugin: PluginMeta,
@@ -172,6 +184,19 @@ impl PluginManifest {
         if self.plugin.version.trim().is_empty() {
             return Err(bad("plugin version must be non-empty".into()));
         }
+        if self.plugin.licence.trim().is_empty() {
+            return Err(bad("plugin licence is required for audit".into()));
+        }
+        let entry = &self.plugin.entry;
+        if entry.trim().is_empty()
+            || entry.len() > MAX_ENTRY_BYTES
+            || entry.contains('\\')
+            || entry.split('/').any(|segment| segment.is_empty() || segment == "..")
+        {
+            return Err(bad(
+                "plugin entry must be a bounded relative package path".into(),
+            ));
+        }
         let api_ok = self.plugin.ravel_api == CURRENT_API_MAJOR
             || self.plugin.ravel_api == format!("{CURRENT_API_MAJOR}.x");
         if !api_ok {
@@ -197,6 +222,14 @@ impl PluginManifest {
         }
         if self.limits.fuel == 0 || self.limits.memory_mb == 0 || self.limits.timeout_s == 0 {
             return Err(bad("plugin limits must all be > 0".into()));
+        }
+        if self.limits.fuel > MAX_FUEL
+            || self.limits.memory_mb > MAX_MEMORY_MB
+            || self.limits.timeout_s > MAX_TIMEOUT_S
+        {
+            return Err(bad(format!(
+                "plugin limits exceed ceilings fuel<={MAX_FUEL} memory_mb<={MAX_MEMORY_MB} timeout_s<={MAX_TIMEOUT_S}"
+            )));
         }
         Ok(())
     }
@@ -286,6 +319,36 @@ licence = "MIT"
             let text = String::from_utf8_lossy(&mutated);
             let _ = PluginManifest::parse_toml_str(&text);
         }
+    }
+
+    #[test]
+    fn rejects_empty_licence_and_entry_traversal() {
+        let no_licence = EXAMPLE.replace("licence = \"MIT\"", "licence = \"\"");
+        assert!(PluginManifest::parse_toml_str(&no_licence).is_err());
+
+        let traversal = EXAMPLE.replace("plugin.wasm", "../evil.wasm");
+        assert!(PluginManifest::parse_toml_str(&traversal).is_err());
+
+        let absolute = EXAMPLE.replace("plugin.wasm", "/abs/evil.wasm");
+        assert!(PluginManifest::parse_toml_str(&absolute).is_err());
+
+        let backslash = EXAMPLE.replace("plugin.wasm", "..\\\\evil.wasm");
+        assert!(PluginManifest::parse_toml_str(&backslash).is_err());
+    }
+
+    #[test]
+    fn rejects_oversized_limits_and_unknown_fields() {
+        let huge_fuel = EXAMPLE.replace("fuel = 50000000", &format!("fuel = {}", MAX_FUEL + 1));
+        assert!(PluginManifest::parse_toml_str(&huge_fuel).is_err());
+
+        let huge_memory = EXAMPLE.replace("memory_mb = 256", &format!("memory_mb = {}", MAX_MEMORY_MB + 1));
+        assert!(PluginManifest::parse_toml_str(&huge_memory).is_err());
+
+        let huge_timeout = EXAMPLE.replace("timeout_s = 30", &format!("timeout_s = {}", MAX_TIMEOUT_S + 1));
+        assert!(PluginManifest::parse_toml_str(&huge_timeout).is_err());
+
+        let unknown = format!("{EXAMPLE}\nbogus_field = true\n");
+        assert!(PluginManifest::parse_toml_str(&unknown).is_err());
     }
 
     #[test]

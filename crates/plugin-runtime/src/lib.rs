@@ -412,8 +412,8 @@ mod tests {
     use plugin_api::{Capabilities, PluginManifest};
     use std::path::PathBuf;
 
-    fn manifest(runtime: &str, entry: &str) -> PluginManifest {
-        PluginManifest::parse_toml_str(&format!(
+    fn manifest_toml(runtime: &str, entry: &str) -> String {
+        format!(
             r#"
 [plugin]
 id = "org.example.fixture"
@@ -433,8 +433,11 @@ fuel = 100
 memory_mb = 8
 timeout_s = 2
 "#
-        ))
-        .expect("manifest")
+        )
+    }
+
+    fn manifest(runtime: &str, entry: &str) -> PluginManifest {
+        PluginManifest::parse_toml_str(&manifest_toml(runtime, entry)).expect("manifest")
     }
 
     #[test]
@@ -466,9 +469,8 @@ timeout_s = 2
     #[test]
     fn package_entry_and_root_escape_are_rejected() {
         let mut host = PluginHost::new(PathBuf::from("/var/lib/ravel/plugins"));
-        assert!(host
-            .stage(manifest("wasm-component", "../escape.wasm"), PathBuf::from("/var/lib/ravel/plugins/org.example.fixture"), 10)
-            .is_err());
+        // Traversal entries are now rejected at manifest parse time.
+        assert!(PluginManifest::parse_toml_str(&manifest_toml("wasm-component", "../escape.wasm")).is_err());
         assert!(host
             .stage(manifest("wasm-component", "plugin.wasm"), PathBuf::from("/tmp/outside"), 10)
             .is_err());

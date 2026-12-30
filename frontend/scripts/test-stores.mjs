@@ -76,6 +76,11 @@ try {
   assert.equal(ws.getState().bottomHeight, 420);
   ws.setBottomHeight(1);
   assert.equal(ws.getState().bottomHeight, 110);
+  ws.setPanelWidths(300.6, 300.4);
+  assert.equal(ws.getState().leftWidth, 301, "fractional widths round at the store boundary");
+  assert.equal(ws.getState().rightWidth, 300, "fractional widths round at the store boundary");
+  ws.setBottomHeight(150.5);
+  assert.equal(ws.getState().bottomHeight, 151, "fractional bottom height rounds");
 
   assert.equal(ws.applyLayout("not-an-object"), false);
   assert.equal(

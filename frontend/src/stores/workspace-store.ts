@@ -101,7 +101,7 @@ const INITIAL: WorkspaceState = {
 };
 
 function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+  return Math.round(Math.max(min, Math.min(max, value)));
 }
 
 export class WorkspaceStore {

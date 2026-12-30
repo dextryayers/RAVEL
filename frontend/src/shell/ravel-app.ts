@@ -596,9 +596,7 @@ export class RavelApp extends LitElement {
       workspace: workspaceStore.toLayout(),
     });
     const result = await projectStore.saveLayout(payload);
-    if (result.ok) {
-      uiStore.log("workspace.layout.save", "ok", payload);
-    } else {
+    if (!result.ok) {
       uiStore.log(
         "workspace.layout.save",
         "error",

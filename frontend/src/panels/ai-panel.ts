@@ -161,6 +161,37 @@ export class RavelAiPanel extends LitElement {
       header { display: block; }
       .status { margin-top: var(--sp-3); }
     }
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    :host { animation: ravel-fade-in var(--dur-normal) var(--ease-out) both; }
+    button, select {
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
+    }
+    button:active:not(:disabled) { transform: scale(0.985); }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select,
+    textarea {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-wash);
+      outline: none;
+    }
+    tbody tr { transition: background var(--dur-fast) var(--ease-out); }
+    tbody tr:hover { background: var(--hover-bg); }
+
   `;
 
   override connectedCallback(): void {
@@ -233,7 +264,7 @@ export class RavelAiPanel extends LitElement {
           <dt>Rendered context</dt>
           <dd>${renderedBytes} bytes (budget ${this.investigation.context.byte_budget})</dd>
           <dt>Truncated</dt>
-          <dd>${this.investigation.context.truncated ? "Yes — scope is bounded" : "No"}</dd>
+          <dd>${this.investigation.context.truncated ? "Yes, scope bounded" : "No"}</dd>
           <dt>Investigator question</dt>
           <dd>${this.investigation.question}</dd>
         </dl>

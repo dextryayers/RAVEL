@@ -1,5 +1,5 @@
 /**
- * `ravel-settings-center` — central settings for the whole workstation.
+ * `ravel-settings-center` - central settings for the whole workstation.
  *
  * One place for appearance, panel layout, AI state, and integrations.
  * Every control writes through the same stores the shell uses; facts

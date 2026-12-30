@@ -1,10 +1,10 @@
 /**
  * `ravel-topbar` - application title bar.
  *
- * Brand mark (app logo), centred command palette trigger, real
- * backend/project status derived from store state, and panel toggles.
- * Every control is a semantic <button> with an accessible name; status
- * is never conveyed by colour alone (dot plus text label).
+ * Brand mark (app logo), centred command palette trigger, project
+ * title, and panel toggles. Backend state belongs in diagnostics and
+ * the session log, not in chrome badges.
+ * Every control is a semantic <button> with an accessible name.
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
@@ -58,10 +58,6 @@ export class RavelTopbar extends LitElement {
   @property({ type: Object }) workspaceState!: WorkspaceState;
 
   static override styles = css`
-    @keyframes pulse-dot {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.35; }
-    }
     :host {
       display: flex;
       align-items: center;
@@ -140,37 +136,6 @@ export class RavelTopbar extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 24px;
-      padding: 0 var(--sp-2);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--bg-2);
-      color: var(--text-2);
-      font-size: var(--fs-xs);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--text-3);
-      flex: none;
-    }
-    .dot.ok {
-      background: var(--ok);
-    }
-    .dot.warn {
-      background: var(--warn);
-      animation: pulse-dot 1.2s ease-in-out infinite;
-    }
-    .dot.err {
-      background: var(--err);
-    }
     .icon-btn {
       display: inline-grid;
       place-items: center;
@@ -185,16 +150,12 @@ export class RavelTopbar extends LitElement {
       transition:
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
-        color var(--dur-fast) var(--ease-out),
-        transform var(--dur-fast) var(--ease-out);
+        color var(--dur-fast) var(--ease-out);
     }
     .icon-btn:hover {
       background: var(--bg-2);
       border-color: var(--border);
       color: var(--text-1);
-    }
-    .icon-btn:active {
-      transform: scale(0.94);
     }
     .icon-btn[aria-pressed="true"] {
       background: var(--accent-wash);
@@ -222,30 +183,6 @@ export class RavelTopbar extends LitElement {
       white-space: nowrap;
     }
   `;
-
-  private connectionChip(): TemplateResult {
-    const s = this.projectState;
-    if (s.status === "connected") {
-      return html`<span class="chip"><span class="dot ok"></span>Backend connected</span>`;
-    }
-    if (s.status === "connecting") {
-      return html`<span class="chip"><span class="dot warn"></span>Connecting</span>`;
-    }
-    if (s.status === "error") {
-      return html`<span class="chip"><span class="dot err"></span>Backend error</span>`;
-    }
-    return html`<span class="chip"><span class="dot"></span>Backend unreachable</span>`;
-  }
-
-  private projectChip(): TemplateResult {
-    const p = this.projectState.project;
-    if (p === null) {
-      return html`<span class="chip"><span class="dot"></span>No project</span>`;
-    }
-    return html`<span class="chip"
-      ><span class="dot ok"></span>${p.name} · schema v${p.schema_version}</span
-    >`;
-  }
 
   private toggleTheme(): void {
     const next = this.uiState.theme === "dark" ? "light" : "dark";
@@ -295,7 +232,6 @@ export class RavelTopbar extends LitElement {
       >
         ${ICON_SEARCH}<span class="grow">Search or run command</span><span class="kbd">Ctrl K</span>
       </button>
-      ${this.connectionChip()} ${this.projectChip()}
       <button
         type="button"
         class="icon-btn"

@@ -1,57 +1,58 @@
 /*
- * RAVEL design tokens: night-ops workstation system.
+ * RAVEL design tokens: graphite workstation system.
  *
- * Deep ink surfaces, one violet accent with a cyan secondary drawn from
- * the app logo gradient, 4px spacing grid, small functional radii.
- * Components consume semantic tokens only; theme and density swap values
- * on <html data-theme data-density> and inherit through Shadow DOM.
+ * Flat neutral graphite surfaces with one restrained amber accent and a
+ * muted steel-blue secondary for editor roles. No gradients anywhere in
+ * the product. Components consume semantic tokens only; theme and
+ * density swap values on <html data-theme data-density> and inherit
+ * through Shadow DOM.
  */
 
 :root {
-  /* Surfaces: canvas -> panel -> raised -> floating */
-  --bg-0: #07090e;
-  --bg-1: #0c1017;
-  --bg-2: #121926;
-  --bg-3: #182235;
-  --border: #1c2536;
-  --border-strong: #2a3852;
+  /* Surfaces: canvas, panel, raised, floating */
+  --bg-0: #0d0e10;
+  --bg-1: #131519;
+  --bg-2: #1a1e24;
+  --bg-3: #22272f;
+  --border: #262c36;
+  --border-strong: #343e4d;
 
   /* Text */
-  --text-1: #ecf1f9;
-  --text-2: #a5b1c6;
-  --text-3: #64738e;
+  --text-1: #e9ecf1;
+  --text-2: #a9b2c0;
+  --text-3: #6c7686;
 
-  /* Accent pair (logo hues, used as solids, never as gradients) */
-  --accent: #8b7cff;
-  --accent-dim: #2b2652;
-  --accent-strong: #b3a8ff;
-  --accent-wash: rgb(139 124 255 / 14%);
-  --accent-2: #22d3ee;
-  --accent-2-wash: rgb(34 211 238 / 12%);
-  --on-accent: #0e0b26;
+  /* Accent: amber on graphite. Secondary steel blue for editor roles. */
+  --accent: #d9a441;
+  --accent-dim: #3d3114;
+  --accent-strong: #edbe63;
+  --accent-wash: rgb(217 164 65 / 13%);
+  --accent-2: #7fa6c9;
+  --accent-2-wash: rgb(127 166 201 / 12%);
+  --on-accent: #191104;
   --hover-bg: rgb(255 255 255 / 5%);
-  --active-bg: rgb(139 124 255 / 16%);
-  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 55%), 0 4px 16px rgb(0 0 0 / 40%);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 35%), 0 10px 28px rgb(0 0 0 / 28%);
-  --shadow-pop: 0 12px 36px rgb(0 0 0 / 45%);
-  --ok: #3bd68f;
-  --warn: #f5b544;
-  --err: #fb7185;
-  --info: #38bdf8;
+  --active-bg: rgb(217 164 65 / 14%);
+  --shadow-dialog: 0 18px 48px rgb(0 0 0 / 50%), 0 2px 10px rgb(0 0 0 / 35%);
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 30%);
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / 40%);
+  --ok: #5fae7e;
+  --warn: #d9a441;
+  --err: #ce7070;
+  --info: #7fa6c9;
 
   /* Editor roles (assembly) */
-  --ed-addr: #7c8aa5;
-  --ed-bytes: #46536b;
-  --ed-instr: #edf2fb;
-  --ed-reg: #22d3ee;
-  --ed-imm: #9ece6a;
-  --ed-comment: #55637a;
+  --ed-addr: #8a94a3;
+  --ed-bytes: #59616e;
+  --ed-instr: #e9ecf1;
+  --ed-reg: #8fb3d9;
+  --ed-imm: #9dbe7f;
+  --ed-comment: #5a6373;
 
-  /* Editor roles (pseudocode), distinct register from assembly */
-  --pc-kw: #b79cff;
-  --pc-type: #67e8f9;
-  --pc-var: #e8eef9;
-  --pc-fn: #8bdbff;
+  /* Editor roles (pseudocode) */
+  --pc-kw: #d3a960;
+  --pc-type: #8fb3d9;
+  --pc-var: #e9ecf1;
+  --pc-fn: #a9c6e4;
 
   /* Spacing (4px grid) */
   --sp-1: 4px;
@@ -62,10 +63,10 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* Radius */
-  --r-panel: 10px;
-  --r-dialog: 12px;
-  --r-control: 7px;
+  /* Radius: tight and functional */
+  --r-panel: 8px;
+  --r-dialog: 10px;
+  --r-control: 6px;
 
   /* Typography: native platform stacks, zero webfont bytes (offline app) */
   --font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -82,18 +83,18 @@
   --focus-ring: 2px solid var(--accent);
   --focus-offset: 2px;
 
-  /* Motion: quick functional transitions plus purposeful entrances */
-  --dur-fast: 140ms;
-  --dur-normal: 220ms;
-  --dur-slow: 340ms;
+  /* Motion: functional fades only, no spring or scale theatrics */
+  --dur-fast: 120ms;
+  --dur-normal: 180ms;
+  --dur-slow: 280ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* Layout */
-  --topbar-h: 54px;
+  --topbar-h: 50px;
   --tab-h: 38px;
-  --rail-w: 54px;
+  --rail-w: 52px;
   --left-w: 292px;
   --right-w: 324px;
   --bottom-h: 190px;
@@ -105,45 +106,45 @@
 }
 
 :root[data-theme="light"] {
-  --bg-0: #eef1f7;
+  --bg-0: #f1efe9;
   --bg-1: #ffffff;
-  --bg-2: #e7ecf5;
-  --bg-3: #dde5f2;
-  --border: #d3dcea;
-  --border-strong: #aebdd4;
+  --bg-2: #e9e6dd;
+  --bg-3: #dfdacd;
+  --border: #d6d0c2;
+  --border-strong: #b4ac97;
 
-  --text-1: #101828;
-  --text-2: #46536a;
-  --text-3: #71809b;
+  --text-1: #1b1e24;
+  --text-2: #4a5160;
+  --text-3: #7a8090;
 
-  --accent: #6d5df6;
-  --accent-dim: #d9d3ff;
-  --accent-strong: #4c3fd1;
-  --accent-wash: rgb(109 93 246 / 10%);
-  --accent-2: #0891b2;
-  --accent-2-wash: rgb(8 145 178 / 10%);
+  --accent: #9a6b14;
+  --accent-dim: #e9d9b0;
+  --accent-strong: #7c550e;
+  --accent-wash: rgb(154 107 20 / 10%);
+  --accent-2: #4e76a3;
+  --accent-2-wash: rgb(78 118 163 / 10%);
   --on-accent: #ffffff;
   --hover-bg: rgb(15 23 42 / 5%);
-  --active-bg: rgb(109 93 246 / 12%);
-  --shadow-dialog: 0 24px 64px rgb(15 23 42 / 22%), 0 4px 16px rgb(15 23 42 / 12%);
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 8%), 0 10px 28px rgb(15 23 42 / 10%);
-  --shadow-pop: 0 12px 36px rgb(15 23 42 / 16%);
-  --ok: #0e9f6e;
-  --warn: #b97909;
-  --err: #d92d4f;
-  --info: #0284c7;
+  --active-bg: rgb(154 107 20 / 12%);
+  --shadow-dialog: 0 18px 48px rgb(15 23 42 / 20%), 0 2px 10px rgb(15 23 42 / 10%);
+  --shadow-card: 0 1px 3px rgb(15 23 42 / 10%);
+  --shadow-pop: 0 10px 30px rgb(15 23 42 / 14%);
+  --ok: #2e7d4f;
+  --warn: #9a6b14;
+  --err: #b33a3a;
+  --info: #4e76a3;
 
-  --ed-addr: #71809b;
-  --ed-bytes: #9aa8c0;
-  --ed-instr: #101828;
-  --ed-reg: #0891b2;
-  --ed-imm: #4d8a2f;
-  --ed-comment: #8494ad;
+  --ed-addr: #7a8090;
+  --ed-bytes: #a3a08f;
+  --ed-instr: #1b1e24;
+  --ed-reg: #4e76a3;
+  --ed-imm: #5c7a3a;
+  --ed-comment: #9aa0ae;
 
-  --pc-kw: #7c3aed;
-  --pc-type: #0891b2;
-  --pc-var: #101828;
-  --pc-fn: #0284c7;
+  --pc-kw: #8a5e10;
+  --pc-type: #4e76a3;
+  --pc-var: #1b1e24;
+  --pc-fn: #3d6a99;
 }
 
 :root[data-font-scale="small"] {

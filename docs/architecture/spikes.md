@@ -151,6 +151,17 @@ C ABI) for heavy byte work, while tiny scalar kernels (SPIKE-8) still belong
 in Rust. Production adoption still requires per-kernel corpus benchmarks on
 the three reference profiles; numbers above are dev-machine evidence only.
 
+Native kernel expansion (PLAN-C-CPP NCC-06/07, executed): C++ constant
+folding mirroring `decompiler_native::simplify_value` width masking, plus a
+graph engine TU (`ravel_graph.cpp`): sorted/deduped CSR build, iterative
+bitset dominators (unreachable = empty), BFS levels. Release bench:
+dominators ≈19× Rust reference (chain 2000); folding *loses* at per-call
+granularity (≈38.6 ms vs ≈4.9 ms per 10k ops ×200) because the wrapper
+transposes tuple inputs into parallel arrays per call — adoption gate not
+met for folding as-is; a zero-copy columnar input from the IR layer is the
+prerequisite. A dominator fixpoint oscillation bug (self-bit excluded from
+candidate comparison) was found by test timeout and fixed.
+
 Native kernel expansion (PLAN-C-CPP NCC-04/05, executed): C++ windowed
 entropy (sliding histogram, full windows only) with band classification
 matching the intelligence engine thresholds (5.5 / 7.2 bits per byte), and a

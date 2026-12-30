@@ -99,7 +99,12 @@ caps + truncation flag) and C++ kernels expanded (BMH all-occurrences
 tests green including under ASan+UBSan); **NCC-04/05** C++ windowed entropy
 + band classification (mirrors intelligence thresholds) and a relocation-
 invariant structural fingerprint kernel for diff matching (≈3× / ≈1.5× Rust
-references on dev buffers; 23/23 probe tests green incl. sanitizers).
+references on dev buffers; 23/23 probe tests green incl. sanitizers);
+**NCC-06/07** C++ constant folding (mirrors Rust width-mask semantics;
+*loses* to Rust at per-call granularity due to wrapper transpose — adoption
+gated on zero-copy columnar IR input) and graph engine (CSR + bitset
+dominators ≈19× Rust on chain-2000 + BFS levels; 27/27 probe tests green
+incl. sanitizers, after fixing a fixpoint oscillation bug).
 **Deep-improve sweep:** native sources are real files now — C++ kernels in
 `native/ravel_probe.cpp` and a pure-C CRC-32 kernel in `native/ravel_crc32.c`
 (no Rust-embedded strings; ≈1.5× Rust table reference on 1 MiB dev buffers,

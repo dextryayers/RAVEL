@@ -74,6 +74,12 @@ update selection skips invalid artifact records, and support bundles reject
 duplicate paths and oversized caller limits; **PHASE-20** case bundles enforce
 hard entry/claim ceilings on both export and import-verify, and identifiers
 (case id, entry id) are redacted at export with fail-closed behavior.
+**Full-sweep session (PHASE-00…20 audit):** native C++ probe gained RE kernels
+behind the C ABI — Shannon entropy (≈3.7× Rust reference) and Boyer-Moore-
+Horspool substring search (≈83× naive Rust windows) on 1 MiB dev buffers
+(SPIKE-9); intelligence scan and structural diff are now wired end-to-end
+(`app-services` → Tauri commands → typed DTOs → panels render real reports
+with truncation/sampled-entropy disclosure) instead of unavailable stubs.
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

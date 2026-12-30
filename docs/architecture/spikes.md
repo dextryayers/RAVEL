@@ -127,6 +127,30 @@ PHASE-04 adoption of any real kernel (or `cxx`) still requires the same
 benchmark on its named corpus. PHASE-05 fuzz-smoke was extended in the same
 batch from ELF-only to PE + Mach-O fixtures (300 seeded mutations each).
 
+## ✅ SPIKE-9 — RE kernels behind the C ABI (entropy + BMH search, executed)
+
+The C++ probe TU gained two reverse-engineering kernels behind the same
+plain C ABI: Shannon entropy in milli-bits/byte (`ravel_probe_entropy_milli`)
+for section-entropy signals, and Boyer-Moore-Horspool substring search
+(`ravel_probe_find_substring`, return 1 = absent) for signature scanning.
+Safe Rust wrappers map every native code to typed errors; parity tests cover
+empty/single-symbol/uniform entropy, first-match, absent, empty-needle, and
+needle-longer-than-haystack cases (9/9 tests pass).
+
+Benchmark (`cargo bench -p native-probe`, dev machine, 1 MiB buffer):
+
+```text
+native entropy (1 MiB) x200: ~312 ms      rust entropy: ~1169 ms
+native find (1 MiB, BMH) x200: ~62 ms     rust find (naive windows): ~5163 ms
+```
+
+**Verdict:** on RE-shaped byte kernels the native seam earns its keep —
+entropy ≈3.7× and BMH search ≈83× vs the naive Rust references in this
+bench. This supports ADR-0013's direction (C++ first-party kernels behind a
+C ABI) for heavy byte work, while tiny scalar kernels (SPIKE-8) still belong
+in Rust. Production adoption still requires per-kernel corpus benchmarks on
+the three reference profiles; numbers above are dev-machine evidence only.
+
 ## Risks carried forward
 
 - gimli latest MSRV > 1.85 (docs.rs) → **closed**: lockfile gimli 0.31.1 has metadata MSRV 1.60 ≤ 1.85.

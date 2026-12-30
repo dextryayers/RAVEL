@@ -174,6 +174,9 @@ int32_t ravel_probe_dominators(const uint32_t* edges, uint64_t edge_count, uint3
             if (first) {
                 continue;
             }
+            // The candidate set includes the node itself; comparing
+            // without it oscillates forever between two sets.
+            next[node / 64] |= (1ull << (node % 64));
             uint64_t* bits = dom_bits(node);
             bool same = true;
             for (size_t word = 0; word < w; ++word) {
@@ -186,7 +189,6 @@ int32_t ravel_probe_dominators(const uint32_t* edges, uint64_t edge_count, uint3
                 for (size_t word = 0; word < w; ++word) {
                     bits[word] = next[word];
                 }
-                bit_set(dom, node);
                 changed = true;
             }
         }

@@ -55,19 +55,12 @@ export class RavelIntelligencePanel extends LitElement {
       gap: var(--sp-4);
       margin-bottom: var(--sp-5);
     }
-    .eyebrow {
-      margin: 0 0 var(--sp-2);
-      color: var(--accent);
-      font: 600 var(--fs-xs) var(--font-mono);
-      letter-spacing: .08em;
-      text-transform: uppercase;
-    }
     h2, h3 { margin: 0; }
     h2 { font-size: var(--fs-title); }
     h3 { font-size: var(--fs-sm); font-weight: 600; }
     .badge {
       border: 1px solid var(--border);
-      border-radius: 999px;
+      border-radius: var(--r-control);
       color: var(--text-2);
       font: var(--fs-xs) var(--font-mono);
       padding: 6px 10px;
@@ -131,7 +124,7 @@ export class RavelIntelligencePanel extends LitElement {
       place-items: center;
       min-height: 220px;
       margin-top: var(--sp-4);
-      border: 1px dashed var(--border-strong);
+      border: 1px solid var(--border);
       border-radius: var(--r-control);
       color: var(--text-2);
       text-align: center;
@@ -234,7 +227,6 @@ export class RavelIntelligencePanel extends LitElement {
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">PLAN-1 PHASE-16 · evidence intelligence</p>
             <h2>Indicators & signatures</h2>
           </div>
           <span class="badge">${hasImage ? "Image context selected" : "No image context"}</span>

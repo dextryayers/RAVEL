@@ -51,19 +51,12 @@ export class RavelAiPanel extends LitElement {
     h2, h3 { margin: 0; }
     h2 { font-size: var(--fs-title); letter-spacing: -.01em; }
     h3 { font-size: var(--fs-sm); font-weight: 600; }
-    .eyebrow {
-      margin: 0 0 var(--sp-2);
-      color: var(--accent);
-      font: 600 var(--fs-xs) var(--font-mono);
-      letter-spacing: .08em;
-      text-transform: uppercase;
-    }
     .status {
       display: inline-flex;
       align-items: center;
       gap: 8px;
       border: 1px solid var(--border);
-      border-radius: 999px;
+      border-radius: var(--r-control);
       padding: 6px 10px;
       color: var(--text-2);
       font: var(--fs-xs) var(--font-mono);
@@ -279,7 +272,6 @@ export class RavelAiPanel extends LitElement {
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">PLAN-1 PHASE-14 · evidence workspace</p>
             <h2>AI investigator</h2>
           </div>
           <span class="status" aria-label="AI provider not connected">Provider not connected</span>

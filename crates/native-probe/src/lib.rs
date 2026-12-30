@@ -1305,6 +1305,89 @@ mod tests {
     }
 
     #[test]
+    fn seeded_fuzz_smoke_kernels_keep_invariants() {
+        // Deterministic LCG fuzz-smoke (NCC-13.02): seeded pseudo-random
+        // buffers through every stateless kernel, asserting invariants and
+        // verifying search hits against the input bytes themselves.
+        struct Lcg(u64);
+        impl Lcg {
+            fn next(&mut self) -> u64 {
+                self.0 = self
+                    .0
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                self.0 >> 33
+            }
+        }
+        let mut rng = Lcg(0x5241_5645_4C31_3233);
+        for case in 0..200u64 {
+            let len = (rng.next() % 300) as usize;
+            let mut data: Vec<u8> = (0..len).map(|_| (rng.next() % 256) as u8).collect();
+            if len > 16 && case % 3 == 0 {
+                let at = (rng.next() as usize) % (len - 5);
+                data[at..at + 5].copy_from_slice(b"ravel");
+            }
+            let hist = probe_byte_histogram(&data).expect("histogram");
+            assert_eq!(hist.iter().sum::<u64>(), len as u64, "case {case}");
+            assert!(probe_entropy_milli(&data).expect("entropy") <= 8000, "case {case}");
+            let (windows, _) = probe_entropy_windows(&data, 16, 16, 64).expect("windows");
+            assert!(windows.iter().all(|v| *v <= 8000), "case {case}");
+            assert_eq!(probe_crc32(&data), probe_crc32(&data), "case {case}");
+            assert_eq!(
+                probe_structural_fingerprint(&["mov", "ret"], &[(0, 1)], &["s"]),
+                probe_structural_fingerprint(&["mov", "ret"], &[(0, 1)], &["s"]),
+                "case {case}"
+            );
+
+            let (hits, truncated) = probe_find_substring_all(&data, b"ravel", 4096).expect("find all");
+            assert!(!truncated, "case {case}");
+            let naive_count = if data.len() >= 5 {
+                data.windows(5).filter(|w| *w == b"ravel").count()
+            } else {
+                0
+            };
+            assert_eq!(hits.len(), naive_count, "case {case}");
+            for pair in hits.windows(2) {
+                assert!(pair[0] < pair[1], "case {case}: hits strictly increasing");
+            }
+            for offset in &hits {
+                let offset = *offset as usize;
+                assert_eq!(&data[offset..offset + 5], b"ravel", "case {case}");
+            }
+
+            let patterns: [&[u8]; 2] = [b"ravel", b"\x00\x01"];
+            let (ac_hits, ac_truncated) =
+                probe_aho_corasick(&data, &patterns, 4096).expect("ac");
+            assert!(!ac_truncated, "case {case}");
+            for (offset, pattern_idx) in &ac_hits {
+                let pattern = patterns[*pattern_idx as usize];
+                let start = *offset as usize;
+                assert_eq!(&data[start..start + pattern.len()], pattern, "case {case}");
+            }
+
+            let (strings, _) = probe_ascii_strings(&data, 4, 4096).expect("ascii");
+            for (offset, run_len) in &strings {
+                let start = *offset as usize;
+                let slice = &data[start..start + *run_len as usize];
+                assert!(slice.len() >= 4, "case {case}");
+                assert!(
+                    slice.iter().all(|b| (0x20..=0x7E).contains(b)),
+                    "case {case}"
+                );
+            }
+        }
+        // Oversized caps are rejected before any kernel work.
+        assert_eq!(
+            probe_dominators(&[(0, 1)], MAX_DOMINATOR_NODES + 1, 0),
+            Err(ProbeError::InvalidArgument)
+        );
+        assert_eq!(
+            probe_entropy_windows(b"abcd", 4, 4, 0),
+            Err(ProbeError::InvalidArgument)
+        );
+    }
+
+    #[test]
     fn null_context_is_a_typed_error_not_a_crash() {
         let result = context_sum_raw(std::ptr::null_mut(), &[1, 2, 3]);
         assert_eq!(result, Err(ProbeError::NullContext));

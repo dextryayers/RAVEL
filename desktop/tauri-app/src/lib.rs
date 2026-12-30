@@ -12,6 +12,7 @@ use app_services::{
     DisassembleRequest, DisassemblyDto, ImageBytesWindowDto, ImageBytesWindowRequest,
     ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
     ImportedImageDto, OnboardingStatusDto, OpenProjectRequest, PingResponse, ProjectDto,
+    PseudocodeDto,
     ReleaseStatusDto, SetWorkspaceLayoutRequest,
 };
 use ai_agents::Investigation;
@@ -102,6 +103,16 @@ fn image_diff(
     right_image_id: String,
 ) -> Result<binary_diff::DiffReport, ApiError> {
     lock(&state)?.backend_mut().image_diff(&left_image_id, &right_image_id)
+}
+
+/// Experimental native pseudocode for one known function candidate.
+#[tauri::command]
+fn image_pseudocode(
+    state: State<'_, AppState>,
+    image_id: String,
+    entry_rva: String,
+) -> Result<PseudocodeDto, ApiError> {
+    lock(&state)?.backend_mut().image_pseudocode(&image_id, &entry_rva)
 }
 
 /// Load and integrity-verify a saved case bundle by case id.
@@ -295,7 +306,8 @@ pub fn run_with_services(services: AppServices) {
             load_case_bundle,
             image_bytes_window,
             image_intelligence,
-            image_diff
+            image_diff,
+            image_pseudocode
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

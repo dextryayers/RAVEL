@@ -1348,6 +1348,32 @@ mod tests {
     }
 
     #[test]
+    fn fuzz_campaign_config_defaults_clamps_and_rejects_garbage() {
+        // PHASE-18.02.001: the nightly campaign scales the seeded smoke via
+        // RAVEL_FUZZ_CASES/RAVEL_FUZZ_SEED; defaults and ceilings must hold
+        // so a stray env value can never turn CI into an unbounded run.
+        assert_eq!(parse_fuzz_config(None, None), (200, 0x5241_5645_4C31_3233));
+        assert_eq!(
+            parse_fuzz_config(Some("20000"), Some("42")),
+            (20_000, 42)
+        );
+        assert_eq!(parse_fuzz_config(Some("0"), Some("x")).0, 1);
+        assert_eq!(parse_fuzz_config(Some("999999999"), None).0, 1_000_000);
+        assert_eq!(parse_fuzz_config(Some("garbage"), None).0, 200);
+    }
+
+    fn parse_fuzz_config(cases_raw: Option<&str>, seed_raw: Option<&str>) -> (u64, u64) {
+        let cases = cases_raw
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(200)
+            .clamp(1, 1_000_000);
+        let seed = seed_raw
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(0x5241_5645_4C31_3233);
+        (cases, seed)
+    }
+
+    #[test]
     fn seeded_fuzz_smoke_kernels_keep_invariants() {
         // Deterministic LCG fuzz-smoke (NCC-13.02): seeded pseudo-random
         // buffers through every stateless kernel, asserting invariants and
@@ -1362,8 +1388,12 @@ mod tests {
                 self.0 >> 33
             }
         }
-        let mut rng = Lcg(0x5241_5645_4C31_3233);
-        for case in 0..200u64 {
+        let (case_count, seed) = parse_fuzz_config(
+            std::env::var("RAVEL_FUZZ_CASES").ok().as_deref(),
+            std::env::var("RAVEL_FUZZ_SEED").ok().as_deref(),
+        );
+        let mut rng = Lcg(seed);
+        for case in 0..case_count {
             let len = (rng.next() % 300) as usize;
             let mut data: Vec<u8> = (0..len).map(|_| (rng.next() % 256) as u8).collect();
             if len > 16 && case % 3 == 0 {

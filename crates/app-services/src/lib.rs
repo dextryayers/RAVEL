@@ -1166,6 +1166,70 @@ impl AppServices {
         Ok(report)
     }
 
+    /// Experimental native pseudocode for one known function candidate:
+    /// disassemble → lift candidate range to IR → native decompiler.
+    /// Unknown entries are rejected; nothing is fabricated for them.
+    pub fn image_pseudocode(
+        &self,
+        image_id: &str,
+        entry_rva: &str,
+    ) -> Result<PseudocodeDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let entry = parse_rva_value(entry_rva)?;
+        let outcome = core
+            .disassemble(id, DisassemblyMode::Recursive, false)
+            .map_err(ApiError::from)?;
+        let candidate = outcome
+            .candidates
+            .iter()
+            .find(|candidate| candidate.entry_rva.as_u64() == entry)
+            .ok_or_else(|| bad_request("entry_rva is not a known function candidate"))?;
+        let end = candidate.end_rva.map_or(u64::MAX, |end| end.as_u64());
+        let in_range = |rva: u64| rva >= entry && rva < end;
+        let instructions: Vec<_> = outcome
+            .instructions
+            .iter()
+            .filter(|instruction| in_range(instruction.address.rva.as_u64()))
+            .cloned()
+            .collect();
+        let entry_addr = instructions
+            .iter()
+            .find(|instruction| instruction.address.rva.as_u64() == entry)
+            .map(|instruction| instruction.address)
+            .ok_or_else(|| bad_request("no decoded instruction at entry_rva"))?;
+        let blocks: Vec<_> = outcome
+            .blocks
+            .iter()
+            .filter(|block| in_range(block.start_rva.as_u64()))
+            .cloned()
+            .collect();
+        let detail = self.image_detail(image_id)?;
+        let provider_id = match detail.image.arch.as_deref() {
+            Some(arch) if arch.contains("aarch64") || arch.contains("arm64") => "aarch64",
+            Some(arch) if arch.contains("arm") => "arm",
+            Some(arch) if arch.contains("mips64") => "mips64",
+            Some(arch) if arch.contains("mips") => "mips",
+            Some(arch) if arch.contains("riscv") => "riscv64",
+            _ => "x86_64",
+        };
+        let ir = intermediate_representation::lift::lift(
+            provider_id,
+            &intermediate_representation::lift::LiftInput {
+                instructions: &instructions,
+                blocks: &blocks,
+                entry: entry_addr,
+                function_id: shared_types::FunctionId::new(),
+                abi: None,
+            },
+        );
+        let (pseudocode, _quality) =
+            decompiler_native::decompile_native(&ir, Some(outcome.run_id))
+                .map_err(ApiError::from)?;
+        PseudocodeDto::from_pseudocode(&pseudocode).map_err(ApiError::from)
+    }
+
     fn diff_snapshot(
         &self,
         image_id: &str,
@@ -1915,6 +1979,31 @@ mod tests {
             .functions
             .iter()
             .all(|diff| diff.kind == binary_diff::FunctionChangeKind::Unchanged));
+    }
+
+    #[test]
+    fn pseudocode_renders_for_known_candidate_only() {
+        let (svc, image_id) = imported_hello("pseudo");
+        let disasm = svc
+            .disassemble(DisassembleRequest {
+                image_id: image_id.clone(),
+                mode: "recursive".into(),
+                thumb: false,
+            })
+            .expect("disassemble");
+        let main = disasm
+            .candidates
+            .iter()
+            .find(|candidate| candidate.name.as_deref() == Some("main"))
+            .expect("main candidate");
+        let dto = svc
+            .image_pseudocode(&image_id, &main.entry_rva)
+            .expect("pseudocode for main");
+        assert_eq!(dto.entry_rva, main.entry_rva);
+        assert!(dto.text.contains("function sub_"), "native renderer header: {}", dto.text);
+        assert!(dto.experimental);
+
+        assert!(svc.image_pseudocode(&image_id, "0x9999").is_err());
     }
 
     #[test]

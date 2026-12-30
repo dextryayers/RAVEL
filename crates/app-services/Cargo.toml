@@ -17,6 +17,7 @@ telemetry = { path = "../telemetry" }
 analysis-controlflow = { path = "../analysis-controlflow" }
 case-bundle = { path = "../case-bundle" }
 decompiler-core = { path = "../decompiler-core" }
+decompiler-native = { path = "../decompiler-native" }
 release-engineering = { path = "../release-engineering" }
 binary-diff = { path = "../binary-diff" }
 binary-intelligence = { path = "../binary-intelligence" }

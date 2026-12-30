@@ -169,6 +169,7 @@ dependencies = [
  "binary-intelligence",
  "case-bundle",
  "decompiler-core",
+ "decompiler-native",
  "event-system",
  "intermediate-representation",
  "release-engineering",

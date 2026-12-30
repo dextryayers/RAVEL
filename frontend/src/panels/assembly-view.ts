@@ -33,8 +33,8 @@ export class RavelAssemblyView extends LitElement {
     button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-wash); }
     button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
     button:disabled { opacity: .5; cursor: not-allowed; }
-    .surface { flex: 1; min-height: 0; overflow: auto; font: 12px/1.7 var(--font-mono); }
-    .notice { margin: var(--sp-4); padding: var(--sp-3); border: 1px dashed var(--border-strong); border-radius: var(--r-panel); color: var(--text-2); font-family: var(--font-ui); }
+    .surface { flex: 1; min-height: 0; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-editor); line-height: 1.7; }
+    .notice { margin: var(--sp-4); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-panel); color: var(--text-2); font-family: var(--font-ui); }
     .notice strong { display: block; margin-bottom: 4px; color: var(--text-1); }
     .editor-header {
       display: grid;

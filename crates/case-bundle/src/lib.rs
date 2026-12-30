@@ -11,6 +11,10 @@ use std::fmt;
 
 /// Current case-bundle schema revision.
 pub const CURRENT_SCHEMA_REVISION: u32 = 1;
+/// Hard ceiling on entries accepted in one exported or imported bundle.
+pub const MAX_BUNDLE_ENTRIES: usize = 100_000;
+/// Hard ceiling on one claim accepted in an exported or imported bundle.
+pub const MAX_BUNDLE_CLAIM_BYTES: usize = 1024 * 1024;
 
 /// Analyst confidence attached to an evidence claim.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,8 +109,16 @@ impl CaseBundle {
         if case_id.trim().is_empty() {
             return Err(CaseError::InvalidCaseId);
         }
-        if limits.max_entries == 0 || limits.max_claim_bytes == 0 {
+        if limits.max_entries == 0
+            || limits.max_claim_bytes == 0
+            || limits.max_entries > MAX_BUNDLE_ENTRIES
+            || limits.max_claim_bytes > MAX_BUNDLE_CLAIM_BYTES
+        {
             return Err(CaseError::EvidenceLimit);
+        }
+        let safe_case_id = redact_text(case_id, redaction_tokens);
+        if safe_case_id.trim().is_empty() {
+            return Err(CaseError::InvalidCaseId);
         }
         if entries.len() > limits.max_entries {
             return Err(CaseError::EvidenceLimit);
@@ -123,6 +135,7 @@ impl CaseBundle {
             if entry.claim.len() > limits.max_claim_bytes {
                 return Err(CaseError::EvidenceLimit);
             }
+            entry.id = redact_text(&entry.id, redaction_tokens);
             entry.claim = redact_text(&entry.claim, redaction_tokens);
             entry.provenance.source = redact_text(&entry.provenance.source, redaction_tokens);
             entry.provenance.locator = redact_text(&entry.provenance.locator, redaction_tokens);
@@ -131,7 +144,7 @@ impl CaseBundle {
         }
 
         let bundle = Self {
-            case_id: case_id.to_owned(),
+            case_id: safe_case_id,
             schema_revision: CURRENT_SCHEMA_REVISION,
             notebook_revision,
             entries: redacted_entries,
@@ -154,9 +167,15 @@ impl CaseBundle {
         if self.case_id.trim().is_empty() {
             return Err(CaseError::InvalidCaseId);
         }
+        if self.entries.len() > MAX_BUNDLE_ENTRIES {
+            return Err(CaseError::EvidenceLimit);
+        }
         let mut previous_id: Option<&str> = None;
         for entry in &self.entries {
             validate_entry_shape(entry)?;
+            if entry.claim.len() > MAX_BUNDLE_CLAIM_BYTES {
+                return Err(CaseError::EvidenceLimit);
+            }
             if let Some(previous) = previous_id {
                 if previous == entry.id {
                     return Err(CaseError::DuplicateEvidenceId(entry.id.clone()));
@@ -362,6 +381,59 @@ mod tests {
             },
         );
         assert!(matches!(oversized, Err(CaseError::EvidenceLimit)));
+    }
+
+    #[test]
+    fn export_redacts_case_id_and_fails_closed_on_secret_in_entry_id() {
+        let bundle = CaseBundle::export(
+            "case-secretvalue",
+            1,
+            vec![entry("plain", "observed")],
+            &["secretvalue".into()],
+            CaseLimits::default(),
+        )
+        .expect("bundle");
+        assert!(!bundle.case_id.contains("secretvalue"), "{}", bundle.case_id);
+
+        let leaky_id = CaseBundle::export(
+            "case-alpha",
+            1,
+            vec![entry("secretvalue-item", "observed")],
+            &["secretvalue".into()],
+            CaseLimits::default(),
+        );
+        assert!(leaky_id.is_err(), "secret-bearing entry id must fail closed, got {leaky_id:?}");
+    }
+
+    #[test]
+    fn verify_enforces_hard_ceilings_on_imported_bundles() {
+        let entries: Vec<EvidenceEntry> = (0..=MAX_BUNDLE_ENTRIES)
+            .map(|index| entry(&format!("e{index:06}"), "claim"))
+            .collect();
+        let mut bundle = CaseBundle {
+            case_id: "case-alpha".into(),
+            schema_revision: CURRENT_SCHEMA_REVISION,
+            notebook_revision: 1,
+            entries,
+            integrity: String::new(),
+        };
+        bundle.integrity = bundle.compute_integrity();
+        assert!(matches!(bundle.verify(), Err(CaseError::EvidenceLimit)));
+    }
+
+    #[test]
+    fn export_rejects_limits_above_hard_ceilings() {
+        let result = CaseBundle::export(
+            "case-alpha",
+            1,
+            vec![entry("one", "claim")],
+            &[],
+            CaseLimits {
+                max_entries: MAX_BUNDLE_ENTRIES + 1,
+                max_claim_bytes: 128,
+            },
+        );
+        assert!(matches!(result, Err(CaseError::EvidenceLimit)));
     }
 
     #[test]

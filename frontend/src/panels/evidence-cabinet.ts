@@ -188,10 +188,8 @@ export class RavelEvidenceCabinet extends LitElement {
       transition:
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
-        color var(--dur-fast) var(--ease-out),
-        transform var(--dur-fast) var(--ease-out);
+        color var(--dur-fast) var(--ease-out);
     }
-    button:active:not(:disabled) { transform: scale(0.985); }
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
     select,
     textarea {

@@ -323,7 +323,7 @@ export class IpcClient {
 }
 
 // Void commands return no meaningful payload (null/undefined), so there is
-// nothing to narrow — errors still surface through the rejection path.
+// nothing to narrow - errors still surface through the rejection path.
 function isAnyPayload(_value: unknown): _value is unknown {
   return true;
 }

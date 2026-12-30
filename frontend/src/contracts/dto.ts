@@ -1,7 +1,7 @@
 /**
  * Wire DTOs mirrored from Rust `shared-types` / `app-services`
  * (PLAN ADR-0012, Appendix B.4/G.1). Every payload crossing IPC is treated
- * as untrusted `unknown` and narrowed through the guards in this module —
+ * as untrusted `unknown` and narrowed through the guards in this module -
  * components never see raw invoke results.
  */
 
@@ -767,7 +767,7 @@ export function isProjectDto(value: unknown): value is ProjectDto {
 /**
  * Normalise any invoke rejection into an `ApiError`. Tauri serialises the
  * Rust `ApiError` verbatim on the error path; anything else (JS errors,
- * unexpected shapes) becomes a typed INTERNAL error — never a raw throw
+ * unexpected shapes) becomes a typed INTERNAL error - never a raw throw
  * into the UI tree.
  */
 export function toApiError(value: unknown): ApiError {

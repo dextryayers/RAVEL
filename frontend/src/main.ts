@@ -2,7 +2,7 @@
  * Frontend entrypoint: loads design tokens, registers the shell, mounts
  * `ravel-app`, and performs the first real backend connect (ping → current
  * project). In a plain browser this honestly lands in the disconnected
- * state — no mock backend is ever substituted.
+ * state - no mock backend is ever substituted.
  */
 
 import "./styles/tokens.css";

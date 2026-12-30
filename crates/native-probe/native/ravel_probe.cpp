@@ -1,9 +1,11 @@
 #include "ravel_probe.h"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <vector>
 
 extern "C" {
 
@@ -176,6 +178,176 @@ int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
         i += shift[haystack[i + needle_len - 1]];
     }
     return 1;
+}
+
+int32_t ravel_probe_find_substring_all(const uint8_t* haystack, uint64_t hay_len,
+                                       const uint8_t* needle, uint64_t needle_len,
+                                       uint64_t* out_offsets, uint64_t out_cap,
+                                       uint64_t* out_written, int32_t* out_truncated) {
+    if (out_offsets == nullptr || out_written == nullptr || out_truncated == nullptr) {
+        return -1;
+    }
+    if ((hay_len > 0 && haystack == nullptr) || (needle_len > 0 && needle == nullptr)) {
+        return -2;
+    }
+    if (needle_len == 0 || out_cap == 0) {
+        return -5;
+    }
+    *out_written = 0;
+    *out_truncated = 0;
+    if (needle_len > hay_len) {
+        return 0;
+    }
+    uint64_t shift[256];
+    for (int b = 0; b < 256; ++b) {
+        shift[b] = needle_len;
+    }
+    for (uint64_t i = 0; i + 1 < needle_len; ++i) {
+        shift[needle[i]] = needle_len - 1 - i;
+    }
+    uint64_t written = 0;
+    int32_t truncated = 0;
+    uint64_t i = 0;
+    const uint64_t last_start = hay_len - needle_len;
+    while (i <= last_start) {
+        int64_t j = static_cast<int64_t>(needle_len) - 1;
+        while (j >= 0 && needle[static_cast<size_t>(j)] == haystack[i + static_cast<size_t>(j)]) {
+            --j;
+        }
+        if (j < 0) {
+            if (written < out_cap) {
+                out_offsets[written] = i;
+                written += 1;
+            } else {
+                truncated = 1;
+                break;
+            }
+        }
+        i += shift[haystack[i + needle_len - 1]];
+    }
+    *out_written = written;
+    *out_truncated = truncated;
+    return 0;
+}
+
+namespace {
+
+struct AcNode {
+    std::array<int32_t, 256> next;
+    int32_t fail = 0;
+    int32_t out_link = -1;
+    int32_t pattern = -1;
+    AcNode() { next.fill(-1); }
+};
+
+}  // namespace
+
+int32_t ravel_probe_aho_corasick(const uint8_t* haystack, uint64_t hay_len,
+                                 const uint8_t* patterns_concat, uint64_t patterns_len,
+                                 const uint64_t* pattern_offsets,
+                                 const uint64_t* pattern_lens, uint64_t pattern_count,
+                                 uint64_t* out_offsets, uint64_t* out_pattern_idx,
+                                 uint64_t out_cap, uint64_t* out_written,
+                                 int32_t* out_truncated) {
+    if (out_offsets == nullptr || out_pattern_idx == nullptr || out_written == nullptr ||
+        out_truncated == nullptr) {
+        return -1;
+    }
+    if ((hay_len > 0 && haystack == nullptr) ||
+        (patterns_len > 0 && patterns_concat == nullptr) ||
+        pattern_offsets == nullptr || pattern_lens == nullptr) {
+        return -2;
+    }
+    if (pattern_count == 0 || pattern_count > 256 || out_cap == 0) {
+        return -5;
+    }
+    uint64_t total_pattern_bytes = 0;
+    for (uint64_t p = 0; p < pattern_count; ++p) {
+        if (pattern_lens[p] == 0 ||
+            pattern_offsets[p] > patterns_len || pattern_lens[p] > patterns_len - pattern_offsets[p]) {
+            return -5;
+        }
+        total_pattern_bytes += pattern_lens[p];
+    }
+    if (total_pattern_bytes > 8192) {
+        return -5;
+    }
+    *out_written = 0;
+    *out_truncated = 0;
+
+    std::vector<AcNode> nodes;
+    nodes.reserve(static_cast<size_t>(total_pattern_bytes) + 1);
+    nodes.emplace_back();
+    for (uint64_t p = 0; p < pattern_count; ++p) {
+        int32_t node = 0;
+        for (uint64_t k = 0; k < pattern_lens[p]; ++k) {
+            const uint8_t byte = patterns_concat[pattern_offsets[p] + k];
+            if (nodes[static_cast<size_t>(node)].next[byte] < 0) {
+                nodes[static_cast<size_t>(node)].next[byte] = static_cast<int32_t>(nodes.size());
+                nodes.emplace_back();
+            }
+            node = nodes[static_cast<size_t>(node)].next[byte];
+        }
+        nodes[static_cast<size_t>(node)].pattern = static_cast<int32_t>(p);
+    }
+    // Build failure links with a completed goto table (BFS).
+    std::vector<int32_t> queue;
+    queue.reserve(nodes.size());
+    for (int b = 0; b < 256; ++b) {
+        int32_t child = nodes[0].next[static_cast<size_t>(b)];
+        if (child >= 0) {
+            nodes[static_cast<size_t>(child)].fail = 0;
+            queue.push_back(child);
+        } else {
+            nodes[0].next[static_cast<size_t>(b)] = 0;
+        }
+    }
+    for (size_t head = 0; head < queue.size(); ++head) {
+        const int32_t v = queue[head];
+        const int32_t link = nodes[static_cast<size_t>(v)].fail;
+        nodes[static_cast<size_t>(v)].out_link =
+            nodes[static_cast<size_t>(link)].pattern >= 0 ? link : nodes[static_cast<size_t>(link)].out_link;
+        for (int b = 0; b < 256; ++b) {
+            int32_t child = nodes[static_cast<size_t>(v)].next[static_cast<size_t>(b)];
+            if (child >= 0) {
+                nodes[static_cast<size_t>(child)].fail =
+                    nodes[static_cast<size_t>(link)].next[static_cast<size_t>(b)];
+                queue.push_back(child);
+            } else {
+                nodes[static_cast<size_t>(v)].next[static_cast<size_t>(b)] =
+                    nodes[static_cast<size_t>(link)].next[static_cast<size_t>(b)];
+            }
+        }
+    }
+
+    uint64_t written = 0;
+    int32_t truncated = 0;
+    int32_t state = 0;
+    for (uint64_t i = 0; i < hay_len; ++i) {
+        state = nodes[static_cast<size_t>(state)].next[haystack[i]];
+        for (int32_t node = state; node >= 0; node = nodes[static_cast<size_t>(node)].out_link) {
+            const int32_t pattern = nodes[static_cast<size_t>(node)].pattern;
+            if (pattern < 0) {
+                continue;
+            }
+            if (written < out_cap) {
+                out_offsets[written] = i + 1 - pattern_lens[static_cast<size_t>(pattern)];
+                out_pattern_idx[written] = static_cast<uint64_t>(pattern);
+                written += 1;
+            } else {
+                truncated = 1;
+            }
+            if (truncated != 0) {
+                break;
+            }
+        }
+        if (truncated != 0) {
+            break;
+        }
+    }
+    *out_written = written;
+    *out_truncated = truncated;
+    return 0;
 }
 
 }  // extern "C"

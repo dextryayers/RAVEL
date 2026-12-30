@@ -52,6 +52,22 @@ int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
                                    const uint8_t* needle, uint64_t needle_len,
                                    uint64_t* out);
 
+/* All-occurrences BMH search and multi-pattern Aho-Corasick scan
+ * (stateless; results capped by out_cap with *out_truncated set when more
+ * matches existed than fit). AC pattern constraints, revalidated in C++:
+ * 1..256 patterns, each non-empty, total pattern bytes <= 8192. */
+int32_t ravel_probe_find_substring_all(const uint8_t* haystack, uint64_t hay_len,
+                                       const uint8_t* needle, uint64_t needle_len,
+                                       uint64_t* out_offsets, uint64_t out_cap,
+                                       uint64_t* out_written, int32_t* out_truncated);
+int32_t ravel_probe_aho_corasick(const uint8_t* haystack, uint64_t hay_len,
+                                 const uint8_t* patterns_concat, uint64_t patterns_len,
+                                 const uint64_t* pattern_offsets,
+                                 const uint64_t* pattern_lens, uint64_t pattern_count,
+                                 uint64_t* out_offsets, uint64_t* out_pattern_idx,
+                                 uint64_t out_cap, uint64_t* out_written,
+                                 int32_t* out_truncated);
+
 typedef struct ProbeCtx ProbeCtx;
 
 ProbeCtx* ravel_probe_create(void);

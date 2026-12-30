@@ -1,5 +1,5 @@
 /**
- * Plugin Manager surface (PHASE-12).
+ * Plugin Manager surface (PLAN-1 PHASE-17).
  *
  * Package discovery and execution are intentionally not inferred in the
  * browser. Until the runtime IPC bridge is available, the manager exposes the
@@ -21,6 +21,8 @@ interface CapabilityRow {
 @customElement("ravel-plugin-manager")
 export class RavelPluginManager extends LitElement {
   @state() private permissionDialog = false;
+  private dialogTrigger: HTMLElement | null = null;
+  private dialogWasOpen = false;
 
   static override styles = css`
     :host {
@@ -172,12 +174,29 @@ export class RavelPluginManager extends LitElement {
     uiStore.log("plugin.manager", "info", "Plugin discovery is unavailable: runtime IPC bridge is not connected");
   }
 
-  private openPermissionDialog(): void {
+  override updated(): void {
+    if (this.permissionDialog && !this.dialogWasOpen) {
+      this.shadowRoot
+        ?.querySelector<HTMLButtonElement>("[data-permission-close]")
+        ?.focus();
+    }
+    this.dialogWasOpen = this.permissionDialog;
+  }
+
+  private openPermissionDialog(event: Event): void {
+    this.dialogTrigger = event.currentTarget instanceof HTMLElement
+      ? event.currentTarget
+      : null;
     this.permissionDialog = true;
   }
 
   private closePermissionDialog(): void {
     this.permissionDialog = false;
+    const trigger = this.dialogTrigger;
+    if (trigger !== null && trigger.isConnected) {
+      trigger.focus();
+    }
+    this.dialogTrigger = null;
   }
 
   override render(): TemplateResult {
@@ -185,7 +204,7 @@ export class RavelPluginManager extends LitElement {
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">Phase 12 · extensibility boundary</p>
+            <p class="eyebrow">PLAN-1 PHASE-17 · extensibility boundary</p>
             <h2>Plugin manager</h2>
           </div>
           <span class="badge">No packages discovered</span>
@@ -223,7 +242,7 @@ export class RavelPluginManager extends LitElement {
               <h3>Audit boundary</h3>
               <ul class="audit">
                 <li>Install and update decisions are auditable.</li>
-                <li>Disable is terminal until fresh approval.</li>
+                <li>Disable, stop, and failure recover only through fresh approval.</li>
                 <li>Resource exhaustion produces a failed state.</li>
               </ul>
             </section>
@@ -231,7 +250,7 @@ export class RavelPluginManager extends LitElement {
         </div>
         ${this.permissionDialog ? html`
           <div class="dialog-backdrop" @click=${this.closePermissionDialog}>
-            <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="permission-title" @click=${(event: Event) => event.stopPropagation()}>
+            <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="permission-title" @click=${(event: Event) => event.stopPropagation()} @keydown=${(event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); this.closePermissionDialog(); } }}>
               <h3 id="permission-title">Permission review</h3>
               <p>The runtime service is not connected, so this view cannot approve a package or claim that a capability is active.</p>
               <ul class="audit">
@@ -241,7 +260,7 @@ export class RavelPluginManager extends LitElement {
                 <li>Fuel, memory, and wall-clock limits are mandatory.</li>
               </ul>
               <div class="dialog-actions">
-                <button type="button" @click=${this.closePermissionDialog}>Close review</button>
+                <button type="button" data-permission-close @click=${this.closePermissionDialog}>Close review</button>
               </div>
             </section>
           </div>

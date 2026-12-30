@@ -2,10 +2,10 @@
 name = "ravel-tauri-app"
 version.workspace = true
 edition.workspace = true
-# The Tauri 2.13+ dependency graph in Cargo.lock requires Rust 1.94+.
+# The Tauri 2.13+ dependency graph in Cargo.lock requires Rust 1.97+.
 # Core crates retain the workspace MSRV (1.85); only the desktop shell needs
 # the newer compiler.
-rust-version = "1.94"
+rust-version = "1.97"
 description = "RAVEL Tauri 2 desktop shell (thin translation layer over app-services; the ONLY crate allowed to depend on Tauri)"
 
 [lints]

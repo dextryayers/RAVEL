@@ -43,6 +43,37 @@ export class RavelPseudocodeView extends LitElement {
     button:disabled { cursor: not-allowed; opacity: .55; }
     button:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
     .selection { margin-top: var(--sp-4); font: var(--fs-xs) var(--font-mono); color: var(--accent-strong); }
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    :host { animation: ravel-fade-in var(--dur-normal) var(--ease-out) both; }
+    button, select {
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
+    }
+    button:active:not(:disabled) { transform: scale(0.985); }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select,
+    textarea {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-wash);
+      outline: none;
+    }
+    tbody tr { transition: background var(--dur-fast) var(--ease-out); }
+    tbody tr:hover { background: var(--hover-bg); }
+
   `;
 
   override connectedCallback(): void {
@@ -122,7 +153,7 @@ export class RavelPseudocodeView extends LitElement {
         <dl class="provenance">
           <dt>Entry</dt><dd>${this.result.entry_rva}</dd>
           <dt>Backend</dt><dd>${source}</dd>
-          <dt>Experimental</dt><dd>${this.result.experimental ? "yes — native M-path, verify against assembly" : "no"}</dd>
+          <dt>Experimental</dt><dd>${this.result.experimental ? "yes. Native M-path, verify against assembly" : "no"}</dd>
           <dt>Source map</dt><dd>${this.result.source_map.length} entries</dd>
         </dl>
       </article>
@@ -162,7 +193,7 @@ export class RavelPseudocodeView extends LitElement {
         </p>
         <dl class="provenance">
           <dt>Image</dt><dd>${image?.source_path ?? "none selected"}</dd>
-          <dt>Selected RVA</dt><dd>${this.workspaceState.selectedRva ?? "—"}</dd>
+          <dt>Selected RVA</dt><dd>${this.workspaceState.selectedRva ?? "none"}</dd>
         </dl>
         ${this.workspaceState.selectedRva !== null
           ? html`<div class="selection">selection: ${this.workspaceState.selectedRva}</div>`

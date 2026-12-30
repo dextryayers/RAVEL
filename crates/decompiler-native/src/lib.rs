@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use shared_types::{AddrRef, RavelError};
 use std::fmt::Write;
 
+pub mod convert;
+pub use convert::{convert_pseudocode, TargetLanguage};
+
 /// M1 structured-flow region.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Region {

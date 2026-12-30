@@ -21,11 +21,15 @@
   --text-2: #a7adb8;
   --text-3: #6f7680;
 
-  /* One restrained interactive accent; status colours are semantic only. */
-  --accent: #8b7cf6;
-  --accent-dim: #40386d;
-  --accent-strong: #a99cff;
-  --accent-wash: rgb(139 124 246 / 12%);
+  /* One restrained steel-blue accent (desktop IDE register, not web play);
+     status colours are semantic only. Text on accent fills uses --on-accent. */
+  --accent: #82aaff;
+  --accent-dim: #2c3a55;
+  --accent-strong: #a8c4ff;
+  --accent-wash: rgb(130 170 255 / 12%);
+  --on-accent: #0b1526;
+  --hover-bg: rgb(255 255 255 / 4%);
+  --shadow-dialog: 0 4px 16px rgb(0 0 0 / 45%);
   --ok: #4cc38a;
   --warn: #e5a13d;
   --err: #e5536b;
@@ -53,18 +57,19 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* Radius: small and functional only. */
-  --r-panel: 8px;
-  --r-dialog: 12px;
-  --r-control: 6px;
+  /* Radius: small and functional only (native controls, never pills). */
+  --r-panel: 6px;
+  --r-dialog: 8px;
+  --r-control: 4px;
 
-  /* Typography: system stacks (zero webfont bytes, offline first paint). */
-  --font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Typography: native platform stacks (zero webfont bytes, offline). */
+  --font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --font-scale: 1;
   --fs-ui: calc(13px * var(--font-scale));
   --fs-sm: calc(12px * var(--font-scale));
   --fs-xs: calc(11px * var(--font-scale));
+  --fs-title: calc(15px * var(--font-scale));
   --lh-ui: 1.45;
 
   /* Focus (App. I.1): every interactive element, no exceptions. */
@@ -77,7 +82,8 @@
   --ease-out: ease-out;
 
   /* Layout dimensions (App. I.2 defaults; PHASE-06 persists analyst drags). */
-  --topbar-h: 44px;
+  --topbar-h: 40px;
+  --tab-h: 32px;
   --left-w: 280px;
   --right-w: 320px;
   --bottom-h: 180px;
@@ -99,10 +105,13 @@
   --text-2: #454c57;
   --text-3: #6b7280;
 
-  --accent: #2f6fed;
-  --accent-dim: #d3e0fc;
-  --accent-strong: #2459c7;
-  --accent-wash: rgb(47 111 237 / 10%);
+  --accent: #2456a6;
+  --accent-dim: #d7e3f5;
+  --accent-strong: #1d4485;
+  --accent-wash: rgb(36 86 166 / 10%);
+  --on-accent: #ffffff;
+  --hover-bg: rgb(15 23 42 / 5%);
+  --shadow-dialog: 0 4px 16px rgb(15 23 42 / 18%);
   --ok: #137547;
   --warn: #9a6206;
   --err: #c22840;

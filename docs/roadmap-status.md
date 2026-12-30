@@ -85,6 +85,10 @@ with truncation/sampled-entropy disclosure) instead of unavailable stubs.
 tokens), 40px topbar + 32px dock tabs, and every panel converted from centered
 web-style `max-width` cards to full-bleed docked layouts with token typography
 — no gradients, soft web shadows, pills, or hardcoded colors remain in panels.
+Part 2 removed the remaining web artefacts everywhere: eyebrow labels, pill
+badges (999px), dashed empty-state boxes, `filter: brightness` hovers, centered
+`max-width` notice cards in Hex/Graph, and hardcoded editor font sizes (now
+`--fs-editor`); a final grep over panels/shell is clean of all of them.
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

@@ -143,7 +143,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 
 ## 7. Phases
 
-### P2-00 — Baseline fixes and regression harness
+### P2-00: Baseline fixes and regression harness
 
 - Objective/rationale: Fix the visible defects F4 and the fractional-dimension bug first, and give every later phase a way to prove it did not regress the windows that already work.
 - Prerequisites: current mainline. Design/decisions: log policy and rounding live in the stores, not the panels.
@@ -159,7 +159,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Risks: screenshot flakiness on shared runners (mitigate with the virtual display already used locally and retry-once policy).
 - Exit: F4 closed with evidence; harness available for P2-05 and P2-10.
 
-### P2-01 — Analysis pipeline v2: entries first, regions labeled
+### P2-01: Analysis pipeline v2: entries first, regions labeled
 
 - Objective/rationale: Replace blind linear windows with evidence-led traversal and make code-versus-data status impossible to miss (F1, F2).
 - Prerequisites: P2-00. Design/decisions: region classification combines section kind, entropy band (existing C++ kernel thresholds 5.5 and 7.2), and analyst marks; recursive traversal stays the default analysis mode.
@@ -176,7 +176,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Risks: entry-less raw firmware has no proven entries (fallback is analyst-declared code ranges, labeled as such; never silent sweep).
 - Exit: F1 and F2 closed on fixtures; screenshot of the same project class as the motivating screenshot shows boundary headers and region labels.
 
-### P2-02 — Program knowledge: functions, xrefs, annotations
+### P2-02: Program knowledge: functions, xrefs, annotations
 
 - Objective/rationale: Give every view a shared, queryable program graph instead of per-view guesses.
 - Prerequisites: P2-01.
@@ -192,7 +192,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Gate: renaming a function in Assembly updates Pseudocode, Live Code, and Graph labels in the same frame.
 - Risks: indirect-call resolution temptation (stay honest: unresolved stays unresolved, P2-01 RA-INV-3).
 
-### P2-03 — Decompiler maturation M6-M8 and the selection contract
+### P2-03: Decompiler maturation M6-M8 and the selection contract
 
 - Objective/rationale: Close F3 by wiring what the lifter already knows (types, signature, variables) through a typed selection contract, and deepen structured output.
 - Prerequisites: P2-02 function records.
@@ -208,7 +208,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Gate: selecting any candidate function shows either real type data or a per-field unavailable reason; the blanket string from F3 is gone.
 - Risks: hypothesis display mistaken for ground truth (label every hypothesis block, keep experimental flags).
 
-### P2-04 — Multi-language conversion engine (Rust core, native ordering)
+### P2-04: Multi-language conversion engine (Rust core, native ordering)
 
 - Objective/rationale: Implement MCV-1..MCV-10 in the decompiler crate and prove structure with tests before any UI exposes it.
 - Prerequisites: P2-03 pseudocode v2 text shape frozen for fixtures.
@@ -224,7 +224,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Gate: all six goldens reviewed in PR; unknown pseudocode lines survive as comments in every target (nothing silently dropped).
 - Risks: target syntax drift (renderings are reading aids; goldens pin current behavior deliberately).
 
-### P2-05 — Live Code sidebar and synchronized views
+### P2-05: Live Code sidebar and synchronized views
 
 - Objective/rationale: The right sidebar becomes the real-time code surface (F5): selection changes re-render code beside the assembly, in the chosen language, without tab switching.
 - Prerequisites: P2-03 contract, P2-04 renderer.
@@ -240,7 +240,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Gate: clicking three different instructions in three functions updates Live Code three times with matching entry RVAs, no stale cache showing a previous function.
 - Risks: request storms on rapid selection changes (debounce 120 ms and generation counters per load).
 
-### P2-06 — Streaming analysis jobs
+### P2-06: Streaming analysis jobs
 
 - Objective/rationale: Turn one-shot analysis calls into scheduled, cancellable jobs with progress, per RA-INV-5.
 - Prerequisites: P2-01 pipeline; task-scheduler crate exists.
@@ -255,7 +255,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Evidence: cancellation test on a large fixture (job stops, partial flagged, UI responsive measured by screenshot harness timing).
 - Gate: cancelling a running job returns control in under one second on the reference fixture; no orphan scheduler threads (test asserts thread cleanup).
 
-### P2-07 — Native kernels: adoption round two (C and C++)
+### P2-07: Native kernels: adoption round two (C and C++)
 
 - Objective/rationale: Adopt the remaining proven kernels where release benchmarks showed parity or better, and keep the ones that lost behind their measured-worse verdicts. No new ABI surface without a P2-04-style consumer.
 - Prerequisites: NCC-13 baseline JSON; convert-all call graph extraction from P2-04.
@@ -270,7 +270,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Evidence: release-profile bench runs appended to `benchmarks/results/` with toolchain and corpus version.
 - Gate: every adopted kernel has a same-semantics fallback when the native call fails validation, proven by a fault-injection test.
 
-### P2-08 — MCP tools and Python automation for conversion
+### P2-08: MCP tools and Python automation for conversion
 
 - Objective/rationale: Make conversion addressable by agents and scripts with the same honesty rules as the UI.
 - Prerequisites: P2-04 DTOs.
@@ -285,7 +285,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Evidence: MCP contract tests (tool list, schema, denial tiers); Python test suite green locally and in CI step.
 - Gate: a Python script converts a fixture function to Rust with no desktop UI involved, output byte-identical to the UI path for the same input (shared Rust renderer).
 
-### P2-09 — Performance and scale hardening
+### P2-09: Performance and scale hardening
 
 - Objective/rationale: Keep multi-megabyte binaries fluid in every view; ratify budgets from measurements, per PLAN-1 section 33.1 workflow.
 - Prerequisites: P2-06 jobs (progress makes costs visible), P2-00 harness.
@@ -300,7 +300,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Evidence: bench JSONs with toolchain, profile, fixture versions; screenshot at 100k instructions showing smooth scroll region.
 - Gate: no view renders more than its window cap of DOM rows; budgets either green or explicitly waived in the ratification PR (never silently red).
 
-### P2-10 — UI/UX expert pass
+### P2-10: UI/UX expert pass
 
 - Objective/rationale: Finish the workspace as a coherent expert surface: every panel resizable, collapsible where long, keyboard complete, and free of placeholder states that look like features.
 - Prerequisites: P2-05 sidebar, P2-00 screenshot harness.
@@ -315,7 +315,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Evidence: CI screenshot artifacts per release candidate; grep gates in CI for forbidden patterns (gradients, em dash in `frontend/src` product strings).
 - Gate: every primary view has a current screenshot artifact; a fresh analyst can reach every PLAN-2 feature by keyboard alone.
 
-### P2-11 — Security, correctness, and differential campaigns
+### P2-11: Security, correctness, and differential campaigns
 
 - Objective/rationale: Deepen proof where PLAN-2 adds surface: converter input is now attacker-influencable text, and traversal quality is a correctness claim.
 - Prerequisites: P2-04 converter, nightly fuzz workflow exists.
@@ -330,7 +330,7 @@ Ownership stays as ADR-0013/0015 fixed it: Rust owns control plane, persistence,
 - Evidence: fuzz run artifacts with corpus regression seeds; differential JSON with ratios per arch.
 - Gate: converter fuzz clean for the campaign duration; any crash becomes a regression seed before the fix ships (existing nightly discipline).
 
-### P2-12 — Packaging, distribution, and release readiness
+### P2-12: Packaging, distribution, and release readiness
 
 - Objective/rationale: Ship PLAN-2 as installable artifacts with the same traceability PLAN-1 section 46 demands.
 - Prerequisites: P2-10 screenshot set, P2-11 campaigns.

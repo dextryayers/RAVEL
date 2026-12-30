@@ -281,7 +281,7 @@ impl IndicatorEngine {
         let mut limitations = Vec::new();
         if invalid_entropy {
             limitations.push(
-                "One or more section entropy values were invalid (outside 0..=8 bits/byte) and were ignored."
+                "One or more sections had invalid entropy (outside 0..=8 bits/byte) and were ignored."
                     .into(),
             );
         }

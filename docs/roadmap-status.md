@@ -53,7 +53,20 @@ investigator; **PHASE-15** consent budgets now have sandbox-aligned ceilings
 with traversal/allowlist rejection, `stop` cleans up partially started
 backends, controller register/memory/stack reads are bounded and
 address-checked, DAP responses must correlate and retained events are capped,
-and merely-installed debugger tools stay `NotAssessed` (never `Supported`).
+and merely-installed debugger tools stay `NotAssessed` (never `Supported`);
+**PHASE-16** diff now bounds every function collection, rejects duplicate
+entry RVAs, and matches relocated functions on relocation-invariant CFG
+structure (unique candidate only, ambiguity stays Added/Removed); intelligence
+input is capped, invalid entropy is disclosed instead of signalled, duplicate
+indicators are merged, packer section names and anti-analysis strings are
+scanned, and signature-rule categories are honored; diff/intelligence UI
+actions are gated on real differing image context; **PHASE-17** manifests
+require a licence, reject traversal/absolute/backslash entries and unknown
+fields, and enforce fuel/memory/timeout ceilings; stopped/failed plugins
+recover only via fresh approval (empty approver identity rejected); scripting
+counts output before redaction, caps combined stdout+stderr exposure, enforces
+policy ceilings, and terminalizes runner errors as redacted `Failed` runs;
+Plugin Manager dialog is focus-managed.
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

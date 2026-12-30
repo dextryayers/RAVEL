@@ -574,6 +574,44 @@ timeout_s = 2
         assert_eq!(host.state(&id), Some(PluginLifecycle::Staged));
     }
 
+    #[test]
+    fn example_plugin_manifests_parse_stage_and_intersect() {
+        // PHASE-17.03 examples are contract-level until a guest host
+        // lands: manifests must validate under the strict plugin-api
+        // rules and stage through the policy host, labelled by runtime
+        // truth (wasm-component, not yet executed).
+        let examples = ["format-demo", "analysis-demo", "ui-panel-demo"];
+        let mut host = PluginHost::new(PathBuf::from("/var/lib/ravel/plugins"));
+        for example in examples {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/plugins")
+                .join(example)
+                .join("plugin.toml");
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|_| panic!("example manifest missing: {}", path.display()));
+            let manifest = PluginManifest::parse_toml_str(&text)
+                .unwrap_or_else(|error| panic!("example {example} must validate: {error}"));
+            assert_eq!(
+                manifest.plugin.runtime,
+                PluginRuntime::WasmComponent,
+                "{example} must declare the sandboxed runtime"
+            );
+            let root = PathBuf::from("/var/lib/ravel/plugins")
+                .join(manifest.plugin.id.clone());
+            let id = host.stage(manifest, root, 10).expect("stage example");
+            assert_eq!(host.state(&id), Some(PluginLifecycle::Staged));
+        }
+        // Analysis example requests write_annotations; a default grant
+        // intersects it away — unapproved capability never effective.
+        let id = host
+            .approve(
+                "org.example.ravel-analysis-demo",
+                ApprovalGrant::for_capabilities("analyst", Capabilities::default()),
+            )
+            .expect("approve analysis example");
+        assert!(!id.write_annotations, "ungranted write must intersect to deny");
+    }
+
     struct FixtureExecutor {
         outcome: ExecutorOutcome,
     }

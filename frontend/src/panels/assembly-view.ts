@@ -86,6 +86,52 @@ export class RavelAssemblyView extends LitElement {
     tbody tr { transition: background var(--dur-fast) var(--ease-out); }
     tbody tr:hover { background: var(--hover-bg); }
 
+    /* Part 2 polish: scrollbars, selection, focus, card motion */
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 5px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-3);
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::selection {
+      background: var(--accent-wash);
+      color: var(--text-1);
+    }
+    :focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .card {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+      animation: ravel-fade-in var(--dur-normal) var(--ease-out) both;
+    }
+    .card:not(.error):hover {
+      border-color: var(--border-strong);
+    }
+    summary {
+      transition: color var(--dur-fast) var(--ease-out);
+    }
+    summary:hover {
+      color: var(--text-1);
+    }
+
   `;
 
   override connectedCallback(): void {

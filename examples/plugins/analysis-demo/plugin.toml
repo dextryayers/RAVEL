@@ -1,0 +1,25 @@
+# Example analysis plugin (PLAN-1 PHASE-17.03, contract-level).
+# Runtime truth: wasm-component manifest only — no guest host executes
+# this today. write_annotations is requested here to demonstrate the
+# approval intersection: it is never effective without an explicit grant.
+
+[plugin]
+id = "org.example.ravel-analysis-demo"
+version = "0.1.0"
+kind = "analysis"
+runtime = "wasm-component"
+entry = "analysis_demo.wasm"
+ravel_api = "1.x"
+licence = "MIT"
+author = "RAVEL examples"
+
+[capabilities]
+read_graph = true
+write_annotations = true
+network = false
+filesystem = "none"
+
+[limits]
+fuel = 10000000
+memory_mb = 64
+timeout_s = 10

@@ -1,0 +1,25 @@
+# Example format plugin (PLAN-1 PHASE-17.03, contract-level).
+# Runtime truth: wasm-component manifest only — no guest host executes
+# this today (see ADR-0019/NCC-14). The entry file is intentionally
+# absent until a Wasmtime host lands; validation/staging still apply.
+
+[plugin]
+id = "org.example.ravel-format-demo"
+version = "0.1.0"
+kind = "format"
+runtime = "wasm-component"
+entry = "format_demo.wasm"
+ravel_api = "1.x"
+licence = "MIT"
+author = "RAVEL examples"
+
+[capabilities]
+read_graph = true
+write_annotations = false
+network = false
+filesystem = "none"
+
+[limits]
+fuel = 10000000
+memory_mb = 64
+timeout_s = 10

@@ -1,0 +1,25 @@
+# Example UI panel plugin (PLAN-1 PHASE-17.03, contract-level).
+# Runtime truth: wasm-component manifest only — no guest host executes
+# this today and no panel is rendered from it. Capabilities default to
+# deny across the board.
+
+[plugin]
+id = "org.example.ravel-ui-panel-demo"
+version = "0.1.0"
+kind = "ui-panel"
+runtime = "wasm-component"
+entry = "ui_panel_demo.wasm"
+ravel_api = "1.x"
+licence = "MIT"
+author = "RAVEL examples"
+
+[capabilities]
+read_graph = false
+write_annotations = false
+network = false
+filesystem = "none"
+
+[limits]
+fuel = 10000000
+memory_mb = 64
+timeout_s = 10

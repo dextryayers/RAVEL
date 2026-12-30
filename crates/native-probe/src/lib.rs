@@ -170,6 +170,14 @@ extern "C" {
         entry: u32,
         out_levels: *mut u32,
     ) -> i32;
+    fn ravel_debug_attach(pid: i32) -> i32;
+    fn ravel_debug_read_regs(
+        pid: i32,
+        out_values: *mut u64,
+        out_cap: u32,
+        out_count: *mut u32,
+    ) -> i32;
+    fn ravel_debug_detach(pid: i32, resume: i32) -> i32;
     fn ravel_probe_find_substring(
         haystack: *const u8,
         hay_len: u64,
@@ -801,6 +809,71 @@ pub fn probe_bfs_levels(
         .collect())
 }
 
+/// Attach to `pid` via the Linux ptrace helper (NCC-09.02).
+///
+/// Consent gate: callers must hold an approved debugger consent record
+/// before invoking this; the helper itself enforces no policy.
+#[cfg(target_os = "linux")]
+pub fn probe_debug_attach(pid: i32) -> Result<(), ProbeError> {
+    if pid <= 0 {
+        return Err(ProbeError::InvalidArgument);
+    }
+    // SAFETY: plain pid value argument; kernel validates the process.
+    let code = unsafe { ravel_debug_attach(pid) };
+    map_code(code)
+}
+
+/// Read general-purpose registers (x86_64 order: r15 r14 r13 r12 rbp rbx
+/// r11 r10 r9 r8 rax rcx rdx rsi rdi rip) from an attached Linux process.
+#[cfg(target_os = "linux")]
+pub fn probe_debug_read_regs(pid: i32) -> Result<Vec<u64>, ProbeError> {
+    if pid <= 0 {
+        return Err(ProbeError::InvalidArgument);
+    }
+    let mut values = vec![0u64; 16];
+    let mut count: u32 = 0;
+    // SAFETY: values buffer sized for the kernel's 16-register output.
+    let code = unsafe {
+        ravel_debug_read_regs(pid, values.as_mut_ptr(), 16, &mut count)
+    };
+    map_code(code)?;
+    let count = usize::try_from(count).unwrap_or(0).min(values.len());
+    values.truncate(count);
+    Ok(values)
+}
+
+/// Detach from `pid`, resuming it when `resume` is true.
+#[cfg(target_os = "linux")]
+pub fn probe_debug_detach(pid: i32, resume: bool) -> Result<(), ProbeError> {
+    if pid <= 0 {
+        return Err(ProbeError::InvalidArgument);
+    }
+    // SAFETY: plain pid/signal arguments; kernel validates the process.
+    let code = unsafe { ravel_debug_detach(pid, i32::from(resume)) };
+    map_code(code)
+}
+
+/// Unsupported-platform stub: the debug helper TU is Linux-only today.
+#[cfg(not(target_os = "linux"))]
+pub fn probe_debug_attach(pid: i32) -> Result<(), ProbeError> {
+    let _ = pid;
+    Err(ProbeError::Native(-60))
+}
+
+/// Unsupported-platform stub: see [`probe_debug_attach`].
+#[cfg(not(target_os = "linux"))]
+pub fn probe_debug_read_regs(pid: i32) -> Result<Vec<u64>, ProbeError> {
+    let _ = pid;
+    Err(ProbeError::Native(-60))
+}
+
+/// Unsupported-platform stub: see [`probe_debug_attach`].
+#[cfg(not(target_os = "linux"))]
+pub fn probe_debug_detach(pid: i32, resume: bool) -> Result<(), ProbeError> {
+    let _ = (pid, resume);
+    Err(ProbeError::Native(-60))
+}
+
 /// Opaque native context (PHASE-04.02 handle façade pattern).
 #[repr(C)]
 struct ProbeContextRaw {
@@ -1203,6 +1276,32 @@ mod tests {
         let edges = [(0, 1), (0, 2), (1, 3), (2, 3)];
         let levels = probe_bfs_levels(&edges, 5, 0).expect("levels");
         assert_eq!(levels, vec![Some(0), Some(1), Some(1), Some(2), None]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_debug_helper_attaches_reads_and_detaches() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("sleep child");
+        let pid = child.id() as i32;
+        match probe_debug_attach(pid) {
+            Ok(()) => {
+                let regs = probe_debug_read_regs(pid).expect("read regs");
+                assert_eq!(regs.len(), 16, "x86_64 user_regs_struct GP set + rip");
+                assert!(regs[15] != 0, "rip must be reported");
+                probe_debug_detach(pid, true).expect("detach");
+            }
+            Err(error) => {
+                // Sandboxes without ptrace permission surface the typed
+                // backend error; the Ok path above is asserted wherever
+                // ptrace of a child is permitted (dev/CI evidence).
+                assert_eq!(error, ProbeError::Native(-6), "unexpected attach error");
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]

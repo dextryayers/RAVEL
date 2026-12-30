@@ -21,6 +21,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RAVEL_SANITIZE");
     println!("cargo:rerun-if-changed=native/ravel_probe.cpp");
     println!("cargo:rerun-if-changed=native/ravel_graph.cpp");
+    println!("cargo:rerun-if-changed=native/ravel_debug_linux.cpp");
     println!("cargo:rerun-if-changed=native/ravel_crc32.c");
     println!("cargo:rerun-if-changed=native/ravel_checksums.c");
     println!("cargo:rerun-if-changed=native/ravel_strings.c");
@@ -104,6 +105,25 @@ fn main() {
         }
     }
     checksums.compile("ravel_checksums");
+
+    // Linux-only debug helper (NCC-09.02); other hosts get the typed
+    // unsupported-platform error from the Rust wrappers instead.
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux") {
+        let mut dbg = cc::Build::new();
+        dbg.cpp(true)
+            .std("c++17")
+            .warnings(true)
+            .include("native")
+            .file("native/ravel_debug_linux.cpp")
+            .flag_if_supported("-Werror")
+            .flag_if_supported("-fno-exceptions")
+            .flag_if_supported("-fno-rtti")
+            .flag_if_supported("-fvisibility=hidden");
+        if sanitize {
+            dbg.flag("-fsanitize=address,undefined").flag("-g");
+        }
+        dbg.compile("ravel_debug_linux");
+    }
 
     let mut strings = cc::Build::new();
     strings

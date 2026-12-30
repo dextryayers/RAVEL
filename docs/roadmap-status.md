@@ -85,6 +85,13 @@ with truncation/sampled-entropy disclosure) instead of unavailable stubs.
 tokens), 40px topbar + 32px dock tabs, and every panel converted from centered
 web-style `max-width` cards to full-bleed docked layouts with token typography
 — no gradients, soft web shadows, pills, or hardcoded colors remain in panels.
+**PLAN-C-CPP NCC-00/01:** build ownership pinned to `cc` over real files
+(ADR-0015; CMake rejected for now), mandatory profiles (C11/C++17,
+warnings-as-errors, exceptions/RTTI off, hidden visibility — verified
+`GLOBAL HIDDEN` symbols), opt-in `RAVEL_SANITIZE=1` ASan+UBSan build
+(12/12 probe tests pass under it locally with leak check on) plus a CI
+`native-sanitizer` job; ABI v1 contract documented in the header with a
+`verify_abi()` gate and concurrency proof for stateless kernels.
 **Deep-improve sweep:** native sources are real files now — C++ kernels in
 `native/ravel_probe.cpp` and a pure-C CRC-32 kernel in `native/ravel_crc32.c`
 (no Rust-embedded strings; ≈1.5× Rust table reference on 1 MiB dev buffers,

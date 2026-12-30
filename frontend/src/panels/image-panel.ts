@@ -1,5 +1,5 @@
 /**
- * `ravel-image-panel` — centre host for the selected image (PHASE-02).
+ * `ravel-image-panel` - centre host for the selected image (PHASE-02).
  *
  * Renders real backend detail ONLY: metadata, sections, first pages of
  * symbols/strings with truncation honesty. Disassembly section arrives
@@ -221,6 +221,37 @@ export class RavelImagePanel extends LitElement {
     .insn-text {
       white-space: nowrap;
     }
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    :host { animation: ravel-fade-in var(--dur-normal) var(--ease-out) both; }
+    button, select {
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        color var(--dur-fast) var(--ease-out),
+        transform var(--dur-fast) var(--ease-out);
+    }
+    button:active:not(:disabled) { transform: scale(0.985); }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select,
+    textarea {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-wash);
+      outline: none;
+    }
+    tbody tr { transition: background var(--dur-fast) var(--ease-out); }
+    tbody tr:hover { background: var(--hover-bg); }
+
   `;
 
   override connectedCallback(): void {
@@ -331,7 +362,7 @@ export class RavelImagePanel extends LitElement {
                       ${result.candidates.map(
                         (c) => html`<tr title=${c.rationale}>
                           <td class="mono">${c.entry_rva}</td>
-                          <td class="mono">${c.name ?? "—"}</td>
+                          <td class="mono">${c.name ?? "none"}</td>
                           <td>${c.confidence}</td>
                           <td class="mono" style="white-space:normal">${c.rationale}</td>
                         </tr>`,
@@ -384,7 +415,7 @@ export class RavelImagePanel extends LitElement {
             <dt>Format / arch</dt>
             <dd>${img.format}${img.arch !== undefined ? ` · ${img.arch}` : ""}</dd>
             <dt>Entry RVA</dt>
-            <dd class="mono">${img.entry_rva ?? "— (none in this format)"}</dd>
+            <dd class="mono">${img.entry_rva ?? "none in this format"}</dd>
             <dt>Preferred base</dt>
             <dd class="mono">${img.preferred_base}</dd>
             <dt>Size</dt>
@@ -439,7 +470,7 @@ export class RavelImagePanel extends LitElement {
                     (s) => html`<tr title=${s.rationale}>
                       <td class="mono">${s.demangled ?? s.name}</td>
                       <td>${s.binding}<span class="badge">${s.kind}</span></td>
-                      <td class="mono">${s.rva ?? "—"}</td>
+                      <td class="mono">${s.rva ?? "none"}</td>
                       <td>${s.confidence}</td>
                     </tr>`,
                   )}
@@ -479,7 +510,7 @@ export class RavelImagePanel extends LitElement {
               : ""}`}
         ${this.disassemblySection(img.arch)}
         <p class="note">
-          Parsed and disassembled statically — nothing was executed.
+          Parsed and disassembled statically. Nothing was executed.
           Pseudocode/graph sync lands in PHASE-05…07.
         </p>
       </div>

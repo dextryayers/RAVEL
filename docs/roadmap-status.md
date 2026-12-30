@@ -80,6 +80,11 @@ Horspool substring search (≈83× naive Rust windows) on 1 MiB dev buffers
 (SPIKE-9); intelligence scan and structural diff are now wired end-to-end
 (`app-services` → Tauri commands → typed DTOs → panels render real reports
 with truncation/sampled-entropy disclosure) instead of unavailable stubs.
+**Desktop UI/UX upgrade:** flat native token system (steel-blue accent,
+4–8px radii, native font stacks, `--shadow-dialog`/`--on-accent`/`--fs-title`
+tokens), 40px topbar + 32px dock tabs, and every panel converted from centered
+web-style `max-width` cards to full-bleed docked layouts with token typography
+— no gradients, soft web shadows, pills, or hardcoded colors remain in panels.
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

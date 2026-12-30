@@ -20,6 +20,7 @@ fn target_is_windows() -> bool {
 fn main() {
     println!("cargo:rerun-if-env-changed=RAVEL_SANITIZE");
     println!("cargo:rerun-if-changed=native/ravel_probe.cpp");
+    println!("cargo:rerun-if-changed=native/ravel_graph.cpp");
     println!("cargo:rerun-if-changed=native/ravel_crc32.c");
     println!("cargo:rerun-if-changed=native/ravel_checksums.c");
     println!("cargo:rerun-if-changed=native/ravel_strings.c");
@@ -50,6 +51,27 @@ fn main() {
         println!("cargo:rustc-link-arg=-lubsan");
     }
     cpp.compile("ravel_probe");
+
+    let mut graph = cc::Build::new();
+    graph
+        .cpp(true)
+        .std("c++17")
+        .warnings(true)
+        .include("native")
+        .file("native/ravel_graph.cpp");
+    if target_is_windows() {
+        graph.flag("/WX").flag("/W4").flag("/EHs-c-").flag("/GR-");
+    } else {
+        graph
+            .flag_if_supported("-Werror")
+            .flag_if_supported("-fno-exceptions")
+            .flag_if_supported("-fno-rtti")
+            .flag_if_supported("-fvisibility=hidden");
+        if sanitize {
+            graph.flag("-fsanitize=address,undefined").flag("-g");
+        }
+    }
+    graph.compile("ravel_graph");
 
     let mut c = cc::Build::new();
     c.std("c11")

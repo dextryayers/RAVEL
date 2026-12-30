@@ -147,6 +147,89 @@ fn rust_fingerprint(tokens: &[&str], edges: &[(u32, u32)], strings: &[&str]) -> 
     hash
 }
 
+fn rust_fold(ops: &[(u32, u64, u64, u32)]) -> Vec<(u64, bool)> {
+    ops.iter()
+        .map(|&(kind, a, b, width)| {
+            let mask: u64 = if width >= 64 { u64::MAX } else { (1u64 << width) - 1 };
+            let (left, right) = (a & mask, b & mask);
+            let folded = match kind {
+                0 => Some(left.wrapping_add(right) & mask),
+                1 => Some(left.wrapping_sub(right) & mask),
+                2 => Some(left.wrapping_mul(right) & mask),
+                3 => Some(left & right),
+                4 => Some(left | right),
+                5 => Some(left ^ right),
+                6 if right < 128 => Some(((left as u128) << right) as u64 & mask),
+                7 if right < 128 => Some(left >> right),
+                7 => Some(0),
+                _ => None,
+            };
+            folded.map_or((a, false), |value| (value, true))
+        })
+        .collect()
+}
+
+fn rust_dominators(edges: &[(u32, u32)], node_count: u32) -> Vec<Vec<u32>> {
+    use std::collections::{BTreeSet, HashMap};
+    let mut preds: HashMap<u32, Vec<u32>> = HashMap::new();
+    for &(from, to) in edges {
+        preds.entry(to).or_default().push(from);
+    }
+    // reachable from 0
+    let mut reach = BTreeSet::new();
+    let mut stack = vec![0u32];
+    reach.insert(0);
+    while let Some(node) = stack.pop() {
+        for &(from, to) in edges {
+            if from == node && reach.insert(to) {
+                stack.push(to);
+            }
+        }
+    }
+    let mut dom: Vec<BTreeSet<u32>> = (0..node_count)
+        .map(|node| {
+            if node == 0 {
+                BTreeSet::from([0])
+            } else if reach.contains(&node) {
+                reach.clone()
+            } else {
+                BTreeSet::new()
+            }
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for node in 1..node_count {
+            if !reach.contains(&node) {
+                continue;
+            }
+            let mut next: Option<BTreeSet<u32>> = None;
+            if let Some(list) = preds.get(&node) {
+                for pred in list {
+                    if !reach.contains(pred) {
+                        continue;
+                    }
+                    next = Some(match next {
+                        None => dom[*pred as usize].clone(),
+                        Some(current) => current.intersection(&dom[*pred as usize]).copied().collect(),
+                    });
+                }
+            }
+            if let Some(mut set) = next {
+                set.insert(node);
+                if set != dom[node as usize] {
+                    dom[node as usize] = set;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    dom.into_iter().map(|set| set.into_iter().collect()).collect()
+}
+
 fn rust_find(haystack: &[u8], needle: &[u8]) -> Option<u64> {
     if needle.is_empty() {
         return Some(0);
@@ -367,5 +450,39 @@ fn main() {
         assert_eq!(got, expected_fp);
     }
     println!("rust   fingerprint (512 tok) x2000: {:.2} ms", ms(start));
+
+    let ops: Vec<(u32, u64, u64, u32)> = (0..10_000u64)
+        .map(|i| ((i % 8) as u32, i.wrapping_mul(0x9E37_79B9), i >> 3, 32))
+        .collect();
+    let expected_fold = rust_fold(&ops);
+    let start = Instant::now();
+    for _ in 0..200 {
+        let got = native_probe::probe_fold_constants(black_box(&ops)).expect("native fold");
+        assert_eq!(got, expected_fold);
+    }
+    println!("native fold-constants (10k ops, C++) x200: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..200 {
+        let got = black_box(rust_fold(black_box(&ops)));
+        assert_eq!(got, expected_fold);
+    }
+    println!("rust   fold-constants (10k ops) x200: {:.2} ms", ms(start));
+
+    let chain: Vec<(u32, u32)> = (0..1999).map(|i| (i, i + 1)).collect();
+    let expected_dom = rust_dominators(&chain, 2000);
+    let start = Instant::now();
+    for _ in 0..20 {
+        let got = native_probe::probe_dominators(black_box(&chain), 2000, 0).expect("native dom");
+        assert_eq!(got, expected_dom);
+    }
+    println!("native dominators (chain 2000) x20: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..20 {
+        let got = black_box(rust_dominators(black_box(&chain), 2000));
+        assert_eq!(got, expected_dom);
+    }
+    println!("rust   dominators (chain 2000) x20: {:.2} ms", ms(start));
     println!("ffi bench OK");
 }

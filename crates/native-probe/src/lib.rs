@@ -137,6 +137,39 @@ extern "C" {
         string_count: u64,
         out: *mut u64,
     ) -> i32;
+    fn ravel_probe_fold_constants(
+        kinds: *const u32,
+        values_a: *const u64,
+        values_b: *const u64,
+        widths: *const u32,
+        count: u64,
+        out_values: *mut u64,
+        out_folded: *mut u32,
+    ) -> i32;
+    fn ravel_probe_csr_build(
+        edges: *const u32,
+        edge_count: u64,
+        node_count: u32,
+        out_row_ptr: *mut u64,
+        out_cols: *mut u32,
+        out_col_cap: u64,
+        out_col_count: *mut u64,
+    ) -> i32;
+    fn ravel_probe_dominators(
+        edges: *const u32,
+        edge_count: u64,
+        node_count: u32,
+        entry: u32,
+        out_bits: *mut u64,
+        words_per_node: u64,
+    ) -> i32;
+    fn ravel_probe_bfs_levels(
+        edges: *const u32,
+        edge_count: u64,
+        node_count: u32,
+        entry: u32,
+        out_levels: *mut u32,
+    ) -> i32;
     fn ravel_probe_find_substring(
         haystack: *const u8,
         hay_len: u64,
@@ -607,6 +640,167 @@ pub fn probe_structural_fingerprint(
     Ok(out)
 }
 
+/// Fold constant binary ops (kinds: 0=Add 1=Sub 2=Mul 3=And 4=Or 5=Xor
+/// 6=Shl 7=Shr logical, anything else passthrough) modulo each op width,
+/// mirroring `decompiler_native::simplify_value` for const operands.
+/// Returns (value, folded) per op; widths must be 1..=64.
+pub fn probe_fold_constants(
+    ops: &[(u32, u64, u64, u32)],
+) -> Result<Vec<(u64, bool)>, ProbeError> {
+    for (_, _, _, width) in ops {
+        if *width == 0 || *width > 64 {
+            return Err(ProbeError::InvalidArgument);
+        }
+    }
+    let kinds: Vec<u32> = ops.iter().map(|op| op.0).collect();
+    let values_a: Vec<u64> = ops.iter().map(|op| op.1).collect();
+    let values_b: Vec<u64> = ops.iter().map(|op| op.2).collect();
+    let widths: Vec<u32> = ops.iter().map(|op| op.3).collect();
+    let mut out_values = vec![0u64; ops.len()];
+    let mut out_folded = vec![0u32; ops.len()];
+    let count = u64::try_from(ops.len()).unwrap_or(u64::MAX);
+    // SAFETY: parallel arrays of equal length; native side revalidates.
+    let code = unsafe {
+        ravel_probe_fold_constants(
+            kinds.as_ptr(),
+            values_a.as_ptr(),
+            values_b.as_ptr(),
+            widths.as_ptr(),
+            count,
+            out_values.as_mut_ptr(),
+            out_folded.as_mut_ptr(),
+        )
+    };
+    map_code(code)?;
+    Ok(out_values
+        .into_iter()
+        .zip(out_folded)
+        .map(|(value, folded)| (value, folded != 0))
+        .collect())
+}
+
+/// Maximum nodes accepted by the dominators wrapper (bitset memory bound).
+pub const MAX_DOMINATOR_NODES: u32 = 8192;
+/// Maximum nodes accepted by CSR/BFS wrappers.
+pub const MAX_GRAPH_NODES: u32 = 1_000_000;
+
+fn flatten_edges(edges: &[(u32, u32)]) -> Vec<u32> {
+    edges.iter().flat_map(|(from, to)| [*from, *to]).collect()
+}
+
+fn validate_graph(node_count: u32, cap: u32) -> Result<(), ProbeError> {
+    if node_count == 0 || node_count > cap {
+        return Err(ProbeError::InvalidArgument);
+    }
+    Ok(())
+}
+
+/// Sorted, deduplicated CSR for a directed graph: (row_ptr[n+1], cols).
+pub fn probe_csr_build(
+    edges: &[(u32, u32)],
+    node_count: u32,
+) -> Result<(Vec<u64>, Vec<u32>), ProbeError> {
+    validate_graph(node_count, MAX_GRAPH_NODES)?;
+    let flat = flatten_edges(edges);
+    let mut row_ptr = vec![0u64; node_count as usize + 1];
+    let mut cols = vec![0u32; edges.len()];
+    let mut col_count: u64 = 0;
+    let edge_count = u64::try_from(edges.len()).unwrap_or(u64::MAX);
+    // SAFETY: row_ptr sized n+1; cols sized by input edge count (dedup only
+    // shrinks); native side validates endpoints and capacity.
+    let code = unsafe {
+        ravel_probe_csr_build(
+            flat.as_ptr(),
+            edge_count,
+            node_count,
+            row_ptr.as_mut_ptr(),
+            cols.as_mut_ptr(),
+            edge_count,
+            &mut col_count,
+        )
+    };
+    map_code(code)?;
+    let col_count = usize::try_from(col_count).unwrap_or(0).min(cols.len());
+    cols.truncate(col_count);
+    Ok((row_ptr, cols))
+}
+
+/// Dominator sets per node (sorted ascending); unreachable nodes are empty.
+pub fn probe_dominators(
+    edges: &[(u32, u32)],
+    node_count: u32,
+    entry: u32,
+) -> Result<Vec<Vec<u32>>, ProbeError> {
+    validate_graph(node_count, MAX_DOMINATOR_NODES)?;
+    if entry >= node_count {
+        return Err(ProbeError::InvalidArgument);
+    }
+    let words = (node_count as u64).div_ceil(64);
+    let mut bits = vec![0u64; node_count as usize * words as usize];
+    let flat = flatten_edges(edges);
+    let edge_count = u64::try_from(edges.len()).unwrap_or(u64::MAX);
+    // SAFETY: bits sized n*words exactly as the kernel expects.
+    let code = unsafe {
+        ravel_probe_dominators(
+            flat.as_ptr(),
+            edge_count,
+            node_count,
+            entry,
+            bits.as_mut_ptr(),
+            words,
+        )
+    };
+    map_code(code)?;
+    let words_usize = words as usize;
+    let mut result = Vec::with_capacity(node_count as usize);
+    for node in 0..node_count as usize {
+        let mut set = Vec::new();
+        for word_index in 0..words_usize {
+            let mut word = bits[node * words_usize + word_index];
+            while word != 0 {
+                let bit = word.trailing_zeros();
+                let dominator = word_index as u32 * 64 + bit;
+                if dominator < node_count {
+                    set.push(dominator);
+                }
+                word &= word - 1;
+            }
+        }
+        result.push(set);
+    }
+    Ok(result)
+}
+
+/// BFS levels from `entry` (0-based); unreachable nodes are `None`.
+pub fn probe_bfs_levels(
+    edges: &[(u32, u32)],
+    node_count: u32,
+    entry: u32,
+) -> Result<Vec<Option<u32>>, ProbeError> {
+    validate_graph(node_count, MAX_GRAPH_NODES)?;
+    if entry >= node_count {
+        return Err(ProbeError::InvalidArgument);
+    }
+    let flat = flatten_edges(edges);
+    let mut levels = vec![0u32; node_count as usize];
+    let edge_count = u64::try_from(edges.len()).unwrap_or(u64::MAX);
+    // SAFETY: levels sized node_count; native side writes every entry.
+    let code = unsafe {
+        ravel_probe_bfs_levels(
+            flat.as_ptr(),
+            edge_count,
+            node_count,
+            entry,
+            levels.as_mut_ptr(),
+        )
+    };
+    map_code(code)?;
+    Ok(levels
+        .into_iter()
+        .map(|level| if level == u32::MAX { None } else { Some(level) })
+        .collect())
+}
+
 /// Opaque native context (PHASE-04.02 handle façade pattern).
 #[repr(C)]
 struct ProbeContextRaw {
@@ -949,6 +1143,66 @@ mod tests {
             probe_structural_fingerprint(&[], &[], &[]).expect("empty"),
             probe_structural_fingerprint(&["ret"], &[], &[]).expect("one token")
         );
+    }
+
+    #[test]
+    fn fold_constants_masks_to_operand_width() {
+        // (kind, a, b, width): Add=0 Sub=1 Mul=2 And=3 Or=4 Xor=5 Shl=6 Shr=7 Other=8
+        let ops: [(u32, u64, u64, u32); 6] = [
+            (0, 0xFF, 1, 8),            // wraps to 0 at 8 bits
+            (6, 1, 33, 32),             // 1<<33 masked to 32 bits = 0
+            (7, 0x8000_0000_0000_0000, 63, 64), // logical shift right
+            (2, 0xFFFF_FFFF, 0xFFFF_FFFF, 32),  // mul wraps at 32 bits
+            (8, 42, 7, 32),             // Other: passthrough, not folded
+            (6, 1, 200, 32),            // shift >= 128: passthrough (mirrors Rust)
+        ];
+        let folded = probe_fold_constants(&ops).expect("fold");
+        assert_eq!(folded[0], (0, true));
+        assert_eq!(folded[1], (0, true));
+        assert_eq!(folded[2], (1, true));
+        assert_eq!(folded[3], (1, true));
+        assert_eq!(folded[4], (42, false));
+        assert_eq!(folded[5], (1, false));
+        assert_eq!(
+            probe_fold_constants(&[(0, 1, 2, 0)]),
+            Err(ProbeError::InvalidArgument)
+        );
+        assert_eq!(
+            probe_fold_constants(&[(0, 1, 2, 65)]),
+            Err(ProbeError::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn csr_build_sorts_dedups_and_validates() {
+        let (row_ptr, cols) =
+            probe_csr_build(&[(1, 2), (0, 1), (1, 2), (1, 0), (2, 1)], 3).expect("csr");
+        // row0: [1], row1: [0,2] (deduped), row2: [1]
+        assert_eq!(cols, vec![1, 0, 2, 1]);
+        assert_eq!(row_ptr, vec![0, 1, 3, 4]);
+        assert!(probe_csr_build(&[(0, 3)], 3).is_err());
+        assert!(probe_csr_build(&[(0, 1)], 0).is_err());
+    }
+
+    #[test]
+    fn dominators_match_hand_computed_sets() {
+        // 0->1, 1->2, 2->1 (loop), 2->3; node 4 unreachable.
+        let edges = [(0, 1), (1, 2), (2, 1), (2, 3)];
+        let doms = probe_dominators(&edges, 5, 0).expect("dominators");
+        assert_eq!(doms[0], vec![0]);
+        assert_eq!(doms[1], vec![0, 1]);
+        assert_eq!(doms[2], vec![0, 1, 2]);
+        assert_eq!(doms[3], vec![0, 1, 2, 3]);
+        assert_eq!(doms[4], Vec::<u32>::new());
+        assert!(probe_dominators(&edges, 5, 9).is_err());
+    }
+
+    #[test]
+    fn bfs_levels_are_deterministic_and_mark_unreachable() {
+        // diamond: 0->{1,2}, 1->3, 2->3; node 4 unreachable.
+        let edges = [(0, 1), (0, 2), (1, 3), (2, 3)];
+        let levels = probe_bfs_levels(&edges, 5, 0).expect("levels");
+        assert_eq!(levels, vec![Some(0), Some(1), Some(1), Some(2), None]);
     }
 
     #[test]

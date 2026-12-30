@@ -6,6 +6,8 @@
  * no first-call thread-safety hazard). Same contract as the C++ kernels:
  * negative returns are typed contract errors, no allocation, no globals. */
 
+#include <stddef.h>
+
 #include "ravel_probe.h"
 
 static const uint32_t kRavelCrc32Table[256] = {

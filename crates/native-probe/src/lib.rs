@@ -54,6 +54,7 @@ extern "C" {
     ) -> i32;
     fn ravel_probe_context_calls(ctx: *const ProbeContextRaw) -> u64;
     fn ravel_probe_entropy_milli(data: *const u8, len: u64, out: *mut u32) -> i32;
+    fn ravel_probe_crc32(data: *const u8, len: u64, out: *mut u32) -> i32;
     fn ravel_probe_find_substring(
         haystack: *const u8,
         hay_len: u64,
@@ -125,6 +126,22 @@ pub fn probe_entropy_milli(bytes: &[u8]) -> Result<u32, ProbeError> {
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     // SAFETY: same slice contract as `probe_fnv1a32`.
     let code = unsafe { ravel_probe_entropy_milli(ptr, len, &mut out) };
+    map_code(code)?;
+    Ok(out)
+}
+
+/// CRC-32 (IEEE, reflected) computed by the pure-C probe TU.
+pub fn probe_crc32(bytes: &[u8]) -> Result<u32, ProbeError> {
+    let mut out: u32 = 0;
+    let ptr = if bytes.is_empty() {
+        std::ptr::null()
+    } else {
+        bytes.as_ptr()
+    };
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    // SAFETY: same slice contract as `probe_fnv1a32`; the C TU validates
+    // pointers before any read.
+    let code = unsafe { ravel_probe_crc32(ptr, len, &mut out) };
     map_code(code)?;
     Ok(out)
 }
@@ -299,6 +316,16 @@ mod tests {
     #[test]
     fn find_substring_handles_pattern_longer_than_haystack() {
         assert_eq!(probe_find_substring(b"ab", b"abcd"), Ok(None));
+    }
+
+    #[test]
+    fn crc32_matches_reference_vectors() {
+        assert_eq!(probe_crc32(b""), Ok(0));
+        assert_eq!(probe_crc32(b"123456789"), Ok(0xCBF4_3926));
+        assert_eq!(
+            probe_crc32(b"The quick brown fox jumps over the lazy dog"),
+            Ok(0x414F_A339)
+        );
     }
 
     #[test]

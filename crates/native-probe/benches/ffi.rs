@@ -34,6 +34,22 @@ fn rust_entropy_milli(bytes: &[u8]) -> u32 {
     (entropy * 1000.0).round() as u32
 }
 
+fn rust_crc32(bytes: &[u8]) -> u32 {
+    let mut table = [0u32; 256];
+    for (n, entry) in table.iter_mut().enumerate() {
+        let mut c = n as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+        }
+        *entry = c;
+    }
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for byte in bytes {
+        crc = table[((crc ^ u32::from(*byte)) & 0xFF) as usize] ^ (crc >> 8);
+    }
+    crc ^ 0xFFFF_FFFF
+}
+
 fn rust_find(haystack: &[u8], needle: &[u8]) -> Option<u64> {
     if needle.is_empty() {
         return Some(0);
@@ -126,5 +142,20 @@ fn main() {
         assert_eq!(got, expected_at);
     }
     println!("rust   find (1 MiB, naive windows) x{BIG_ITERS}: {:.2} ms", ms(start));
+
+    let expected_crc = rust_crc32(&big);
+    let start = Instant::now();
+    for _ in 0..BIG_ITERS {
+        let got = native_probe::probe_crc32(black_box(&big)).expect("native crc32");
+        assert_eq!(got, expected_crc);
+    }
+    println!("native crc32 (1 MiB, C) x{BIG_ITERS}: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..BIG_ITERS {
+        let got = black_box(rust_crc32(black_box(&big)));
+        assert_eq!(got, expected_crc);
+    }
+    println!("rust   crc32 (1 MiB, table) x{BIG_ITERS}: {:.2} ms", ms(start));
     println!("ffi bench OK");
 }

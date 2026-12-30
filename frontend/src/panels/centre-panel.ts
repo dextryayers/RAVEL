@@ -62,9 +62,9 @@ export class RavelCentrePanel extends LitElement {
         transform: translateY(0);
       }
     }
-    @keyframes shimmer {
-      from { background-position: 200% 0; }
-      to { background-position: -100% 0; }
+    @keyframes skeleton-pulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
     }
     @keyframes spin {
       to { transform: rotate(360deg); }
@@ -146,7 +146,7 @@ export class RavelCentrePanel extends LitElement {
     }
     .subtitle {
       margin: 0;
-      color: var(--accent-2);
+      color: var(--text-3);
       font-family: var(--font-mono);
       font-size: var(--fs-sm);
       letter-spacing: 0.14em;
@@ -180,9 +180,7 @@ export class RavelCentrePanel extends LitElement {
         box-shadow var(--dur-fast) var(--ease-out);
     }
     .stat:hover {
-      transform: translateY(-2px);
       border-color: var(--border-strong);
-      box-shadow: var(--shadow-card);
     }
     .stat-label {
       color: var(--text-3);
@@ -217,8 +215,9 @@ export class RavelCentrePanel extends LitElement {
       width: 38px;
       height: 38px;
       border-radius: 10px;
-      background: var(--accent-wash);
-      color: var(--accent-2);
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      color: var(--text-2);
       margin-bottom: var(--sp-3);
     }
     .feature h3 {
@@ -241,9 +240,7 @@ export class RavelCentrePanel extends LitElement {
         box-shadow var(--dur-fast) var(--ease-out);
     }
     .card.feature:hover {
-      transform: translateY(-2px);
       border-color: var(--accent-dim);
-      box-shadow: var(--shadow-card);
     }
     .card.error {
       border-color: var(--err);
@@ -262,7 +259,7 @@ export class RavelCentrePanel extends LitElement {
       gap: 6px;
       height: 24px;
       padding: 0 var(--sp-2);
-      border-radius: 999px;
+      border-radius: var(--r-control);
       border: 1px solid var(--border);
       background: var(--bg-2);
       color: var(--text-2);
@@ -321,17 +318,11 @@ export class RavelCentrePanel extends LitElement {
       font-weight: 600;
       transition:
         background var(--dur-fast) var(--ease-out),
-        border-color var(--dur-fast) var(--ease-out),
-        transform var(--dur-fast) var(--ease-out),
-        box-shadow var(--dur-fast) var(--ease-out);
+        border-color var(--dur-fast) var(--ease-out);
     }
     button:hover:not(:disabled) {
       background: var(--bg-3);
       border-color: var(--border-strong);
-      transform: translateY(-1px);
-    }
-    button:active:not(:disabled) {
-      transform: translateY(0) scale(0.98);
     }
     button:focus-visible {
       outline: var(--focus-ring);
@@ -345,7 +336,6 @@ export class RavelCentrePanel extends LitElement {
       background: var(--accent);
       border-color: var(--accent);
       color: var(--on-accent);
-      box-shadow: 0 6px 20px rgb(139 124 255 / 35%);
     }
     button.primary:hover:not(:disabled) {
       background: var(--accent-strong);
@@ -371,9 +361,8 @@ export class RavelCentrePanel extends LitElement {
       height: 14px;
       border-radius: 6px;
       margin-bottom: var(--sp-2);
-      background: linear-gradient(100deg, var(--bg-2) 40%, var(--bg-3) 52%, var(--bg-2) 64%);
-      background-size: 200% 100%;
-      animation: shimmer 1.4s linear infinite;
+      background: var(--bg-2);
+      animation: skeleton-pulse 1.4s ease-in-out infinite;
     }
     .skeleton.short {
       width: 55%;

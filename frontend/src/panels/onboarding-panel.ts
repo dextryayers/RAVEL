@@ -86,7 +86,7 @@ export class RavelOnboardingPanel extends LitElement {
       box-shadow: var(--shadow-card);
     }
     .brand-sub {
-      color: var(--accent-2);
+      color: var(--text-3);
       font-family: var(--font-mono);
       font-size: var(--fs-xs);
       letter-spacing: 0.14em;
@@ -121,9 +121,7 @@ export class RavelOnboardingPanel extends LitElement {
         box-shadow var(--dur-fast) var(--ease-out);
     }
     .card:hover {
-      transform: translateY(-2px);
       border-color: var(--border-strong);
-      box-shadow: var(--shadow-card);
     }
     .card + .card { margin-top: var(--sp-4); }
     .card p { margin: var(--sp-2) 0 0; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.55; }
@@ -157,18 +155,15 @@ export class RavelOnboardingPanel extends LitElement {
       font-weight: 600;
       transition:
         background var(--dur-fast) var(--ease-out),
-        border-color var(--dur-fast) var(--ease-out),
-        transform var(--dur-fast) var(--ease-out);
+        border-color var(--dur-fast) var(--ease-out);
     }
-    button:hover:not(:disabled) { border-color: var(--accent-dim); background: var(--bg-3); transform: translateY(-1px); }
-    button:active:not(:disabled) { transform: scale(0.98); }
+    button:hover:not(:disabled) { border-color: var(--accent-dim); background: var(--bg-3); }
     button:focus-visible, input:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
     button:disabled { cursor: not-allowed; opacity: .55; }
     button.primary {
       background: var(--accent);
       border-color: var(--accent);
       color: var(--on-accent);
-      box-shadow: 0 6px 20px rgb(139 124 255 / 35%);
     }
     button.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
     form { display: grid; gap: var(--sp-3); margin-top: var(--sp-4); }

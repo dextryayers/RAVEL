@@ -146,11 +146,11 @@ export class RavelWorkspaceView extends LitElement {
       width: 17px;
       height: 17px;
       place-items: center;
-      color: var(--accent-2);
+      color: var(--text-3);
       flex: none;
     }
     .tab.active .icon {
-      color: var(--accent);
+      color: var(--accent-strong);
     }
     .icon-hex {
       font: 700 10px var(--font-mono);

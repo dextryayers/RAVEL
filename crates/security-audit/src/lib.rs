@@ -5,6 +5,13 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Maximum evidence notes copied into one audit report.
+pub const MAX_EVIDENCE_NOTES: usize = 128;
+/// Maximum bytes retained from one evidence note.
+pub const MAX_EVIDENCE_NOTE_BYTES: usize = 4096;
+/// Maximum redaction tokens applied during report construction.
+pub const MAX_REDACTION_TOKENS: usize = 1024;
+
 /// Probe inputs collected by platform/build audit jobs.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditInput {
@@ -87,6 +94,18 @@ pub struct SecurityReport {
 impl SecurityReport {
     /// Evaluate only the supplied probes; missing probes remain not assessed.
     pub fn evaluate(input: &AuditInput) -> Self {
+        let tokens: Vec<String> = input
+            .redaction_tokens
+            .iter()
+            .take(MAX_REDACTION_TOKENS)
+            .cloned()
+            .collect();
+        let bounded_notes: Vec<String> = input
+            .evidence_notes
+            .iter()
+            .take(MAX_EVIDENCE_NOTES)
+            .map(|note| bounded_text(&redact(note, &tokens), MAX_EVIDENCE_NOTE_BYTES))
+            .collect();
         let mut checks = vec![
             check(
                 "plugin.native_approval",
@@ -94,8 +113,7 @@ impl SecurityReport {
                 Severity::Critical,
                 input.plugin_native_approval_enforced,
                 "Require explicit analyst approval before native-trusted execution.",
-                &input.evidence_notes,
-                &input.redaction_tokens,
+                &bounded_notes,
             ),
             check(
                 "plugin.filesystem_default_deny",
@@ -103,8 +121,7 @@ impl SecurityReport {
                 Severity::High,
                 input.plugin_filesystem_default_deny,
                 "Keep plugin filesystem capability denied unless explicitly approved.",
-                &input.evidence_notes,
-                &input.redaction_tokens,
+                &bounded_notes,
             ),
             check(
                 "mcp.protocol_pinned",
@@ -112,8 +129,7 @@ impl SecurityReport {
                 Severity::High,
                 input.mcp_protocol_pinned,
                 "Reject unsupported MCP protocol revisions before dispatch.",
-                &input.evidence_notes,
-                &input.redaction_tokens,
+                &bounded_notes,
             ),
             check(
                 "sandbox.path_guard",
@@ -121,8 +137,7 @@ impl SecurityReport {
                 Severity::Critical,
                 input.sandbox_path_guard,
                 "Reject path traversal and require a manager-owned session root.",
-                &input.evidence_notes,
-                &input.redaction_tokens,
+                &bounded_notes,
             ),
             check(
                 "ipc.input_validation",
@@ -130,8 +145,7 @@ impl SecurityReport {
                 Severity::High,
                 input.ipc_validation,
                 "Validate every external IPC payload at the boundary.",
-                &input.evidence_notes,
-                &input.redaction_tokens,
+                &bounded_notes,
             ),
             check(
                 "parser.bounds",
@@ -139,8 +153,7 @@ impl SecurityReport {
                 Severity::Critical,
                 input.parser_bounds,
                 "Enforce byte, count, recursion, and output caps before parsing.",
-                &input.evidence_notes,
-                &input.redaction_tokens,
+                &bounded_notes,
             ),
             check(
                 "dependencies.locked",
@@ -148,8 +161,7 @@ impl SecurityReport {
                 Severity::Medium,
                 input.dependency_lock_present,
                 "Review and retain the dependency lockfile in CI.",
-                &input.evidence_notes,
-                &input.redaction_tokens,
+                &bounded_notes,
             ),
         ];
         checks.sort_by(|left, right| {
@@ -164,6 +176,34 @@ impl SecurityReport {
             disclosure: "This is a declarative engineering posture report, not a penetration test or proof of platform-wide safety.".into(),
         }
     }
+
+    /// Checks that block release promotion: Critical/High severity without
+    /// a passing verified probe (failed or not assessed).
+    pub fn blocking_checks(&self) -> Vec<&SecurityCheck> {
+        self.checks
+            .iter()
+            .filter(|check| {
+                matches!(check.severity, Severity::Critical | Severity::High)
+                    && check.status != CheckStatus::Pass
+            })
+            .collect()
+    }
+
+    /// True only when no Critical/High check is failed or unassessed.
+    pub fn is_release_ready(&self) -> bool {
+        self.blocking_checks().is_empty()
+    }
+}
+
+fn bounded_text(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_owned();
+    }
+    let mut end = max_bytes;
+    while !value.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    value[..end].to_owned()
 }
 
 fn check(
@@ -173,14 +213,13 @@ fn check(
     probe: Option<bool>,
     remediation: &str,
     notes: &[String],
-    tokens: &[String],
 ) -> SecurityCheck {
     let (status, mut evidence) = match probe {
         Some(true) => (CheckStatus::Pass, vec!["verified probe returned true".into()]),
         Some(false) => (CheckStatus::Fail, vec!["verified probe returned false".into()]),
         None => (CheckStatus::NotAssessed, vec!["no verified probe supplied".into()]),
     };
-    evidence.extend(notes.iter().map(|note| redact(note, tokens)));
+    evidence.extend(notes.iter().cloned());
     SecurityCheck {
         id: id.into(),
         domain: domain.into(),
@@ -238,6 +277,54 @@ mod tests {
             .checks
             .iter()
             .any(|check| check.status == CheckStatus::NotAssessed));
+    }
+
+    #[test]
+    fn evidence_notes_are_bounded_in_every_check() {
+        let report = SecurityReport::evaluate(&AuditInput {
+            evidence_notes: vec!["note SECRET".repeat(2000); 1000],
+            redaction_tokens: vec!["SECRET".into()],
+            ..AuditInput::default()
+        });
+        assert!(report
+            .checks
+            .iter()
+            .all(|check| check.evidence.len() <= 1 + MAX_EVIDENCE_NOTES));
+        assert!(report
+            .checks
+            .iter()
+            .all(|check| !check.evidence.join(" ").contains("SECRET")));
+    }
+
+    #[test]
+    fn critical_and_high_gaps_block_release_readiness() {
+        let unassessed = SecurityReport::evaluate(&AuditInput::default());
+        assert!(!unassessed.is_release_ready());
+        assert!(unassessed
+            .blocking_checks()
+            .iter()
+            .any(|check| check.severity == Severity::Critical));
+
+        let mut all_true = AuditInput::default();
+        all_true.plugin_native_approval_enforced = Some(true);
+        all_true.plugin_filesystem_default_deny = Some(true);
+        all_true.mcp_protocol_pinned = Some(true);
+        all_true.sandbox_path_guard = Some(true);
+        all_true.ipc_validation = Some(true);
+        all_true.parser_bounds = Some(true);
+        all_true.dependency_lock_present = Some(true);
+        let ready = SecurityReport::evaluate(&all_true);
+        assert!(ready.is_release_ready());
+        assert!(ready.blocking_checks().is_empty());
+
+        let mut one_high_fails = all_true;
+        one_high_fails.mcp_protocol_pinned = Some(false);
+        let blocked = SecurityReport::evaluate(&one_high_fails);
+        assert!(!blocked.is_release_ready());
+        assert!(blocked
+            .blocking_checks()
+            .iter()
+            .any(|check| check.id == "mcp.protocol_pinned"));
     }
 
     #[test]

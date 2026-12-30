@@ -1,0 +1,39 @@
+#pragma once
+
+/* RAVEL native probe C ABI (ADR-0013 seam spike).
+ *
+ * Plain C linkage only: no STL types, no exceptions, no ownership across
+ * the boundary. Buffers are described by (pointer, length) pairs; output
+ * goes through caller-provided pointers. Negative returns are contract
+ * errors shared with the Rust wrapper (-1 null out, -2 null input,
+ * -3 overflow, -4 null context); find_substring additionally returns
+ * 1 for "needle absent". */
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+uint32_t ravel_probe_abi_version(void);
+
+int32_t ravel_probe_sum_i64(const int64_t* data, uint64_t len, int64_t* out);
+int32_t ravel_probe_fnv1a32(const uint8_t* data, uint64_t len, uint32_t* out);
+int32_t ravel_probe_entropy_milli(const uint8_t* data, uint64_t len, uint32_t* out);
+int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
+                                   const uint8_t* needle, uint64_t needle_len,
+                                   uint64_t* out);
+
+typedef struct ProbeCtx ProbeCtx;
+
+ProbeCtx* ravel_probe_create(void);
+void ravel_probe_destroy(ProbeCtx* ctx);
+int32_t ravel_probe_context_sum(ProbeCtx* ctx, const int64_t* data, uint64_t len,
+                                int64_t* out);
+int32_t ravel_probe_context_fnv1a32(ProbeCtx* ctx, const uint8_t* data, uint64_t len,
+                                    uint32_t* out);
+uint64_t ravel_probe_context_calls(const ProbeCtx* ctx);
+
+#ifdef __cplusplus
+}
+#endif

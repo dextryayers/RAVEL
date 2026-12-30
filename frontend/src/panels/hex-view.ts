@@ -88,10 +88,9 @@ export class RavelHexView extends LitElement {
     .meta { color: var(--text-3); font: var(--fs-xs) var(--font-mono); }
     .surface { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4); }
     .empty, .state-card {
-      max-width: 620px;
-      margin: var(--sp-6) auto;
-      padding: var(--sp-6);
-      border: 1px dashed var(--border-strong);
+      margin: var(--sp-3);
+      padding: var(--sp-3);
+      border: 1px solid var(--border);
       border-radius: var(--r-panel);
       background: var(--bg-1);
     }

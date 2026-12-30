@@ -110,10 +110,9 @@ export class RavelGraphView extends LitElement {
       pointer-events: none;
     }
     .notice {
-      max-width: 680px;
-      margin: var(--sp-6) auto;
-      padding: var(--sp-6);
-      border: 1px dashed var(--border-strong);
+      margin: var(--sp-3);
+      padding: var(--sp-3);
+      border: 1px solid var(--border);
       border-radius: var(--r-panel);
       color: var(--text-2);
     }

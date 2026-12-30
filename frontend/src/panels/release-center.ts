@@ -46,19 +46,12 @@ export class RavelReleaseCenter extends LitElement {
       gap: var(--sp-4);
       margin-bottom: var(--sp-5);
     }
-    .eyebrow {
-      margin: 0 0 var(--sp-2);
-      color: var(--accent);
-      font: 600 var(--fs-xs) var(--font-mono);
-      letter-spacing: .08em;
-      text-transform: uppercase;
-    }
     h2, h3 { margin: 0; }
     h2 { font-size: var(--fs-title); }
     h3 { font-size: var(--fs-sm); font-weight: 600; }
     .badge {
       border: 1px solid var(--border);
-      border-radius: 999px;
+      border-radius: var(--r-control);
       color: var(--text-2);
       font: var(--fs-xs) var(--font-mono);
       padding: 6px 10px;
@@ -96,7 +89,7 @@ export class RavelReleaseCenter extends LitElement {
     .state {
       display: inline-block;
       border: 1px solid var(--border-strong);
-      border-radius: 999px;
+      border-radius: var(--r-control);
       padding: 3px 8px;
       color: var(--text-2);
       font: var(--fs-xs) var(--font-mono);
@@ -207,7 +200,6 @@ export class RavelReleaseCenter extends LitElement {
       <div class="wrap" aria-busy=${this.loading ? "true" : "false"}>
         <header>
           <div>
-            <p class="eyebrow">Phase 14 · release evidence</p>
             <h2>Release center</h2>
           </div>
           <span class="badge">${status === null ? "no snapshot" : `api ${status.api_version}`}</span>

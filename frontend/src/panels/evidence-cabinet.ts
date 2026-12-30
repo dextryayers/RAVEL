@@ -67,19 +67,12 @@ export class RavelEvidenceCabinet extends LitElement {
       gap: var(--sp-4);
       margin-bottom: var(--sp-5);
     }
-    .eyebrow {
-      margin: 0 0 var(--sp-2);
-      color: var(--accent);
-      font: 600 var(--fs-xs) var(--font-mono);
-      letter-spacing: .08em;
-      text-transform: uppercase;
-    }
     h2, h3 { margin: 0; }
     h2 { font-size: var(--fs-title); }
     h3 { font-size: var(--fs-sm); font-weight: 600; }
     .badge {
       border: 1px solid var(--border);
-      border-radius: 999px;
+      border-radius: var(--r-control);
       color: var(--text-2);
       font: var(--fs-xs) var(--font-mono);
       padding: 6px 10px;
@@ -105,7 +98,7 @@ export class RavelEvidenceCabinet extends LitElement {
       place-items: center;
       min-height: 220px;
       margin-top: var(--sp-4);
-      border: 1px dashed var(--border-strong);
+      border: 1px solid var(--border);
       border-radius: var(--r-control);
       color: var(--text-2);
       text-align: center;
@@ -136,7 +129,7 @@ export class RavelEvidenceCabinet extends LitElement {
     }
     .confidence {
       border: 1px solid var(--border-strong);
-      border-radius: 999px;
+      border-radius: var(--r-control);
       padding: 3px 8px;
       color: var(--text-2);
       font: var(--fs-xs) var(--font-mono);
@@ -414,7 +407,6 @@ export class RavelEvidenceCabinet extends LitElement {
       <div class="wrap" aria-busy=${this.busy ? "true" : "false"}>
         <header>
           <div>
-            <p class="eyebrow">Phase 15 · analyst operations</p>
             <h2>Evidence cabinet</h2>
           </div>
           <span class="badge">${project === null ? "no project open" : `${this.entries.length} session entries`}</span>

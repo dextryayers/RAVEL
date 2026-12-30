@@ -21,6 +21,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RAVEL_SANITIZE");
     println!("cargo:rerun-if-changed=native/ravel_probe.cpp");
     println!("cargo:rerun-if-changed=native/ravel_crc32.c");
+    println!("cargo:rerun-if-changed=native/ravel_checksums.c");
+    println!("cargo:rerun-if-changed=native/ravel_strings.c");
     println!("cargo:rerun-if-changed=native/ravel_probe.h");
 
     // Opt-in sanitizer build (NCC-00.04): RAVEL_SANITIZE=1 instruments the
@@ -64,4 +66,36 @@ fn main() {
         c.flag("-fsanitize=address,undefined").flag("-g");
     }
     c.compile("ravel_crc32");
+
+    let mut checksums = cc::Build::new();
+    checksums
+        .std("c11")
+        .warnings(true)
+        .include("native")
+        .file("native/ravel_checksums.c");
+    if target_is_windows() {
+        checksums.flag("/WX").flag("/W4");
+    } else {
+        checksums.flag_if_supported("-Werror").flag_if_supported("-fvisibility=hidden");
+        if sanitize {
+            checksums.flag("-fsanitize=address,undefined").flag("-g");
+        }
+    }
+    checksums.compile("ravel_checksums");
+
+    let mut strings = cc::Build::new();
+    strings
+        .std("c11")
+        .warnings(true)
+        .include("native")
+        .file("native/ravel_strings.c");
+    if target_is_windows() {
+        strings.flag("/WX").flag("/W4");
+    } else {
+        strings.flag_if_supported("-Werror").flag_if_supported("-fvisibility=hidden");
+        if sanitize {
+            strings.flag("-fsanitize=address,undefined").flag("-g");
+        }
+    }
+    strings.compile("ravel_strings");
 }

@@ -10,6 +10,8 @@
 pub enum ProbeError {
     /// A required output buffer pointer was null (contract violation).
     NullBuffer,
+    /// Caller supplied an out-of-contract argument (native code -5).
+    InvalidArgument,
     /// A required input buffer pointer was null for non-empty input.
     NullInput,
     /// The computed result does not fit the destination type.
@@ -31,6 +33,7 @@ impl std::fmt::Display for ProbeError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NullBuffer => formatter.write_str("native probe output buffer is null"),
+            Self::InvalidArgument => formatter.write_str("native probe argument is invalid"),
             Self::NullInput => formatter.write_str("native probe input buffer is null"),
             Self::Overflow => formatter.write_str("native probe result overflow"),
             Self::NullContext => formatter.write_str("native probe context is null"),
@@ -65,6 +68,27 @@ extern "C" {
     fn ravel_probe_context_calls(ctx: *const ProbeContextRaw) -> u64;
     fn ravel_probe_entropy_milli(data: *const u8, len: u64, out: *mut u32) -> i32;
     fn ravel_probe_crc32(data: *const u8, len: u64, out: *mut u32) -> i32;
+    fn ravel_probe_adler32(data: *const u8, len: u64, out: *mut u32) -> i32;
+    fn ravel_probe_fnv1a64(data: *const u8, len: u64, out: *mut u64) -> i32;
+    fn ravel_probe_byte_histogram(data: *const u8, len: u64, out_counts: *mut u64) -> i32;
+    fn ravel_probe_ascii_strings(
+        data: *const u8,
+        len: u64,
+        min_len: u64,
+        out_pairs: *mut u64,
+        out_cap: u64,
+        out_written: *mut u64,
+        out_truncated: *mut i32,
+    ) -> i32;
+    fn ravel_probe_utf16le_strings(
+        data: *const u8,
+        len: u64,
+        min_len: u64,
+        out_pairs: *mut u64,
+        out_cap: u64,
+        out_written: *mut u64,
+        out_truncated: *mut i32,
+    ) -> i32;
     fn ravel_probe_find_substring(
         haystack: *const u8,
         hay_len: u64,
@@ -81,6 +105,7 @@ fn map_code(code: i32) -> Result<(), ProbeError> {
         -2 => Err(ProbeError::NullInput),
         -3 => Err(ProbeError::Overflow),
         -4 => Err(ProbeError::NullContext),
+        -5 => Err(ProbeError::InvalidArgument),
         other => Err(ProbeError::Native(other)),
     }
 }
@@ -170,6 +195,128 @@ pub fn probe_crc32(bytes: &[u8]) -> Result<u32, ProbeError> {
     let code = unsafe { ravel_probe_crc32(ptr, len, &mut out) };
     map_code(code)?;
     Ok(out)
+}
+
+/// Adler-32 checksum computed by the pure-C probe TU.
+pub fn probe_adler32(bytes: &[u8]) -> Result<u32, ProbeError> {
+    let mut out: u32 = 0;
+    let ptr = slice_ptr(bytes);
+    let len = slice_len(bytes);
+    // SAFETY: same slice contract as `probe_crc32`.
+    let code = unsafe { ravel_probe_adler32(ptr, len, &mut out) };
+    map_code(code)?;
+    Ok(out)
+}
+
+/// FNV-1a 64-bit hash computed by the pure-C probe TU.
+pub fn probe_fnv1a64(bytes: &[u8]) -> Result<u64, ProbeError> {
+    let mut out: u64 = 0;
+    let ptr = slice_ptr(bytes);
+    let len = slice_len(bytes);
+    // SAFETY: same slice contract as `probe_crc32`.
+    let code = unsafe { ravel_probe_fnv1a64(ptr, len, &mut out) };
+    map_code(code)?;
+    Ok(out)
+}
+
+/// 256-bucket byte histogram computed by the pure-C probe TU.
+pub fn probe_byte_histogram(bytes: &[u8]) -> Result<[u64; 256], ProbeError> {
+    let mut out = [0u64; 256];
+    let ptr = slice_ptr(bytes);
+    let len = slice_len(bytes);
+    // SAFETY: `out` is a live 256-entry array the TU fully initializes.
+    let code = unsafe { ravel_probe_byte_histogram(ptr, len, out.as_mut_ptr()) };
+    map_code(code)?;
+    Ok(out)
+}
+
+/// Maximum string-scan results one wrapper call will allocate for.
+pub const MAX_STRING_SCAN_RESULTS: usize = 100_000;
+/// Maximum accepted minimum string length for scan wrappers.
+pub const MAX_STRING_SCAN_MIN_LEN: u64 = 1_000_000;
+
+fn validate_scan_args(min_len: u64, max_results: usize) -> Result<(), ProbeError> {
+    if min_len == 0 || min_len > MAX_STRING_SCAN_MIN_LEN || max_results == 0 || max_results > MAX_STRING_SCAN_RESULTS {
+        return Err(ProbeError::InvalidArgument);
+    }
+    Ok(())
+}
+
+fn scan_strings_impl(
+    bytes: &[u8],
+    min_len: u64,
+    max_results: usize,
+    utf16: bool,
+) -> Result<(Vec<(u64, u64)>, bool), ProbeError> {
+    validate_scan_args(min_len, max_results)?;
+    let mut pairs = vec![0u64; max_results * 2];
+    let mut written: u64 = 0;
+    let mut truncated: i32 = 0;
+    let cap = u64::try_from(max_results).unwrap_or(u64::MAX);
+    // SAFETY: pairs has room for cap entries; native side validates
+    // pointers and caps before writing.
+    let code = unsafe {
+        if utf16 {
+            ravel_probe_utf16le_strings(
+                slice_ptr(bytes),
+                slice_len(bytes),
+                min_len,
+                pairs.as_mut_ptr(),
+                cap,
+                &mut written,
+                &mut truncated,
+            )
+        } else {
+            ravel_probe_ascii_strings(
+                slice_ptr(bytes),
+                slice_len(bytes),
+                min_len,
+                pairs.as_mut_ptr(),
+                cap,
+                &mut written,
+                &mut truncated,
+            )
+        }
+    };
+    map_code(code)?;
+    let written = usize::try_from(written).unwrap_or(0).min(max_results);
+    let mut hits = Vec::with_capacity(written);
+    for index in 0..written {
+        hits.push((pairs[index * 2], pairs[index * 2 + 1]));
+    }
+    Ok((hits, truncated != 0))
+}
+
+/// Printable ASCII runs (offset, byte length) from the pure-C probe TU,
+/// plus a truncation flag when more runs existed than `max_results`.
+pub fn probe_ascii_strings(
+    bytes: &[u8],
+    min_len: u64,
+    max_results: usize,
+) -> Result<(Vec<(u64, u64)>, bool), ProbeError> {
+    scan_strings_impl(bytes, min_len, max_results, false)
+}
+
+/// UTF-16LE printable runs (byte offset, code-unit count) from the
+/// pure-C probe TU, plus a truncation flag.
+pub fn probe_utf16le_strings(
+    bytes: &[u8],
+    min_len: u64,
+    max_results: usize,
+) -> Result<(Vec<(u64, u64)>, bool), ProbeError> {
+    scan_strings_impl(bytes, min_len, max_results, true)
+}
+
+fn slice_ptr(bytes: &[u8]) -> *const u8 {
+    if bytes.is_empty() {
+        std::ptr::null()
+    } else {
+        bytes.as_ptr()
+    }
+}
+
+fn slice_len(bytes: &[u8]) -> u64 {
+    u64::try_from(bytes.len()).unwrap_or(u64::MAX)
 }
 
 /// First occurrence of `needle` in `haystack` (Boyer-Moore-Horspool on the
@@ -379,6 +526,61 @@ mod tests {
         for handle in handles {
             handle.join().expect("worker thread");
         }
+    }
+
+    #[test]
+    fn adler32_matches_reference_vectors() {
+        assert_eq!(probe_adler32(b""), Ok(1));
+        assert_eq!(probe_adler32(b"Wikipedia"), Ok(0x11E6_0398));
+    }
+
+    #[test]
+    fn fnv1a64_matches_rust_reference() {
+        fn reference(bytes: &[u8]) -> u64 {
+            let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+            for byte in bytes {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            hash
+        }
+        for input in [&b""[..], b"a", b"RAVEL native", &[0u8, 1, 2, 250, 251]] {
+            assert_eq!(probe_fnv1a64(input), Ok(reference(input)));
+        }
+    }
+
+    #[test]
+    fn byte_histogram_counts_every_byte() {
+        let histogram = probe_byte_histogram(b"aab").expect("histogram");
+        assert_eq!(histogram.iter().sum::<u64>(), 3);
+        assert_eq!(histogram[b'a' as usize], 2);
+        assert_eq!(histogram[b'b' as usize], 1);
+        assert_eq!(histogram[0], 0);
+        assert!(probe_byte_histogram(b"").expect("empty").iter().all(|c| *c == 0));
+    }
+
+    #[test]
+    fn ascii_string_scan_finds_bounded_runs() {
+        let data = b"\x00\x01hello\x00wor\x00raVel-world\xffend";
+        let (hits, truncated) = probe_ascii_strings(data, 4, 16).expect("ascii scan");
+        assert!(!truncated);
+        // "wor" (3) and "end" (3) fall below min_len=4 and are excluded.
+        assert_eq!(hits, vec![(2, 5), (12, 11)]);
+        let (capped, capped_truncated) = probe_ascii_strings(data, 4, 1).expect("capped scan");
+        assert_eq!(capped.len(), 1);
+        assert!(capped_truncated);
+    }
+
+    #[test]
+    fn utf16le_string_scan_finds_aligned_runs() {
+        let mut data: Vec<u8> = vec![0xFF, 0x00];
+        for unit in "ravel".encode_utf16() {
+            data.extend_from_slice(&unit.to_le_bytes());
+        }
+        data.extend_from_slice(&[0, 0, 0x41, 0x00]);
+        let (hits, truncated) = probe_utf16le_strings(&data, 4, 16).expect("utf16 scan");
+        assert!(!truncated);
+        assert_eq!(hits, vec![(2, 5)]);
     }
 
     #[test]

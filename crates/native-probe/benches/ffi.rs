@@ -50,6 +50,27 @@ fn rust_crc32(bytes: &[u8]) -> u32 {
     crc ^ 0xFFFF_FFFF
 }
 
+fn rust_adler32(bytes: &[u8]) -> u32 {
+    let (mut a, mut b): (u32, u32) = (1, 0);
+    for chunk in bytes.chunks(5552) {
+        for byte in chunk {
+            a += u32::from(*byte);
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
+    }
+    (b << 16) | a
+}
+
+fn rust_histogram(bytes: &[u8]) -> [u64; 256] {
+    let mut counts = [0u64; 256];
+    for byte in bytes {
+        counts[usize::from(*byte)] += 1;
+    }
+    counts
+}
+
 fn rust_find(haystack: &[u8], needle: &[u8]) -> Option<u64> {
     if needle.is_empty() {
         return Some(0);
@@ -157,5 +178,35 @@ fn main() {
         assert_eq!(got, expected_crc);
     }
     println!("rust   crc32 (1 MiB, table) x{BIG_ITERS}: {:.2} ms", ms(start));
+
+    let expected_adler = rust_adler32(&big);
+    let start = Instant::now();
+    for _ in 0..BIG_ITERS {
+        let got = native_probe::probe_adler32(black_box(&big)).expect("native adler32");
+        assert_eq!(got, expected_adler);
+    }
+    println!("native adler32 (1 MiB, C) x{BIG_ITERS}: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..BIG_ITERS {
+        let got = black_box(rust_adler32(black_box(&big)));
+        assert_eq!(got, expected_adler);
+    }
+    println!("rust   adler32 (1 MiB) x{BIG_ITERS}: {:.2} ms", ms(start));
+
+    let expected_hist = rust_histogram(&big);
+    let start = Instant::now();
+    for _ in 0..BIG_ITERS {
+        let got = native_probe::probe_byte_histogram(black_box(&big)).expect("native histogram");
+        assert_eq!(got, expected_hist);
+    }
+    println!("native histogram (1 MiB, C) x{BIG_ITERS}: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..BIG_ITERS {
+        let got = black_box(rust_histogram(black_box(&big)));
+        assert_eq!(got, expected_hist);
+    }
+    println!("rust   histogram (1 MiB) x{BIG_ITERS}: {:.2} ms", ms(start));
     println!("ffi bench OK");
 }

@@ -87,6 +87,25 @@ int32_t ravel_probe_structural_fingerprint(const uint8_t* tokens_concat, uint64_
                                            const uint64_t* string_lens, uint64_t string_count,
                                            uint64_t* out);
 
+/* Constant folding (stateless): kinds 0=Add 1=Sub 2=Mul 3=And 4=Or 5=Xor
+ * 6=Shl 7=Shr(logical) 8=other (passthrough). Widths must be 1..=64.
+ * Shifts >= 128 mirror the Rust decompiler: Shl passes through unfolded,
+ * Shr folds to 0. Implemented in ravel_probe.cpp. */
+int32_t ravel_probe_fold_constants(const uint32_t* kinds, const uint64_t* values_a,
+                                   const uint64_t* values_b, const uint32_t* widths,
+                                   uint64_t count, uint64_t* out_values,
+                                   uint32_t* out_folded);
+/* Graph engine (stateless, implemented in ravel_graph.cpp): CSR build
+ * (sorted, deduped), iterative bitset dominators (unreachable = empty
+ * set; node_count <= 8192), BFS levels (0xFFFFFFFF = unreachable). */
+int32_t ravel_probe_csr_build(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
+                              uint64_t* out_row_ptr, uint32_t* out_cols, uint64_t out_col_cap,
+                              uint64_t* out_col_count);
+int32_t ravel_probe_dominators(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
+                               uint32_t entry, uint64_t* out_bits, uint64_t words_per_node);
+int32_t ravel_probe_bfs_levels(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
+                               uint32_t entry, uint32_t* out_levels);
+
 typedef struct ProbeCtx ProbeCtx;
 
 ProbeCtx* ravel_probe_create(void);

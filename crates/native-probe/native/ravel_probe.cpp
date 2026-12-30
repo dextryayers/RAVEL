@@ -513,4 +513,49 @@ int32_t ravel_probe_structural_fingerprint(const uint8_t* tokens_concat, uint64_
     return 0;
 }
 
+int32_t ravel_probe_fold_constants(const uint32_t* kinds, const uint64_t* values_a,
+                                   const uint64_t* values_b, const uint32_t* widths,
+                                   uint64_t count, uint64_t* out_values, uint32_t* out_folded) {
+    if (out_values == nullptr || out_folded == nullptr) {
+        return -1;
+    }
+    if (count > 0 && (kinds == nullptr || values_a == nullptr || values_b == nullptr ||
+                      widths == nullptr)) {
+        return -2;
+    }
+    for (uint64_t i = 0; i < count; ++i) {
+        const uint32_t width = widths[i];
+        if (width == 0 || width > 64) {
+            return -5;
+        }
+        const uint64_t mask = width == 64 ? ~0ull : ((1ull << width) - 1ull);
+        const uint64_t left = values_a[i] & mask;
+        const uint64_t right = values_b[i] & mask;
+        uint64_t folded = 0;
+        bool ok = true;
+        switch (kinds[i]) {
+            case 0: folded = (left + right) & mask; break;
+            case 1: folded = (left - right) & mask; break;
+            case 2: folded = (left * right) & mask; break;
+            case 3: folded = left & right; break;
+            case 4: folded = left | right; break;
+            case 5: folded = left ^ right; break;
+            case 6:
+                if (right >= 128) { ok = false; } else {
+                    folded = static_cast<uint64_t>((static_cast<unsigned __int128>(left) << right) & mask);
+                }
+                break;
+            case 7:
+                folded = right >= 128 ? 0 : (left >> right);
+                break;
+            default:
+                ok = false;
+                break;
+        }
+        out_values[i] = ok ? folded : values_a[i];
+        out_folded[i] = ok ? 1u : 0u;
+    }
+    return 0;
+}
+
 }  // extern "C"

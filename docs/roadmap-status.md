@@ -91,7 +91,12 @@ warnings-as-errors, exceptions/RTTI off, hidden visibility — verified
 `GLOBAL HIDDEN` symbols), opt-in `RAVEL_SANITIZE=1` ASan+UBSan build
 (12/12 probe tests pass under it locally with leak check on) plus a CI
 `native-sanitizer` job; ABI v1 contract documented in the header with a
-`verify_abi()` gate and concurrency proof for stateless kernels.
+`verify_abi()` gate and concurrency proof for stateless kernels;
+**NCC-02/03** pure-C kernels landed (`ravel_checksums.c`: Adler-32,
+FNV-1a64, histogram; `ravel_strings.c`: ASCII/UTF-16LE string scan with
+caps + truncation flag) and C++ kernels expanded (BMH all-occurrences
+≈106× naive Rust, Aho-Corasick ≈12.5× on 1 MiB dev buffers; 20/20 probe
+tests green including under ASan+UBSan).
 **Deep-improve sweep:** native sources are real files now — C++ kernels in
 `native/ravel_probe.cpp` and a pure-C CRC-32 kernel in `native/ravel_crc32.c`
 (no Rust-embedded strings; ≈1.5× Rust table reference on 1 MiB dev buffers,

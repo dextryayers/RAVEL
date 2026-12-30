@@ -151,6 +151,16 @@ C ABI) for heavy byte work, while tiny scalar kernels (SPIKE-8) still belong
 in Rust. Production adoption still requires per-kernel corpus benchmarks on
 the three reference profiles; numbers above are dev-machine evidence only.
 
+Native kernel expansion (PLAN-C-CPP NCC-02/03, executed): pure-C
+`ravel_checksums.c` (Adler-32, FNV-1a64, 256-bucket histogram) and
+`ravel_strings.c` (ASCII/UTF-16LE printable-run scan with caller caps +
+truncation flag) plus C++ `find_substring_all` (BMH with overlaps) and a
+full Aho-Corasick automaton (≤256 patterns, ≤8192 pattern bytes). Dev
+bench additions (1 MiB): find-all ≈106× and Aho-Corasick ≈12.5× vs naive
+Rust windows references; Adler-32/histogram C kernels land at parity-to-
+win vs Rust references in the same harness. All 20 probe tests pass under
+ASan+UBSan locally (direct binary run with leak check).
+
 Follow-up (same spike, files on disk): the TU now lives in real files —
 `native/ravel_probe.cpp` + `native/ravel_probe.h` (C++) and
 `native/ravel_crc32.c` (pure C, table-driven IEEE CRC-32, no runtime table

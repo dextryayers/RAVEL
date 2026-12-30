@@ -241,6 +241,8 @@ export class RavelApp extends LitElement {
     }
     .splitter-v:hover::after,
     .splitter-h:hover::after,
+    .splitter-v:active::after,
+    .splitter-h:active::after,
     .splitter-v:focus-visible::after,
     .splitter-h:focus-visible::after {
       opacity: 1;
@@ -471,6 +473,17 @@ export class RavelApp extends LitElement {
       handled = false;
     }
     if (handled) event.preventDefault();
+  }
+
+  private resetSplitter(kind: "left" | "right" | "bottom"): void {
+    const ws = this.workspaceState;
+    if (kind === "left") {
+      workspaceStore.setPanelWidths(272, ws.rightWidth);
+    } else if (kind === "right") {
+      workspaceStore.setPanelWidths(ws.leftWidth, 308);
+    } else {
+      workspaceStore.setBottomHeight(190);
+    }
   }
 
   private toggleExplorer(): void {
@@ -758,6 +771,7 @@ export class RavelApp extends LitElement {
               @pointerup=${this.onResizeEnd}
               @pointercancel=${this.onResizeEnd}
               @keydown=${(e: KeyboardEvent) => this.onSplitterKey("left", e)}
+              @dblclick=${() => this.resetSplitter("left")}
             ></div>`
           : ""}
         ${this.workspaceState.explorerOpen
@@ -777,6 +791,7 @@ export class RavelApp extends LitElement {
               @pointerup=${this.onResizeEnd}
               @pointercancel=${this.onResizeEnd}
               @keydown=${(e: KeyboardEvent) => this.onSplitterKey("right", e)}
+              @dblclick=${() => this.resetSplitter("right")}
             ></div>`
           : ""}
         ${this.workspaceState.inspectorOpen
@@ -796,6 +811,7 @@ export class RavelApp extends LitElement {
             @pointerup=${this.onResizeEnd}
             @pointercancel=${this.onResizeEnd}
             @keydown=${(e: KeyboardEvent) => this.onSplitterKey("bottom", e)}
+            @dblclick=${() => this.resetSplitter("bottom")}
           ></div>`
         : ""}
       ${this.workspaceState.consoleOpen
@@ -823,7 +839,7 @@ export class RavelApp extends LitElement {
           </tr>
           <tr>
             <td><kbd>Arrows</kbd> on a focused divider</td>
-            <td>Resize the adjacent panel (Shift for larger steps)</td>
+            <td>Resize the adjacent panel. Double-click a divider to reset it.</td>
           </tr>
           <tr>
             <td><kbd>Esc</kbd></td>

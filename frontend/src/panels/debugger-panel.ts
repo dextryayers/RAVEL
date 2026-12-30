@@ -1,5 +1,5 @@
 /**
- * Dynamic-analysis centre (PHASE-10).
+ * Dynamic-analysis centre (PLAN-1 PHASE-15).
  *
  * Controls remain unavailable until a real backend capability probe and
  * consent flow are connected. The UI exposes the safety contract first:
@@ -12,6 +12,16 @@ import { uiStore } from "../stores/ui-store.js";
 
 type CapabilityState = "supported" | "unavailable" | "not-assessed";
 type RuntimeSurface = "registers" | "stack" | "threads" | "modules" | "breakpoints" | "memory" | "trace";
+
+const SURFACES: readonly RuntimeSurface[] = [
+  "registers",
+  "stack",
+  "threads",
+  "modules",
+  "breakpoints",
+  "memory",
+  "trace",
+];
 
 interface CapabilityRow {
   backend: string;
@@ -26,6 +36,8 @@ interface CapabilityRow {
 export class RavelDebuggerPanel extends LitElement {
   @state() private consentOpen = false;
   @state() private surface: RuntimeSurface = "registers";
+  private consentTrigger: HTMLElement | null = null;
+  private consentWasOpen = false;
 
   static override styles = css`
     :host {
@@ -241,12 +253,53 @@ export class RavelDebuggerPanel extends LitElement {
     },
   ];
 
-  private requestConsent(): void {
+  override updated(): void {
+    if (this.consentOpen && !this.consentWasOpen) {
+      this.shadowRoot
+        ?.querySelector<HTMLButtonElement>("[data-consent-close]")
+        ?.focus();
+    }
+    this.consentWasOpen = this.consentOpen;
+  }
+
+  private requestConsent(event: Event): void {
+    this.consentTrigger = event.currentTarget instanceof HTMLElement
+      ? event.currentTarget
+      : null;
     this.consentOpen = true;
   }
 
   private closeConsent(): void {
     this.consentOpen = false;
+    const trigger = this.consentTrigger;
+    if (trigger !== null && trigger.isConnected) {
+      trigger.focus();
+    }
+    this.consentTrigger = null;
+  }
+
+  private onSurfaceKeydown(event: KeyboardEvent, current: RuntimeSurface): void {
+    const index = SURFACES.indexOf(current);
+    let next: RuntimeSurface | null = null;
+    if (event.key === "ArrowRight") {
+      next = SURFACES[(index + 1) % SURFACES.length] ?? null;
+    } else if (event.key === "ArrowLeft") {
+      next = SURFACES[(index - 1 + SURFACES.length) % SURFACES.length] ?? null;
+    } else if (event.key === "Home") {
+      next = SURFACES[0] ?? null;
+    } else if (event.key === "End") {
+      next = SURFACES[SURFACES.length - 1] ?? null;
+    }
+    if (next === null) {
+      return;
+    }
+    event.preventDefault();
+    this.surface = next;
+    void this.updateComplete.then(() => {
+      this.shadowRoot
+        ?.querySelector<HTMLButtonElement>(`[data-surface="${next}"]`)
+        ?.focus();
+    });
   }
 
   private recordUnavailable(): void {
@@ -263,20 +316,12 @@ export class RavelDebuggerPanel extends LitElement {
   }
 
   override render(): TemplateResult {
-    const surfaces: RuntimeSurface[] = [
-      "registers",
-      "stack",
-      "threads",
-      "modules",
-      "breakpoints",
-      "memory",
-      "trace",
-    ];
+    const surfaces: readonly RuntimeSurface[] = SURFACES;
     return html`
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">Phase 10 · dynamic analysis</p>
+            <p class="eyebrow">PLAN-1 PHASE-15 · dynamic analysis</p>
             <h2>Debugger centre</h2>
           </div>
           <span class="state">Session: idle · no process attached</span>
@@ -305,15 +350,26 @@ export class RavelDebuggerPanel extends LitElement {
               <div class="surface-tabs" role="tablist" aria-label="Runtime inspection views">
                 ${surfaces.map((surface) => html`
                   <button
+                    id=${`surface-tab-${surface}`}
+                    data-surface=${surface}
                     class="surface-tab ${surface === this.surface ? "active" : ""}"
                     type="button"
                     role="tab"
+                    aria-controls="surface-panel"
                     aria-selected=${surface === this.surface ? "true" : "false"}
+                    tabindex=${surface === this.surface ? "0" : "-1"}
                     @click=${() => { this.surface = surface; }}
+                    @keydown=${(event: KeyboardEvent) => this.onSurfaceKeydown(event, surface)}
                   >${surface}</button>
                 `)}
               </div>
-              <div class="surface-empty" role="tabpanel">
+              <div
+                id="surface-panel"
+                class="surface-empty"
+                role="tabpanel"
+                aria-labelledby=${`surface-tab-${this.surface}`}
+                tabindex="0"
+              >
                 <div>
                   <strong>${this.surfaceTitle()}</strong>
                   <div>No attached process or consented runtime snapshot.</div>
@@ -340,7 +396,7 @@ export class RavelDebuggerPanel extends LitElement {
         </div>
         ${this.consentOpen ? html`
           <div class="dialog-backdrop" @click=${this.closeConsent}>
-            <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="consent-title" @click=${(event: Event) => event.stopPropagation()}>
+            <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="consent-title" @click=${(event: Event) => event.stopPropagation()} @keydown=${(event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); this.closeConsent(); } }}>
               <h3 id="consent-title">Dynamic session consent</h3>
               <p>There is no selected target or connected backend in this build, so this review cannot approve a launch.</p>
               <ul>
@@ -350,7 +406,7 @@ export class RavelDebuggerPanel extends LitElement {
                 <li>Memory, CPU time, and output: bounded</li>
               </ul>
               <div class="dialog-actions">
-                <button type="button" @click=${this.recordUnavailable}>Close without launch</button>
+                <button type="button" data-consent-close @click=${this.recordUnavailable}>Close without launch</button>
               </div>
             </section>
           </div>

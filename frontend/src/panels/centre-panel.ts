@@ -18,38 +18,17 @@ import {
 import { uiStore } from "../stores/ui-store.js";
 import { workspaceStore } from "../stores/workspace-store.js";
 
-function svgIcon(paths: string): TemplateResult {
-  return html`<svg
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.7"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-    focusable="false"
-    .innerHTML=${paths}
-  ></svg>`;
-}
-
-const ICON_CODE = svgIcon(
-  '<path d="M8 8 3.5 12 8 16"/><path d="m16 8 4.5 4L16 16"/><path d="M13.5 5l-3 14"/>',
-);
-const ICON_GRAPH = svgIcon(
-  '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.2 7.2 15.6 7.8M7 8.3l1.3 7M16.4 10.1 11.1 16.3"/>',
-);
-const ICON_SHIELD = svgIcon(
-  '<path d="M12 3.5 5 6v5c0 4.5 3 7.7 7 9.5 4-1.8 7-5 7-9.5V6z"/><path d="m9 11.8 2.2 2.2 4-4.2"/>',
-);
-
 @customElement("ravel-centre-panel")
 export class RavelCentrePanel extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private busy = false;
+  @state() private importPath = "";
+  @state() private importBusy = false;
+  @state() private importError: string | null = null;
+  @state() private dragOver = false;
 
   private unsubscribe: (() => void) | null = null;
+  private unlistenDrop: (() => void) | null = null;
 
   static override styles = css`
     @keyframes rise {
@@ -400,6 +379,82 @@ export class RavelCentrePanel extends LitElement {
       background: var(--bg-1);
       color: var(--text-2);
     }
+    .path-form {
+      display: flex;
+      gap: var(--sp-2);
+      margin-top: var(--sp-3);
+      flex-wrap: wrap;
+    }
+    .path-form input {
+      flex: 1;
+      min-width: 220px;
+      min-height: 36px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-3);
+      font-family: var(--font-mono);
+      font-size: var(--fs-sm);
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out);
+    }
+    .path-form input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-wash);
+      outline: none;
+    }
+    .dropzone {
+      margin-top: var(--sp-3);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-panel);
+      background: var(--bg-2);
+      color: var(--text-2);
+      padding: var(--sp-5);
+      text-align: center;
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out),
+        color var(--dur-fast) var(--ease-out);
+    }
+    .dropzone.over {
+      border-color: var(--accent);
+      background: var(--active-bg);
+      color: var(--accent-strong);
+    }
+    .image-rows {
+      margin-top: var(--sp-4);
+      border-top: 1px solid var(--border);
+    }
+    .image-row {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-3);
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .image-row-main {
+      flex: 1;
+      min-width: 0;
+    }
+    .image-row-name {
+      font-weight: 650;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .image-row-meta {
+      color: var(--text-3);
+      font-size: var(--fs-xs);
+      font-family: var(--font-mono);
+      margin-top: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     @media (max-width: 640px) {
       .wrap {
         padding: var(--sp-6) var(--sp-4);
@@ -415,12 +470,97 @@ export class RavelCentrePanel extends LitElement {
     this.unsubscribe = projectStore.subscribe((s) => {
       this.projectState = s;
     });
+    if (ipc.isTauri) {
+      void import("@tauri-apps/api/window")
+        .then(async (mod) => {
+          this.unlistenDrop = await mod
+            .getCurrentWindow()
+            .onDragDropEvent((event) => {
+              if (event.payload.type === "drop") {
+                const [first] = event.payload.paths;
+                if (first !== undefined) {
+                  void this.importFromPath(first);
+                }
+              }
+            });
+        })
+        .catch(() => undefined);
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unlistenDrop?.();
+    this.unlistenDrop = null;
+  }
+
+  private async importFromPath(path: string): Promise<void> {
+    const trimmed = path.trim();
+    if (trimmed === "") {
+      this.importError = "Binary path is empty.";
+      return;
+    }
+    if (this.importBusy) return;
+    this.importBusy = true;
+    this.importError = null;
+    const result = await projectStore.importBinary(trimmed);
+    this.importBusy = false;
+    if (result.ok) {
+      const first = result.value[0];
+      uiStore.log(
+        "binary.import",
+        "ok",
+        `${first?.format ?? "binary"} imported from ${trimmed}`,
+      );
+      workspaceStore.openView("assembly");
+    } else {
+      this.importError = result.error.message;
+      uiStore.log("binary.import", "error", result.error.message);
+    }
+  }
+
+  private async browseImport(): Promise<void> {
+    try {
+      const picked = await ipc.pickBinaryFile();
+      if (picked !== null) {
+        this.importPath = picked;
+        await this.importFromPath(picked);
+      }
+    } catch (error) {
+      this.importError =
+        error instanceof Error ? error.message : "File picker failed.";
+    }
+  }
+
+  private onImportSubmit(event: Event): void {
+    event.preventDefault();
+    void this.importFromPath(this.importPath);
+  }
+
+  private onZoneDrop(event: DragEvent): void {
+    event.preventDefault();
+    this.dragOver = false;
+    const file = event.dataTransfer?.files[0] as
+      | (File & { path?: string })
+      | undefined;
+    const path = file?.path;
+    if (path !== undefined && path !== "") {
+      void this.importFromPath(path);
+    } else {
+      this.importError =
+        "Drop a file onto the desktop window, or use Browse for a binary.";
+    }
+  }
+
+  private async openImage(id: string): Promise<void> {
+    const result = await projectStore.selectImage(id);
+    if (result.ok) {
+      workspaceStore.openView("assembly");
+    } else {
+      this.importError = result.error.message;
+    }
   }
 
   private async onRetry(): Promise<void> {
@@ -531,23 +671,10 @@ export class RavelCentrePanel extends LitElement {
             </button>
           </div>
         </div>
-        <div class="features">
-          <div class="card feature rise d1" style="margin-top:0">
-            <div class="feature-icon">${ICON_CODE}</div>
-            <h3>Static analysis</h3>
-            <p>Disassembly, pseudocode, hex inspection, and control-flow graphs with coverage limits stated in the open.</p>
-          </div>
-          <div class="card feature rise d2" style="margin-top:0">
-            <div class="feature-icon">${ICON_GRAPH}</div>
-            <h3>Evidence first</h3>
-            <p>Binary diff, indicators, and case exports carry their provenance. Nothing is presented as a verdict.</p>
-          </div>
-          <div class="card feature rise d3" style="margin-top:0">
-            <div class="feature-icon">${ICON_SHIELD}</div>
-            <h3>Bounded by design</h3>
-            <p>Debugger, plugin, and scripting actions stay consent gated with hard caps on resources and time.</p>
-          </div>
-        </div>
+        <p class="note rise d1">
+          After a project is open, import a binary and the workspace switches
+          straight to the live analysis page for that image.
+        </p>
       </div>
     `;
   }
@@ -584,7 +711,79 @@ export class RavelCentrePanel extends LitElement {
           </div>
           <p class="mono" style="font-size:var(--fs-sm)">${p.dir}</p>
         </div>
-        <div class="stats">
+        <div class="card rise d1" style="margin-top:0">
+          <h2>Import a binary</h2>
+          <p class="note">
+            Three ways: browse for a file, paste a path, or drop a file
+            anywhere on this window. Imports load statically and never
+            execute. A successful import opens the live Assembly page.
+          </p>
+          <div class="row" style="margin-top:var(--sp-3)">
+            <button
+              type="button"
+              class="primary"
+              ?disabled=${this.importBusy || !ipc.isTauri}
+              title=${ipc.isTauri
+                ? "Browse for a binary file"
+                : "File picker is available in the desktop app only"}
+              @click=${() => void this.browseImport()}
+            >
+              ${this.importBusy ? "Importing" : "Browse for a binary"}
+            </button>
+          </div>
+          <form class="path-form" @submit=${this.onImportSubmit}>
+            <input
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="/path/to/binary"
+              aria-label="Binary file path"
+              .value=${this.importPath}
+              ?disabled=${this.importBusy}
+              @input=${(e: Event) => {
+                this.importPath = (e.target as HTMLInputElement).value;
+              }}
+            />
+            <button type="submit" ?disabled=${this.importBusy}>Import by path</button>
+          </form>
+          <div
+            class="dropzone ${this.dragOver ? "over" : ""}"
+            @dragover=${(e: Event) => {
+              e.preventDefault();
+              this.dragOver = true;
+            }}
+            @dragleave=${() => {
+              this.dragOver = false;
+            }}
+            @drop=${this.onZoneDrop}
+          >
+            Drop a binary file here
+          </div>
+          ${this.importError !== null
+            ? html`<p class="err-text" role="alert" style="margin-top:var(--sp-3)">${this.importError}</p>`
+            : ""}
+          ${(this.projectState.images?.length ?? 0) > 0
+            ? html`<div class="image-rows">
+                ${(this.projectState.images ?? []).map((img) => {
+                  const base =
+                    img.source_path.split(/[\\/]/).filter((part) => part !== "").pop() ??
+                    img.source_path;
+                  return html`<div class="image-row">
+                    <div class="image-row-main">
+                      <div class="image-row-name">${base}</div>
+                      <div class="image-row-meta">
+                        ${img.format}${img.arch !== undefined ? `/${img.arch}` : ""} · ${img.size_bytes} B · sha ${img.sha256.slice(0, 10)}
+                      </div>
+                    </div>
+                    <button type="button" @click=${() => void this.openImage(img.id)}>
+                      Open live
+                    </button>
+                  </div>`;
+                })}
+              </div>`
+            : ""}
+        </div>
+        <div class="stats" style="margin-top:var(--sp-4)">
           ${this.statCard(
             "Images",
             String(imageCount),
@@ -647,18 +846,6 @@ export class RavelCentrePanel extends LitElement {
                 : "connected, versions pending refresh"}
             </dd>
           </dl>
-        </div>
-        <div class="card rise d4">
-          <h2>
-            ${imageCount === 0
-              ? "No binary images yet"
-              : `${imageCount} image${imageCount === 1 ? "" : "s"} imported`}
-          </h2>
-          <p class="note">
-            ${imageCount === 0
-              ? "Import a binary from the Project panel on the left. ELF, PE, Mach-O, and raw formats load with safety caps and provenance-tagged metadata, statically. Nothing executes."
-              : "Select an image in the Project panel on the left to inspect its metadata, sections, symbols, and strings."}
-          </p>
         </div>
       </div>
     `;

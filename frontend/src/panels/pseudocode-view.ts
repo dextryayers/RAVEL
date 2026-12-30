@@ -22,10 +22,10 @@ export class RavelPseudocodeView extends LitElement {
     .toolbar { display: flex; align-items: center; gap: var(--sp-2); min-height: 42px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--border); background: var(--bg-1); }
     .title { font-weight: 650; }
     .spacer { flex: 1; }
-    .badge { padding: 3px 8px; border: 1px solid var(--warn); border-radius: 10px; color: var(--warn); font-size: var(--fs-xs); }
-    .surface { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-6); }
-    .card { max-width: 720px; margin: 0 auto; padding: var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--bg-1); }
-    h2 { margin: 0 0 var(--sp-2); font-size: 16px; }
+    .badge { padding: 3px 8px; border: 1px solid var(--warn); border-radius: var(--r-control); color: var(--warn); font-size: var(--fs-xs); }
+    .surface { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3); }
+    .card { padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--bg-1); }
+    h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-title); }
     p { color: var(--text-2); line-height: 1.6; }
     .provenance { display: grid; grid-template-columns: 110px 1fr; gap: 6px var(--sp-4); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
     dt { color: var(--text-3); } dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }

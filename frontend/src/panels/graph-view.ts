@@ -65,7 +65,7 @@ export class RavelGraphView extends LitElement {
     .badge {
       padding: 3px 8px;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: var(--r-control);
       color: var(--text-2);
       font-size: var(--fs-xs);
     }

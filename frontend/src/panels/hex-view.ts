@@ -96,7 +96,7 @@ export class RavelHexView extends LitElement {
       background: var(--bg-1);
     }
     .state-card { border-style: solid; border-left: 3px solid var(--err); }
-    h2 { margin: 0 0 var(--sp-2); font-size: 16px; }
+    h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-title); }
     p { color: var(--text-2); line-height: 1.6; }
     button {
       min-height: var(--control-h);

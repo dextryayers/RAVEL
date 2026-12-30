@@ -66,7 +66,14 @@ fields, and enforce fuel/memory/timeout ceilings; stopped/failed plugins
 recover only via fresh approval (empty approver identity rejected); scripting
 counts output before redaction, caps combined stdout+stderr exposure, enforces
 policy ceilings, and terminalizes runner errors as redacted `Failed` runs;
-Plugin Manager dialog is focus-managed.
+Plugin Manager dialog is focus-managed; **PHASE-18** budgets now require
+≥3 samples before pass/fail (duplicate budgets rejected), audit evidence is
+bounded per report, and Critical/High gaps expose explicit release blockers;
+**PHASE-19** promotion fails closed on missing/duplicate/evidence-free gates,
+update selection skips invalid artifact records, and support bundles reject
+duplicate paths and oversized caller limits; **PHASE-20** case bundles enforce
+hard entry/claim ceilings on both export and import-verify, and identifiers
+(case id, entry id) are redacted at export with fail-closed behavior.
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

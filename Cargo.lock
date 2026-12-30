@@ -165,6 +165,8 @@ dependencies = [
  "analysis-controlflow",
  "app-core",
  "app-domain",
+ "binary-diff",
+ "binary-intelligence",
  "case-bundle",
  "decompiler-core",
  "event-system",

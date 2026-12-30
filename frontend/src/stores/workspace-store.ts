@@ -21,7 +21,8 @@ export type WorkspaceViewId =
   | "health"
   | "release"
   | "onboarding"
-  | "evidence";
+  | "evidence"
+  | "settings";
 
 export interface WorkspaceTab {
   id: WorkspaceViewId;
@@ -48,6 +49,7 @@ export interface WorkspaceState {
   bookmarks: readonly WorkspaceBookmark[];
   leftWidth: number;
   rightWidth: number;
+  bottomHeight: number;
 }
 
 export interface WorkspaceLayout {
@@ -57,6 +59,7 @@ export interface WorkspaceLayout {
   consoleOpen: boolean;
   leftWidth: number;
   rightWidth: number;
+  bottomHeight: number;
   bookmarks: readonly WorkspaceBookmark[];
 }
 
@@ -78,6 +81,7 @@ const VIEW_META: Record<WorkspaceViewId, Omit<WorkspaceTab, "id">> = {
   release: { label: "Release center", icon: "seal", closable: true },
   onboarding: { label: "First run", icon: "compass", closable: true },
   evidence: { label: "Evidence cabinet", icon: "archive", closable: true },
+  settings: { label: "Settings", icon: "gear", closable: true },
 };
 
 const INITIAL: WorkspaceState = {
@@ -93,6 +97,7 @@ const INITIAL: WorkspaceState = {
   bookmarks: [],
   leftWidth: 272,
   rightWidth: 308,
+  bottomHeight: 190,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -193,6 +198,10 @@ export class WorkspaceStore {
     });
   }
 
+  setBottomHeight(bottomHeight: number): void {
+    this.emit({ bottomHeight: clamp(bottomHeight, 110, 420) });
+  }
+
   toLayout(): WorkspaceLayout {
     const {
       activeView,
@@ -201,6 +210,7 @@ export class WorkspaceStore {
       consoleOpen,
       leftWidth,
       rightWidth,
+      bottomHeight,
       bookmarks,
     } =
       this.state;
@@ -211,6 +221,7 @@ export class WorkspaceStore {
       consoleOpen,
       leftWidth,
       rightWidth,
+      bottomHeight,
       bookmarks,
     };
   }
@@ -249,6 +260,7 @@ export class WorkspaceStore {
       consoleOpen: bool("consoleOpen", this.state.consoleOpen),
       leftWidth: clamp(number("leftWidth", this.state.leftWidth), 220, 420),
       rightWidth: clamp(number("rightWidth", this.state.rightWidth), 260, 460),
+      bottomHeight: clamp(number("bottomHeight", this.state.bottomHeight), 110, 420),
       bookmarks,
     });
     this.openView(validView);

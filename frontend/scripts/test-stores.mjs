@@ -65,12 +65,25 @@ try {
   assert.equal(ws.getState().leftWidth, 220);
   assert.equal(ws.getState().rightWidth, 460);
 
+  ws.openView("settings");
+  assert.equal(ws.getState().activeView, "settings");
+  assert.equal(ws.getState().tabs.length, 2);
+  ws.closeView("settings");
+  assert.equal(ws.getState().activeView, "overview");
+  assert.equal(ws.getState().tabs.length, 1);
+
+  ws.setBottomHeight(99999);
+  assert.equal(ws.getState().bottomHeight, 420);
+  ws.setBottomHeight(1);
+  assert.equal(ws.getState().bottomHeight, 110);
+
   assert.equal(ws.applyLayout("not-an-object"), false);
   assert.equal(
     ws.applyLayout({
       activeView: "nope-not-a-view",
       leftWidth: 99999,
       rightWidth: -5,
+      bottomHeight: 250,
       bookmarks: [
         { rva: 42, label: "bad rva type" },
         { rva: "0x2000", label: "valid" },
@@ -83,6 +96,7 @@ try {
   assert.equal(restored.activeView, "overview", "unknown view falls back to overview");
   assert.equal(restored.leftWidth, 420, "left width clamped to max");
   assert.equal(restored.rightWidth, 260, "right width clamped to min");
+  assert.equal(restored.bottomHeight, 250, "bottom height restored from layout");
   assert.deepEqual(restored.bookmarks, [{ rva: "0x2000", label: "valid" }]);
 
   // --- UiStore: bounded session log + state transitions ---

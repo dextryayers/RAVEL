@@ -23,6 +23,7 @@ import "../panels/engineering-health.js";
 import "../panels/release-center.js";
 import "../panels/onboarding-panel.js";
 import "../panels/evidence-cabinet.js";
+import "../panels/settings-center.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -45,6 +46,7 @@ const TAB_ICON_PATHS: Record<string, string> = {
   seal: '<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.5 2.5 4.9-5.1"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   archive: '<rect x="3.5" y="4" width="17" height="4.5" rx="1"/><path d="M5.5 8.5v9A1.5 1.5 0 0 0 7 19h10a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M10 12.5h4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
 };
 
 @customElement("ravel-workspace-view")
@@ -253,6 +255,8 @@ export class RavelWorkspaceView extends LitElement {
         return html`<ravel-onboarding-panel></ravel-onboarding-panel>`;
       case "evidence":
         return html`<ravel-evidence-cabinet></ravel-evidence-cabinet>`;
+      case "settings":
+        return html`<ravel-settings-center></ravel-settings-center>`;
       case "overview":
       default:
         return html`<ravel-centre-panel></ravel-centre-panel>`;

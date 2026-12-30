@@ -85,6 +85,11 @@ with truncation/sampled-entropy disclosure) instead of unavailable stubs.
 tokens), 40px topbar + 32px dock tabs, and every panel converted from centered
 web-style `max-width` cards to full-bleed docked layouts with token typography
 — no gradients, soft web shadows, pills, or hardcoded colors remain in panels.
+**Deep-improve sweep:** native sources are real files now — C++ kernels in
+`native/ravel_probe.cpp` and a pure-C CRC-32 kernel in `native/ravel_crc32.c`
+(no Rust-embedded strings; ≈1.5× Rust table reference on 1 MiB dev buffers,
+SPIKE-9) — and the Pseudocode view is wired to the experimental native
+decompiler (candidate-only, provenance + source map, honest errors).
 Part 2 removed the remaining web artefacts everywhere: eyebrow labels, pill
 badges (999px), dashed empty-state boxes, `filter: brightness` hovers, centered
 `max-width` notice cards in Hex/Graph, and hardcoded editor font sizes (now

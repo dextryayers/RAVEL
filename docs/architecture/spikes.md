@@ -151,6 +151,15 @@ C ABI) for heavy byte work, while tiny scalar kernels (SPIKE-8) still belong
 in Rust. Production adoption still requires per-kernel corpus benchmarks on
 the three reference profiles; numbers above are dev-machine evidence only.
 
+Follow-up (same spike, files on disk): the TU now lives in real files —
+`native/ravel_probe.cpp` + `native/ravel_probe.h` (C++) and
+`native/ravel_crc32.c` (pure C, table-driven IEEE CRC-32, no runtime table
+initialisation) — compiled by `cc` from disk, no longer embedded as Rust
+strings. CRC-32 dev bench (1 MiB ×200): native C ≈796 ms vs Rust table
+reference ≈1223 ms (≈1.5×). Native pseudocode rendering was also wired
+end-to-end (disassemble → lift → `decompile_native`) behind the same
+service/IPC pattern, labelled experimental with provenance + source map.
+
 ## Risks carried forward
 
 - gimli latest MSRV > 1.85 (docs.rs) → **closed**: lockfile gimli 0.31.1 has metadata MSRV 1.60 ≤ 1.85.

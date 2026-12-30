@@ -129,6 +129,13 @@ AVX2 runtime-dispatch substring search landed (≈4.6× over scalar BMH,
 ≈92× naive Rust on this AVX2 host; identical semantics via fallback), and
 WGSL/GPU deferred on verified evidence (wgpu MSRV 1.87 > workspace 1.85)
 with the spike shader checked in as an unexecuted design artifact;
+**PHASE-16/17 native adoption:** signature packs now scan via the native
+Aho-Corasick kernel with automatic legacy fallback (identical indicators,
+truncation-safe), diff exact-matching uses a native fingerprint hash index
+(full-equality verification retained, collision-safe), and contract-level
+example plugin manifests (`examples/plugins/{format,analysis,ui-panel}-demo`)
+validate and stage through the policy host with approval intersection proven
+by test — guest execution remains honestly unclaimed;
 and a first-party Linux ptrace helper (`ravel_debug_linux.cpp`: attach,
 16-register read, detach) behind the consent-gated Rust wrapper — proven
 against a real child process standalone and in the 28-test probe suite

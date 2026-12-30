@@ -174,9 +174,25 @@ impl PluginHost {
             .records
             .get_mut(id)
             .ok_or_else(|| PluginRuntimeError::NotFound(id.into()))?;
+        if grant.actor.trim().is_empty() {
+            record.audit.push(audit(
+                id,
+                "approve",
+                "denied",
+                "unknown",
+                "approver identity is required",
+            ));
+            return Err(PluginRuntimeError::ApprovalRequired(
+                "approver identity is required".into(),
+            ));
+        }
+        // Fresh approval is the recovery path out of Disabled, Stopped, and
+        // Failed; effective capabilities are recomputed from the new grant.
         if record.state != PluginLifecycle::Staged
             && record.state != PluginLifecycle::ApprovalPending
             && record.state != PluginLifecycle::Disabled
+            && record.state != PluginLifecycle::Stopped
+            && record.state != PluginLifecycle::Failed
         {
             return Err(PluginRuntimeError::InvalidTransition);
         }
@@ -496,6 +512,66 @@ timeout_s = 2
         assert!(matches!(result, Err(PluginRuntimeError::ResourceExceeded(_))));
         assert_eq!(host.state(&id), Some(PluginLifecycle::Failed));
         assert!(host.audit(&id).iter().any(|event| event.action == "resource_exceeded"));
+    }
+
+    fn ok_outcome() -> ExecutorOutcome {
+        ExecutorOutcome {
+            fuel_used: 1,
+            memory_mb: 1,
+            elapsed_ms: 1,
+            completed: true,
+        }
+    }
+
+    #[test]
+    fn plugin_can_be_reapproved_and_rerun_after_completion() {
+        let mut host = PluginHost::new(PathBuf::from("/var/lib/ravel/plugins"));
+        let id = host
+            .stage(manifest("wasm-component", "plugin.wasm"), PathBuf::from("/var/lib/ravel/plugins/org.example.fixture"), 10)
+            .expect("stage");
+        host.approve(&id, ApprovalGrant::for_capabilities("analyst", Capabilities::default()))
+            .expect("approve");
+        host.enable(&id).expect("enable");
+        host.start(&id, &mut FixtureExecutor { outcome: ok_outcome() })
+            .expect("first run");
+        assert_eq!(host.state(&id), Some(PluginLifecycle::Stopped));
+        host.approve(&id, ApprovalGrant::for_capabilities("analyst", Capabilities::default()))
+            .expect("fresh approval after stop");
+        host.enable(&id).expect("re-enable");
+        host.start(&id, &mut FixtureExecutor { outcome: ok_outcome() })
+            .expect("second run");
+    }
+
+    #[test]
+    fn failed_plugin_accepts_fresh_approval() {
+        let mut host = PluginHost::new(PathBuf::from("/var/lib/ravel/plugins"));
+        let id = host
+            .stage(manifest("wasm-component", "plugin.wasm"), PathBuf::from("/var/lib/ravel/plugins/org.example.fixture"), 10)
+            .expect("stage");
+        host.approve(&id, ApprovalGrant::for_capabilities("analyst", Capabilities::default()))
+            .expect("approve");
+        host.enable(&id).expect("enable");
+        let _ = host.start(&id, &mut FixtureExecutor {
+            outcome: ExecutorOutcome { fuel_used: 101, memory_mb: 1, elapsed_ms: 1, completed: true },
+        });
+        assert_eq!(host.state(&id), Some(PluginLifecycle::Failed));
+        host.approve(&id, ApprovalGrant::for_capabilities("analyst", Capabilities::default()))
+            .expect("fresh approval after failure");
+        host.enable(&id).expect("re-enable");
+        host.start(&id, &mut FixtureExecutor { outcome: ok_outcome() })
+            .expect("run after fresh approval");
+    }
+
+    #[test]
+    fn approve_rejects_empty_actor_identity() {
+        let mut host = PluginHost::new(PathBuf::from("/var/lib/ravel/plugins"));
+        let id = host
+            .stage(manifest("wasm-component", "plugin.wasm"), PathBuf::from("/var/lib/ravel/plugins/org.example.fixture"), 10)
+            .expect("stage");
+        assert!(host
+            .approve(&id, ApprovalGrant::for_capabilities("  ", Capabilities::default()))
+            .is_err());
+        assert_eq!(host.state(&id), Some(PluginLifecycle::Staged));
     }
 
     struct FixtureExecutor {

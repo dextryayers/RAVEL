@@ -448,9 +448,24 @@ fn scan_packs(
         .map(|value| value.to_ascii_lowercase())
         .collect::<Vec<_>>();
     for pack in packs {
-        for rule in &pack.rules {
-            let needle = rule.needle.to_ascii_lowercase();
-            if corpus.iter().any(|value| value.contains(&needle)) {
+        // Native fast path (PLAN-C-CPP NCC-03 adoption): eligible packs are
+        // matched in one Aho-Corasick pass over the NUL-joined corpus.
+        // Needles cannot contain NUL (rule validation), so a hit can never
+        // span corpus entries. Any ineligibility or truncation falls back
+        // to the legacy per-rule scan below — semantics identical either way.
+        let matched = native_matched_rules(pack, &corpus).unwrap_or_else(|| {
+            pack.rules
+                .iter()
+                .enumerate()
+                .filter(|(_, rule)| {
+                    let needle = rule.needle.to_ascii_lowercase();
+                    corpus.iter().any(|value| value.contains(&needle))
+                })
+                .map(|(index, _)| index)
+                .collect()
+        });
+        for (index, rule) in pack.rules.iter().enumerate() {
+            if matched.contains(&index) {
                 output.push(Indicator::new(
                     format!("signature:{}:{}", pack.id, rule.id),
                     rule.kind,
@@ -462,6 +477,44 @@ fn scan_packs(
             }
         }
     }
+}
+
+/// Returns the set of matching rule indices via the native Aho-Corasick
+/// kernel, or `None` when the pack is ineligible (too many rules/bytes,
+/// oversized corpus) or the native scan reports truncation — callers then
+/// use the legacy scan so results are never silently incomplete.
+fn native_matched_rules(
+    pack: &SignaturePack,
+    corpus: &[String],
+) -> Option<std::collections::BTreeSet<usize>> {
+    if pack.rules.len() > native_probe::MAX_AC_PATTERNS {
+        return None;
+    }
+    let needles: Vec<String> = pack
+        .rules
+        .iter()
+        .map(|rule| rule.needle.to_ascii_lowercase())
+        .collect();
+    let total_needle_bytes: usize = needles.iter().map(String::len).sum();
+    if total_needle_bytes > native_probe::MAX_AC_PATTERN_BYTES {
+        return None;
+    }
+    let corpus_bytes: usize = corpus.iter().map(|entry| entry.len() + 1).sum();
+    if corpus_bytes > 16 * 1024 * 1024 {
+        return None;
+    }
+    let blob = corpus.join("\0");
+    let pattern_refs: Vec<&[u8]> = needles.iter().map(|needle| needle.as_bytes()).collect();
+    let (hits, truncated) =
+        native_probe::probe_aho_corasick(blob.as_bytes(), &pattern_refs, 100_000).ok()?;
+    if truncated {
+        return None;
+    }
+    Some(
+        hits.into_iter()
+            .map(|(_, pattern_idx)| pattern_idx as usize)
+            .collect(),
+    )
 }
 
 /// Intelligence errors.
@@ -682,6 +735,61 @@ mod tests {
         assert!(report.indicators.iter().any(|indicator| {
             indicator.kind == IndicatorKind::SuspiciousBehavior
         }));
+    }
+
+    #[test]
+    fn multi_rule_pack_matches_only_matching_rules() {
+        let mut engine = IndicatorEngine::new();
+        engine
+            .add_pack(SignaturePack {
+                id: "pack".into(),
+                version: "1".into(),
+                rules: vec![
+                    SignatureRule {
+                        id: "hit-a".into(),
+                        language: RuleLanguage::StringSignature,
+                        label: "alpha".into(),
+                        needle: "alpha".into(),
+                        kind: IndicatorKind::SuspiciousBehavior,
+                    },
+                    SignatureRule {
+                        id: "miss".into(),
+                        language: RuleLanguage::StringSignature,
+                        label: "absent".into(),
+                        needle: "zzzz".into(),
+                        kind: IndicatorKind::SignatureMatch,
+                    },
+                    SignatureRule {
+                        id: "hit-b".into(),
+                        language: RuleLanguage::StringSignature,
+                        label: "beta".into(),
+                        needle: "BETA".into(),
+                        kind: IndicatorKind::AntiAnalysis,
+                    },
+                ],
+            })
+            .expect("pack");
+        let report = engine
+            .scan(&IntelligenceInput {
+                image_id: "image".into(),
+                names: vec!["ALPHA.dll".into()],
+                mnemonics: vec![],
+                strings: vec!["beta-marker".into()],
+                sections: vec![],
+            })
+            .expect("report");
+        let signature_ids: Vec<&str> = report
+            .indicators
+            .iter()
+            .filter(|indicator| indicator.id.starts_with("signature:"))
+            .map(|indicator| indicator.id.as_str())
+            .collect();
+        assert_eq!(signature_ids, vec!["signature:pack:hit-a", "signature:pack:hit-b"]);
+        assert!(report
+            .indicators
+            .iter()
+            .filter(|indicator| indicator.id.starts_with("signature:"))
+            .all(|indicator| indicator.evidence.iter().all(|e| !e.locator.is_empty())));
     }
 
     #[test]

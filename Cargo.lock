@@ -330,6 +330,7 @@ dependencies = [
 name = "binary-intelligence"
 version = "0.1.0"
 dependencies = [
+ "native-probe",
  "serde",
  "serde_json",
 ]

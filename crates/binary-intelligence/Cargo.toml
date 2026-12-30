@@ -9,5 +9,6 @@ description = "RAVEL bounded signatures and evidence-backed binary indicators"
 workspace = true
 
 [dependencies]
+native-probe = { path = "../native-probe" }
 serde.workspace = true
 serde_json.workspace = true

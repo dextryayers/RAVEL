@@ -1,5 +1,5 @@
 /**
- * Performance/security/reliability workspace (PHASE-13).
+ * Performance/security/reliability workspace (PLAN-1 PHASE-18).
  *
  * No score is fabricated in the browser. This surface shows the report
  * categories and their current collection state until backend reports arrive.
@@ -134,6 +134,30 @@ export class RavelEngineeringHealth extends LitElement {
 
   private readonly tabs: HealthTab[] = ["performance", "security", "reliability", "matrix"];
 
+  private onTabKeydown(event: KeyboardEvent, current: HealthTab): void {
+    const index = this.tabs.indexOf(current);
+    let next: HealthTab | null = null;
+    if (event.key === "ArrowRight") {
+      next = this.tabs[(index + 1) % this.tabs.length] ?? null;
+    } else if (event.key === "ArrowLeft") {
+      next = this.tabs[(index - 1 + this.tabs.length) % this.tabs.length] ?? null;
+    } else if (event.key === "Home") {
+      next = this.tabs[0] ?? null;
+    } else if (event.key === "End") {
+      next = this.tabs[this.tabs.length - 1] ?? null;
+    }
+    if (next === null) {
+      return;
+    }
+    event.preventDefault();
+    this.tab = next;
+    void this.updateComplete.then(() => {
+      this.shadowRoot
+        ?.querySelector<HTMLButtonElement>(`[data-health-tab="${next}"]`)
+        ?.focus();
+    });
+  }
+
   private collectReport(): void {
     uiStore.log(
       "engineering.health",
@@ -145,7 +169,7 @@ export class RavelEngineeringHealth extends LitElement {
   private renderContent(): TemplateResult {
     if (this.tab === "matrix") {
       return html`
-        <section class="card">
+        <section class="card" id="health-panel" role="tabpanel" aria-labelledby=${`health-tab-${this.tab}`} tabindex="0">
           <h3>Platform and backend matrix</h3>
           <p>Only executed probes may become supported. Current cells remain unassessed until CI or a host probe records evidence.</p>
           ${["Linux · x86_64", "macOS · arm64", "Windows · x86_64"].map((cell) => html`
@@ -200,7 +224,7 @@ export class RavelEngineeringHealth extends LitElement {
       <div class="wrap">
         <header>
           <div>
-            <p class="eyebrow">Phase 13 · production engineering</p>
+            <p class="eyebrow">PLAN-1 PHASE-18 · production engineering</p>
             <h2>Engineering health</h2>
           </div>
           <span class="badge">No host report loaded</span>
@@ -208,11 +232,16 @@ export class RavelEngineeringHealth extends LitElement {
         <nav class="tabs" role="tablist" aria-label="Engineering health reports">
           ${this.tabs.map((tab) => html`
             <button
+              id=${`health-tab-${tab}`}
+              data-health-tab=${tab}
               class="tab ${tab === this.tab ? "active" : ""}"
               type="button"
               role="tab"
+              aria-controls="health-panel"
               aria-selected=${tab === this.tab ? "true" : "false"}
+              tabindex=${tab === this.tab ? "0" : "-1"}
               @click=${() => { this.tab = tab; }}
+              @keydown=${(event: KeyboardEvent) => this.onTabKeydown(event, tab)}
             >${tab}</button>
           `)}
         </nav>

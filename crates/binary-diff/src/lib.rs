@@ -210,6 +210,11 @@ impl DiffEngine {
         }
         let mut matched_right = BTreeSet::new();
         let mut output = Vec::new();
+        // Native fingerprint prefilter (PLAN-1 PHASE-16 adoption): hash
+        // equality is a necessary condition for exact fingerprint equality,
+        // so candidates from the index are still fully verified below.
+        // Any native failure disables the index and the linear scan runs.
+        let hash_index = build_hash_index(&right.functions);
 
         for function in &left.functions {
             if let Some(right_function) = right_by_entry.get(&function.entry_rva) {
@@ -217,7 +222,7 @@ impl DiffEngine {
                 output.push(diff_pair(function, right_function, false));
                 continue;
             }
-            if let Some(right_function) = find_fingerprint_match(function, &right.functions, &matched_right) {
+            if let Some(right_function) = find_fingerprint_match(function, &right.functions, &matched_right, hash_index.as_ref()) {
                 matched_right.insert(right_function.function_id.clone());
                 output.push(diff_pair(function, right_function, true));
             } else if let Some(right_function) =
@@ -265,12 +270,48 @@ impl DiffEngine {
     }
 }
 
+fn native_fingerprint(function: &FunctionSnapshot) -> Option<u64> {
+    let tokens: Vec<&str> = function
+        .instruction_tokens
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let strings: Vec<&str> = function.string_refs.iter().map(String::as_str).collect();
+    native_probe::probe_structural_fingerprint(&tokens, &function.cfg_edges, &strings).ok()
+}
+
+fn build_hash_index(
+    right: &[FunctionSnapshot],
+) -> Option<std::collections::HashMap<u64, Vec<usize>>> {
+    let mut index: std::collections::HashMap<u64, Vec<usize>> =
+        std::collections::HashMap::new();
+    for (position, function) in right.iter().enumerate() {
+        index.entry(native_fingerprint(function)?).or_default().push(position);
+    }
+    Some(index)
+}
+
 fn find_fingerprint_match<'a>(
     left: &FunctionSnapshot,
     right: &'a [FunctionSnapshot],
     matched_right: &BTreeSet<String>,
+    hash_index: Option<&std::collections::HashMap<u64, Vec<usize>>>,
 ) -> Option<&'a FunctionSnapshot> {
     let fingerprint = left.fingerprint();
+    if let Some(index) = hash_index {
+        if let Some(hash) = native_fingerprint(left) {
+            if let Some(candidates) = index.get(&hash) {
+                return candidates
+                    .iter()
+                    .map(|position| &right[*position])
+                    .find(|candidate| {
+                        !matched_right.contains(&candidate.function_id)
+                            && candidate.fingerprint() == fingerprint
+                    });
+            }
+            return None;
+        }
+    }
     right.iter().find(|candidate| {
         !matched_right.contains(&candidate.function_id) && candidate.fingerprint() == fingerprint
     })
@@ -522,6 +563,36 @@ mod tests {
             functions: vec![chatty],
         };
         assert!(snapshot.validate().is_err());
+    }
+
+    #[test]
+    fn relocated_match_survives_large_right_snapshot() {
+        let mut right_functions: Vec<FunctionSnapshot> = (0..2000)
+            .map(|i| function(&format!("filler-{i}"), &format!("{:#x}", 0x10000 + i * 16), &format!("op{i}")))
+            .collect();
+        let mut target = function("right", "0x9000", "mov");
+        target.call_targets = vec!["0xa000".into()];
+        right_functions.push(target);
+        let mut left_fn = function("left", "0x1000", "mov");
+        left_fn.call_targets = vec!["0x2000".into()];
+        let left = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![left_fn],
+        };
+        let right = BinarySnapshot {
+            image_id: "right".into(),
+            sha256: None,
+            functions: right_functions,
+        };
+        let report = DiffEngine.compare(&left, &right).expect("diff");
+        let relocated = report
+            .functions
+            .iter()
+            .find(|diff| diff.left_function_id.as_deref() == Some("left"))
+            .expect("left row");
+        assert_eq!(relocated.kind, FunctionChangeKind::Relocated);
+        assert_eq!(relocated.similarity, SimilarityBand::High);
     }
 
     #[test]

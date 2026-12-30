@@ -9,4 +9,5 @@ description = "RAVEL bounded structural and CFG-aware binary diff contracts"
 workspace = true
 
 [dependencies]
+native-probe = { path = "../native-probe" }
 serde.workspace = true

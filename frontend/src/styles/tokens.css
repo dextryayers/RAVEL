@@ -70,6 +70,7 @@
   --fs-sm: calc(12px * var(--font-scale));
   --fs-xs: calc(11px * var(--font-scale));
   --fs-title: calc(15px * var(--font-scale));
+  --fs-editor: calc(12.5px * var(--font-scale));
   --lh-ui: 1.45;
 
   /* Focus (App. I.1): every interactive element, no exceptions. */

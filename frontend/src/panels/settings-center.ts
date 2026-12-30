@@ -275,6 +275,52 @@ export class RavelSettingsCenter extends LitElement {
         flex-direction: column;
       }
     }
+    /* Part 2 polish: scrollbars, selection, focus, card motion */
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 5px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-3);
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::selection {
+      background: var(--accent-wash);
+      color: var(--text-1);
+    }
+    :focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .card {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+      animation: ravel-fade-in var(--dur-normal) var(--ease-out) both;
+    }
+    .card:not(.error):hover {
+      border-color: var(--border-strong);
+    }
+    summary {
+      transition: color var(--dur-fast) var(--ease-out);
+    }
+    summary:hover {
+      color: var(--text-1);
+    }
+
   `;
 
   override connectedCallback(): void {
@@ -410,6 +456,29 @@ export class RavelSettingsCenter extends LitElement {
     </div>`;
   }
 
+  private applyPreset(kind: "code" | "focus" | "compact"): void {
+    if (kind === "code") {
+      workspaceStore.setExplorerOpen(true);
+      workspaceStore.setInspectorOpen(true);
+      workspaceStore.setConsoleOpen(true);
+      workspaceStore.setPanelWidths(272, 308);
+      workspaceStore.setBottomHeight(190);
+    } else if (kind === "focus") {
+      workspaceStore.setExplorerOpen(false);
+      workspaceStore.setInspectorOpen(false);
+      workspaceStore.setConsoleOpen(true);
+      workspaceStore.setPanelWidths(272, 308);
+      workspaceStore.setBottomHeight(150);
+    } else {
+      workspaceStore.setExplorerOpen(true);
+      workspaceStore.setInspectorOpen(true);
+      workspaceStore.setConsoleOpen(false);
+      workspaceStore.setPanelWidths(220, 260);
+      workspaceStore.setBottomHeight(120);
+    }
+    uiStore.log("workspace.layout.preset", "ok", `preset=${kind}`);
+  }
+
   private resetPanelSizes(): void {
     workspaceStore.setPanelWidths(272, 308);
     workspaceStore.setBottomHeight(190);
@@ -466,13 +535,17 @@ export class RavelSettingsCenter extends LitElement {
               <h3 id="sc-panels">Panels and layout</h3>
               <p>Drag any panel divider to resize it, or focus a divider and use the arrow keys. Sizes persist with the project.</p>
               <div class="toggle-list">
-                ${this.panelToggle("Explorer", ws.explorerOpen, (next) => workspaceStore.setExplorerOpen(next))}
-                ${this.panelToggle("Inspector", ws.inspectorOpen, (next) => workspaceStore.setInspectorOpen(next))}
-                ${this.panelToggle("Console", ws.consoleOpen, (next) => workspaceStore.setConsoleOpen(next))}
+                ${this.panelToggle(`Explorer · ${ws.leftWidth}px`, ws.explorerOpen, (next) => workspaceStore.setExplorerOpen(next))}
+                ${this.panelToggle(`Inspector · ${ws.rightWidth}px`, ws.inspectorOpen, (next) => workspaceStore.setInspectorOpen(next))}
+                ${this.panelToggle(`Console · ${ws.bottomHeight}px`, ws.consoleOpen, (next) => workspaceStore.setConsoleOpen(next))}
               </div>
               <div class="actions">
-                <button type="button" @click=${this.resetPanelSizes}>Reset panel sizes</button>
+                <button type="button" @click=${() => this.applyPreset("code")}>Code layout</button>
+                <button type="button" @click=${() => this.applyPreset("focus")}>Focus center</button>
+                <button type="button" @click=${() => this.applyPreset("compact")}>Compact panels</button>
+                <button type="button" @click=${this.resetPanelSizes}>Reset sizes</button>
               </div>
+              <p>Double-click a divider to reset only that panel size.</p>
             </section>
 
             <section class="card" aria-labelledby="sc-ai">

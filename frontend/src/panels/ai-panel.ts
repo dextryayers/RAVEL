@@ -209,6 +209,26 @@ export class RavelAiPanel extends LitElement {
       box-shadow: 0 0 0 3px var(--accent-wash);
       outline: none;
     }
+    .target-label {
+      display: block;
+      margin-top: var(--sp-3);
+      color: var(--text-3);
+      font: 700 var(--fs-xs) var(--font-mono);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .target-select {
+      width: 100%;
+      min-height: 34px;
+      margin-top: 6px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-2);
+      font-family: var(--font-mono);
+      font-size: var(--fs-sm);
+    }
     .panel-sub {
       color: var(--text-2);
       font-size: var(--fs-sm);
@@ -247,6 +267,52 @@ export class RavelAiPanel extends LitElement {
     }
     tbody tr { transition: background var(--dur-fast) var(--ease-out); }
     tbody tr:hover { background: var(--hover-bg); }
+
+    /* Part 2 polish: scrollbars, selection, focus, card motion */
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 5px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-3);
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::selection {
+      background: var(--accent-wash);
+      color: var(--text-1);
+    }
+    :focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .card {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+      animation: ravel-fade-in var(--dur-normal) var(--ease-out) both;
+    }
+    .card:not(.error):hover {
+      border-color: var(--border-strong);
+    }
+    summary {
+      transition: color var(--dur-fast) var(--ease-out);
+    }
+    summary:hover {
+      color: var(--text-1);
+    }
 
   `;
 
@@ -414,6 +480,30 @@ export class RavelAiPanel extends LitElement {
         <dt>Selection state</dt>
         <dd>${rva === null ? "No evidence anchor" : "Address anchor ready"}</dd>
       </dl>
+      ${(this.projectState.images ?? []).length > 0
+        ? html`<label class="target-label" for="ai-target-image">Analyze image</label>
+            <select
+              id="ai-target-image"
+              class="target-select"
+              aria-label="Image to analyze"
+              @change=${(e: Event) => {
+                const id = (e.target as HTMLSelectElement).value;
+                void projectStore.selectImage(id);
+              }}
+            >
+              ${(this.projectState.images ?? []).map((img) => {
+                const base =
+                  img.source_path.split(/[\\/]/).filter((p) => p !== "").pop() ??
+                  img.source_path;
+                return html`<option
+                  value=${img.id}
+                  ?selected=${img.id === this.projectState.selectedImageId}
+                >
+                  ${base} (${img.format})
+                </option>`;
+              })}
+            </select>`
+        : html`<p class="empty">Import a binary from Overview or the Project panel to analyze it here.</p>`}
     `;
   }
 

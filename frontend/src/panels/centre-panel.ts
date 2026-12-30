@@ -18,6 +18,32 @@ import {
 import { uiStore } from "../stores/ui-store.js";
 import { workspaceStore } from "../stores/workspace-store.js";
 
+function svgIcon(paths: string): TemplateResult {
+  return html`<svg
+    width="20"
+    height="20"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+    .innerHTML=${paths}
+  ></svg>`;
+}
+
+const ICON_FOLDER = svgIcon(
+  '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+);
+const ICON_LINK = svgIcon(
+  '<path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+);
+const ICON_UPLOAD = svgIcon(
+  '<path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16.5v3A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5v-3"/>',
+);
+
 @customElement("ravel-centre-panel")
 export class RavelCentrePanel extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
@@ -455,6 +481,69 @@ export class RavelCentrePanel extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .methods {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: var(--sp-3);
+      margin-top: var(--sp-4);
+    }
+    .method {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      background: var(--bg-2);
+      padding: var(--sp-4);
+      color: var(--text-1);
+      text-align: left;
+      cursor: pointer;
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    .method:hover:not(:disabled) {
+      border-color: var(--accent-dim);
+      background: var(--bg-3);
+    }
+    .method:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .method-icon {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-1);
+      color: var(--accent-strong);
+      margin-bottom: var(--sp-2);
+    }
+    .method-title {
+      font-weight: 700;
+      font-size: var(--fs-sm);
+    }
+    .method-desc {
+      color: var(--text-3);
+      font-size: var(--fs-xs);
+      line-height: 1.45;
+    }
+    .method-form {
+      margin-top: var(--sp-2);
+      width: 100%;
+    }
+    .method-form input {
+      min-width: 0;
+      width: 100%;
+    }
+    .method.dropzone {
+      margin-top: 0;
+      padding: var(--sp-4);
+      text-align: left;
+    }
     @media (max-width: 640px) {
       .wrap {
         padding: var(--sp-6) var(--sp-4);
@@ -463,6 +552,52 @@ export class RavelCentrePanel extends LitElement {
         grid-template-columns: 1fr;
       }
     }
+    /* Part 2 polish: scrollbars, selection, focus, card motion */
+    @keyframes ravel-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 5px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-3);
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::selection {
+      background: var(--accent-wash);
+      color: var(--text-1);
+    }
+    :focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .card {
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+      animation: ravel-fade-in var(--dur-normal) var(--ease-out) both;
+    }
+    .card:not(.error):hover {
+      border-color: var(--border-strong);
+    }
+    summary {
+      transition: color var(--dur-fast) var(--ease-out);
+    }
+    summary:hover {
+      color: var(--text-1);
+    }
+
   `;
 
   override connectedCallback(): void {
@@ -718,46 +853,54 @@ export class RavelCentrePanel extends LitElement {
             anywhere on this window. Imports load statically and never
             execute. A successful import opens the live Assembly page.
           </p>
-          <div class="row" style="margin-top:var(--sp-3)">
+          <div class="methods">
             <button
               type="button"
-              class="primary"
+              class="method"
               ?disabled=${this.importBusy || !ipc.isTauri}
               title=${ipc.isTauri
                 ? "Browse for a binary file"
                 : "File picker is available in the desktop app only"}
               @click=${() => void this.browseImport()}
             >
-              ${this.importBusy ? "Importing" : "Browse for a binary"}
+              <span class="method-icon">${ICON_FOLDER}</span>
+              <span class="method-title">${this.importBusy ? "Importing" : "Browse files"}</span>
+              <span class="method-desc">Native file picker for ELF, PE, Mach-O, archives, and raw images.</span>
             </button>
-          </div>
-          <form class="path-form" @submit=${this.onImportSubmit}>
-            <input
-              type="text"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="/path/to/binary"
-              aria-label="Binary file path"
-              .value=${this.importPath}
-              ?disabled=${this.importBusy}
-              @input=${(e: Event) => {
-                this.importPath = (e.target as HTMLInputElement).value;
+            <div class="method">
+              <span class="method-icon">${ICON_LINK}</span>
+              <span class="method-title">Paste a path</span>
+              <form class="path-form method-form" @submit=${this.onImportSubmit}>
+                <input
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="/path/to/binary"
+                  aria-label="Binary file path"
+                  .value=${this.importPath}
+                  ?disabled=${this.importBusy}
+                  @input=${(e: Event) => {
+                    this.importPath = (e.target as HTMLInputElement).value;
+                  }}
+                />
+                <button type="submit" ?disabled=${this.importBusy}>Import</button>
+              </form>
+            </div>
+            <div
+              class="method dropzone ${this.dragOver ? "over" : ""}"
+              @dragover=${(e: Event) => {
+                e.preventDefault();
+                this.dragOver = true;
               }}
-            />
-            <button type="submit" ?disabled=${this.importBusy}>Import by path</button>
-          </form>
-          <div
-            class="dropzone ${this.dragOver ? "over" : ""}"
-            @dragover=${(e: Event) => {
-              e.preventDefault();
-              this.dragOver = true;
-            }}
-            @dragleave=${() => {
-              this.dragOver = false;
-            }}
-            @drop=${this.onZoneDrop}
-          >
-            Drop a binary file here
+              @dragleave=${() => {
+                this.dragOver = false;
+              }}
+              @drop=${this.onZoneDrop}
+            >
+              <span class="method-icon">${ICON_UPLOAD}</span>
+              <span class="method-title">Drop a file</span>
+              <span class="method-desc">Drop a binary anywhere on this window to import it.</span>
+            </div>
           </div>
           ${this.importError !== null
             ? html`<p class="err-text" role="alert" style="margin-top:var(--sp-3)">${this.importError}</p>`

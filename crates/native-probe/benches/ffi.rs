@@ -94,6 +94,59 @@ fn rust_ac_naive(haystack: &[u8], patterns: &[&[u8]]) -> Vec<(u64, u64)> {
     hits
 }
 
+fn rust_entropy_windows(bytes: &[u8], window: usize, stride: usize) -> Vec<u32> {
+    if window == 0 || bytes.len() < window {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start + window <= bytes.len() {
+        out.push(rust_entropy_milli(&bytes[start..start + window]));
+        start += stride;
+    }
+    out
+}
+
+fn rust_fingerprint(tokens: &[&str], edges: &[(u32, u32)], strings: &[&str]) -> u64 {
+    fn mix(hash: &mut u64, byte: u8) {
+        *hash ^= u64::from(byte);
+        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    fn mix_u64(hash: &mut u64, value: u64) {
+        for shift in [0, 8, 16, 24, 32, 40, 48, 56] {
+            mix(hash, ((value >> shift) & 0xFF) as u8);
+        }
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    mix(&mut hash, b'T');
+    for token in tokens {
+        mix_u64(&mut hash, token.len() as u64);
+        for byte in token.bytes() {
+            mix(&mut hash, byte);
+        }
+    }
+    let mut edge_set: Vec<(u32, u32)> = edges.to_vec();
+    edge_set.sort_unstable();
+    edge_set.dedup();
+    mix(&mut hash, b'E');
+    mix_u64(&mut hash, edge_set.len() as u64);
+    for (from, to) in &edge_set {
+        mix_u64(&mut hash, u64::from(*from));
+        mix_u64(&mut hash, u64::from(*to));
+    }
+    let mut string_set: Vec<&str> = strings.to_vec();
+    string_set.sort_unstable();
+    string_set.dedup();
+    mix(&mut hash, b'S');
+    for value in &string_set {
+        mix_u64(&mut hash, value.len() as u64);
+        for byte in value.bytes() {
+            mix(&mut hash, byte);
+        }
+    }
+    hash
+}
+
 fn rust_find(haystack: &[u8], needle: &[u8]) -> Option<u64> {
     if needle.is_empty() {
         return Some(0);
@@ -271,5 +324,48 @@ fn main() {
         assert_eq!(got, expected_ac);
     }
     println!("rust   ac-naive (1 MiB, 3 patterns) x{SMALL_ITERS}: {:.2} ms", ms(start));
+
+    let expected_windows = rust_entropy_windows(&big, 4096, 4096);
+    let start = Instant::now();
+    for _ in 0..SMALL_ITERS {
+        let (got, truncated) =
+            native_probe::probe_entropy_windows(black_box(&big), 4096, 4096, 4096)
+                .expect("native windows");
+        assert_eq!(got, expected_windows);
+        assert!(!truncated);
+    }
+    println!("native entropy-windows (1 MiB/4KiB) x{SMALL_ITERS}: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..SMALL_ITERS {
+        let got = black_box(rust_entropy_windows(black_box(&big), 4096, 4096));
+        assert_eq!(got, expected_windows);
+    }
+    println!("rust   entropy-windows (1 MiB/4KiB) x{SMALL_ITERS}: {:.2} ms", ms(start));
+
+    let tokens: Vec<String> = (0..512).map(|i| format!("op{i}")).collect();
+    let token_refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
+    let edges: Vec<(u32, u32)> = (0..511).map(|i| (i, i + 1)).collect();
+    let strings: Vec<String> = (0..128).map(|i| format!("str-{i}")).collect();
+    let string_refs: Vec<&str> = strings.iter().map(String::as_str).collect();
+    let expected_fp = rust_fingerprint(&token_refs, &edges, &string_refs);
+    let start = Instant::now();
+    for _ in 0..2000 {
+        let got = native_probe::probe_structural_fingerprint(
+            black_box(&token_refs),
+            black_box(&edges),
+            black_box(&string_refs),
+        )
+        .expect("native fingerprint");
+        assert_eq!(got, expected_fp);
+    }
+    println!("native fingerprint (512 tok) x2000: {:.2} ms", ms(start));
+
+    let start = Instant::now();
+    for _ in 0..2000 {
+        let got = black_box(rust_fingerprint(black_box(&token_refs), black_box(&edges), black_box(&string_refs)));
+        assert_eq!(got, expected_fp);
+    }
+    println!("rust   fingerprint (512 tok) x2000: {:.2} ms", ms(start));
     println!("ffi bench OK");
 }

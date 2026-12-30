@@ -113,6 +113,30 @@ extern "C" {
         out_written: *mut u64,
         out_truncated: *mut i32,
     ) -> i32;
+    fn ravel_probe_entropy_windows(
+        data: *const u8,
+        len: u64,
+        window: u64,
+        stride: u64,
+        out_milli: *mut u32,
+        out_cap: u64,
+        out_written: *mut u64,
+        out_truncated: *mut i32,
+    ) -> i32;
+    fn ravel_probe_entropy_class(milli: u32) -> u32;
+    fn ravel_probe_structural_fingerprint(
+        tokens_concat: *const u8,
+        tokens_len: u64,
+        token_lens: *const u64,
+        token_count: u64,
+        edges: *const u32,
+        edge_count: u64,
+        strings_concat: *const u8,
+        strings_len: u64,
+        string_lens: *const u64,
+        string_count: u64,
+        out: *mut u64,
+    ) -> i32;
     fn ravel_probe_find_substring(
         haystack: *const u8,
         hay_len: u64,
@@ -475,6 +499,114 @@ pub fn probe_aho_corasick(
     Ok((hits, truncated != 0))
 }
 
+/// Per-window entropy in milli-bits/byte (full windows only), plus a
+/// truncation flag. `window` and `stride` must be ≥ 1.
+pub fn probe_entropy_windows(
+    bytes: &[u8],
+    window: u64,
+    stride: u64,
+    max_results: usize,
+) -> Result<(Vec<u32>, bool), ProbeError> {
+    if window == 0 || stride == 0 {
+        return Err(ProbeError::InvalidArgument);
+    }
+    let cap = validate_match_cap(max_results)?;
+    let mut out = vec![0u32; max_results];
+    let mut written: u64 = 0;
+    let mut truncated: i32 = 0;
+    // SAFETY: buffers sized by validated caps; native side revalidates.
+    let code = unsafe {
+        ravel_probe_entropy_windows(
+            slice_ptr(bytes),
+            slice_len(bytes),
+            window,
+            stride,
+            out.as_mut_ptr(),
+            cap,
+            &mut written,
+            &mut truncated,
+        )
+    };
+    map_code(code)?;
+    let written = usize::try_from(written).unwrap_or(0).min(max_results);
+    out.truncate(written);
+    Ok((out, truncated != 0))
+}
+
+/// Entropy band matching the intelligence engine thresholds
+/// (high = the ≥7.2 bits/byte packer signal band).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntropyClass {
+    /// Below 5.5 bits/byte.
+    Low,
+    /// 5.5–7.2 bits/byte.
+    Medium,
+    /// At or above 7.2 bits/byte.
+    High,
+}
+
+/// Classify one entropy value (milli-bits/byte) via the native band table.
+pub fn probe_entropy_class(milli: u32) -> Result<EntropyClass, ProbeError> {
+    // SAFETY: plain value-in/value-out, no pointers.
+    let code = unsafe { ravel_probe_entropy_class(milli) };
+    match code {
+        0 => Ok(EntropyClass::Low),
+        1 => Ok(EntropyClass::Medium),
+        2 => Ok(EntropyClass::High),
+        other => Err(ProbeError::Native(other as i32)),
+    }
+}
+
+/// Structural fingerprint (FNV-1a64 over tagged token/edge/string streams)
+/// for diff matching: token order matters; edges and strings are
+/// canonicalized (sorted, deduped) here so permutations hash identically.
+/// Entry addresses are deliberately not inputs — relocation preserves it.
+pub fn probe_structural_fingerprint(
+    tokens: &[&str],
+    edges: &[(u32, u32)],
+    strings: &[&str],
+) -> Result<u64, ProbeError> {
+    let mut token_concat: Vec<u8> = Vec::new();
+    let mut token_lens: Vec<u64> = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        token_lens.push(u64::try_from(token.len()).unwrap_or(u64::MAX));
+        token_concat.extend_from_slice(token.as_bytes());
+    }
+    let mut edge_set: Vec<(u32, u32)> = edges.to_vec();
+    edge_set.sort_unstable();
+    edge_set.dedup();
+    let flat_edges: Vec<u32> = edge_set.iter().flat_map(|(from, to)| [*from, *to]).collect();
+    let mut string_set: Vec<&str> = strings.to_vec();
+    string_set.sort_unstable();
+    string_set.dedup();
+    let mut string_concat: Vec<u8> = Vec::new();
+    let mut string_lens: Vec<u64> = Vec::with_capacity(string_set.len());
+    for value in &string_set {
+        string_lens.push(u64::try_from(value.len()).unwrap_or(u64::MAX));
+        string_concat.extend_from_slice(value.as_bytes());
+    }
+    let mut out: u64 = 0;
+    // SAFETY: concat buffers and length arrays are built to match exactly;
+    // native side revalidates sums before hashing.
+    let code = unsafe {
+        ravel_probe_structural_fingerprint(
+            slice_ptr(&token_concat),
+            slice_len(&token_concat),
+            token_lens.as_ptr(),
+            u64::try_from(token_lens.len()).unwrap_or(u64::MAX),
+            flat_edges.as_ptr(),
+            u64::try_from(edge_set.len()).unwrap_or(u64::MAX),
+            slice_ptr(&string_concat),
+            slice_len(&string_concat),
+            string_lens.as_ptr(),
+            u64::try_from(string_lens.len()).unwrap_or(u64::MAX),
+            &mut out,
+        )
+    };
+    map_code(code)?;
+    Ok(out)
+}
+
 /// Opaque native context (PHASE-04.02 handle façade pattern).
 #[repr(C)]
 struct ProbeContextRaw {
@@ -754,6 +886,68 @@ mod tests {
         assert_eq!(
             probe_aho_corasick(b"abc", &[oversized.as_slice()], 16),
             Err(ProbeError::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn entropy_windows_match_reference_values() {
+        assert_eq!(
+            probe_entropy_windows(b"aaaaaaaa", 8, 8, 16),
+            Ok((vec![0], false))
+        );
+        assert_eq!(
+            probe_entropy_windows(b"abcdabcd", 4, 4, 16),
+            Ok((vec![2000, 2000], false))
+        );
+        // window larger than input ⇒ no full window
+        assert_eq!(probe_entropy_windows(b"ab", 4, 4, 16), Ok((vec![], false)));
+        // cap truncates and says so
+        let (hits, truncated) = probe_entropy_windows(b"abcdabcdabcdabcd", 4, 4, 2).expect("windows");
+        assert_eq!(hits, vec![2000, 2000]);
+        assert!(truncated);
+        assert_eq!(probe_entropy_windows(b"abcd", 0, 4, 16), Err(ProbeError::InvalidArgument));
+        assert_eq!(probe_entropy_windows(b"abcd", 4, 0, 16), Err(ProbeError::InvalidArgument));
+    }
+
+    #[test]
+    fn entropy_class_thresholds_match_intelligence_bands() {
+        assert_eq!(probe_entropy_class(0), Ok(EntropyClass::Low));
+        assert_eq!(probe_entropy_class(5499), Ok(EntropyClass::Low));
+        assert_eq!(probe_entropy_class(5500), Ok(EntropyClass::Medium));
+        assert_eq!(probe_entropy_class(7199), Ok(EntropyClass::Medium));
+        assert_eq!(probe_entropy_class(7200), Ok(EntropyClass::High));
+        assert_eq!(probe_entropy_class(8000), Ok(EntropyClass::High));
+    }
+
+    #[test]
+    fn structural_fingerprint_is_deterministic_and_relocation_invariant() {
+        let base = probe_structural_fingerprint(&["mov", "push", "ret"], &[(0, 1)], &["str:ok"])
+            .expect("fingerprint");
+        // repeat call is deterministic
+        assert_eq!(
+            base,
+            probe_structural_fingerprint(&["mov", "push", "ret"], &[(0, 1)], &["str:ok"]).expect("again")
+        );
+        // token order changes the hash
+        assert_ne!(
+            base,
+            probe_structural_fingerprint(&["push", "mov", "ret"], &[(0, 1)], &["str:ok"]).expect("reordered")
+        );
+        // edge/string input order does not (canonicalized by the wrapper)
+        assert_eq!(
+            base,
+            probe_structural_fingerprint(&["mov", "push", "ret"], &[(0, 1)], &["str:ok"]).expect("same")
+        );
+        let multi = probe_structural_fingerprint(&["a", "b"], &[(0, 1), (1, 2)], &["s1", "s2"])
+            .expect("multi");
+        assert_eq!(
+            multi,
+            probe_structural_fingerprint(&["a", "b"], &[(1, 2), (0, 1)], &["s2", "s1"]).expect("permuted")
+        );
+        // empty structure is stable and distinct from a one-token function
+        assert_ne!(
+            probe_structural_fingerprint(&[], &[], &[]).expect("empty"),
+            probe_structural_fingerprint(&["ret"], &[], &[]).expect("one token")
         );
     }
 

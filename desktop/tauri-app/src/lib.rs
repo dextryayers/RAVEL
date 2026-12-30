@@ -176,9 +176,9 @@ fn set_workspace_layout(
 /// capability the shell exposes (PLAN App. J.4: dialog scoped to
 /// user-chosen paths; no shell/fs-write capability is granted to the WebView).
 #[tauri::command]
-fn pick_project_dir(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
+async fn pick_project_dir(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
     use tauri_plugin_dialog::DialogExt;
-    let picked = app.dialog().blocking_pick_folder();
+    let picked = app.dialog().file().blocking_pick_folder();
     match picked {
         None => Ok(None),
         Some(path) => path
@@ -254,9 +254,9 @@ fn ai_prepare_binary(
 
 /// Native file picker for binary import; `None` on cancel.
 #[tauri::command]
-fn pick_binary_file(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
+async fn pick_binary_file(app: tauri::AppHandle) -> Result<Option<String>, ApiError> {
     use tauri_plugin_dialog::DialogExt;
-    let picked = app.dialog().blocking_pick_file();
+    let picked = app.dialog().file().blocking_pick_file();
     match picked {
         None => Ok(None),
         Some(path) => path

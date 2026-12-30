@@ -22,5 +22,6 @@ release-engineering = { path = "../release-engineering" }
 binary-diff = { path = "../binary-diff" }
 binary-intelligence = { path = "../binary-intelligence" }
 intermediate-representation = { path = "../intermediate-representation" }
+native-probe = { path = "../native-probe" }
 serde.workspace = true
 serde_json.workspace = true

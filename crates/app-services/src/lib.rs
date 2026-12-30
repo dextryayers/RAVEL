@@ -176,6 +176,36 @@ impl PseudocodeDto {
     }
 }
 
+/// Serializable single-function language conversion (PLAN-2 P2-04).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConvertedCodeDto {
+    /// Function entry RVA (`0x...`).
+    pub entry_rva: String,
+    /// Target language id (`c`, `cpp`, `rust`, `python`, `go`, `ruby`).
+    pub language: String,
+    /// Converted structural rendering (experimental).
+    pub code: String,
+    /// Always true in PLAN-2: conversion is a reading aid, not recompilation.
+    pub experimental: bool,
+}
+
+/// Serializable whole-program conversion summary (PLAN-2 P2-04).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConvertedProgramDto {
+    /// Target language id.
+    pub language: String,
+    /// Concatenated converted functions in callees-first order.
+    pub code: String,
+    /// Entry RVAs actually included, in output order.
+    pub functions: Vec<String>,
+    /// Bodies omitted as byte-identical duplicates.
+    pub deduplicated: usize,
+    /// Candidates not converted because of the function cap.
+    pub remaining: usize,
+    /// Always true in PLAN-2.
+    pub experimental: bool,
+}
+
 /// Request to create a project in a directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateProjectRequest {
@@ -1181,6 +1211,15 @@ impl AppServices {
         let outcome = core
             .disassemble(id, DisassemblyMode::Recursive, false)
             .map_err(ApiError::from)?;
+        self.pseudocode_with_outcome(image_id, entry, &outcome)
+    }
+
+    fn pseudocode_with_outcome(
+        &self,
+        image_id: &str,
+        entry: u64,
+        outcome: &app_core::DisassemblyOutcome,
+    ) -> Result<PseudocodeDto, ApiError> {
         let candidate = outcome
             .candidates
             .iter()
@@ -1228,6 +1267,159 @@ impl AppServices {
             decompiler_native::decompile_native(&ir, Some(outcome.run_id))
                 .map_err(ApiError::from)?;
         PseudocodeDto::from_pseudocode(&pseudocode).map_err(ApiError::from)
+    }
+
+    /// Convert one known function candidate to a target language (PLAN-2 P2-04).
+    /// Structural rendering of the experimental pseudocode only; output is
+    /// labeled experimental and is not presented as recompilation output.
+    pub fn image_convert_code(
+        &self,
+        image_id: &str,
+        entry_rva: &str,
+        language: &str,
+    ) -> Result<ConvertedCodeDto, ApiError> {
+        let target = decompiler_native::TargetLanguage::from_id(language)
+            .ok_or_else(|| {
+                bad_request("language must be one of c, cpp, rust, python, go, ruby")
+            })?;
+        let pseudo = self.image_pseudocode(image_id, entry_rva)?;
+        let code = decompiler_native::convert_pseudocode(&pseudo.text, target)
+            .map_err(ApiError::from)?;
+        Ok(ConvertedCodeDto {
+            entry_rva: pseudo.entry_rva,
+            language: target.id().to_string(),
+            code,
+            experimental: true,
+        })
+    }
+
+    /// Convert every known function candidate up to a cap, callees first.
+    /// Ordering uses the native C++ BFS-levels kernel over the call graph
+    /// extracted from pseudocode call sites; byte-identical bodies are
+    /// deduplicated with the native C FNV-1a64 kernel. A native failure
+    /// falls back to entry order without dedupe, never to wrong output.
+    pub fn image_convert_all(
+        &self,
+        image_id: &str,
+        language: &str,
+        max_functions: Option<u64>,
+    ) -> Result<ConvertedProgramDto, ApiError> {
+        let target = decompiler_native::TargetLanguage::from_id(language)
+            .ok_or_else(|| {
+                bad_request("language must be one of c, cpp, rust, python, go, ruby")
+            })?;
+        let cap = max_functions.unwrap_or(64).clamp(1, 64) as usize;
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let outcome = core
+            .disassemble(id, DisassemblyMode::Recursive, false)
+            .map_err(ApiError::from)?;
+        let mut entries: Vec<u64> = outcome
+            .candidates
+            .iter()
+            .map(|candidate| candidate.entry_rva.as_u64())
+            .collect();
+        entries.sort_unstable();
+        entries.dedup();
+        let total = entries.len();
+        let considered: Vec<u64> = entries.iter().take(cap).copied().collect();
+        let remaining = total - considered.len();
+        let mut bodies: Vec<(u64, String, String)> = Vec::new();
+        for entry in &considered {
+            let pseudo = self.pseudocode_with_outcome(image_id, *entry, &outcome)?;
+            let code = decompiler_native::convert_pseudocode(&pseudo.text, target)
+                .map_err(ApiError::from)?;
+            bodies.push((*entry, pseudo.text, code));
+        }
+        let index_of: std::collections::HashMap<u64, u32> = considered
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (*entry, index as u32))
+            .collect();
+        let mut edge_set = std::collections::HashSet::new();
+        for (caller_index, (_, text, _)) in bodies.iter().enumerate() {
+            let caller = caller_index as u32;
+            let bytes = text.as_bytes();
+            let mut i = 0usize;
+            while i + 4 <= bytes.len() {
+                if &bytes[i..i + 4] == b"sub_" {
+                    let start = i + 4;
+                    let mut j = start;
+                    while j < bytes.len() && (bytes[j] as char).is_ascii_hexdigit() {
+                        j += 1;
+                    }
+                    if j > start {
+                        if let Ok(value) = u64::from_str_radix(&text[start..j], 16) {
+                            if let Some(&callee) = index_of.get(&value) {
+                                if callee != caller {
+                                    edge_set.insert((caller, callee));
+                                }
+                            }
+                        }
+                    }
+                    i = j;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        let mut edges: Vec<(u32, u32)> = edge_set.into_iter().collect();
+        edges.sort_unstable();
+        let mut order: Vec<usize> = (0..bodies.len()).collect();
+        if bodies.len() > 1 {
+            if let Ok(levels) =
+                native_probe::probe_bfs_levels(&edges, bodies.len() as u32, 0)
+            {
+                let key = |index: usize| {
+                    levels
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map(|level| level + 1)
+                        .unwrap_or(0)
+                };
+                order.sort_by(|&a, &b| key(b).cmp(&key(a)).then(a.cmp(&b)));
+            }
+        }
+        let comment_prefix = match target {
+            decompiler_native::TargetLanguage::Python
+            | decompiler_native::TargetLanguage::Ruby => "#",
+            _ => "//",
+        };
+        let mut seen = std::collections::HashMap::<u64, u64>::new();
+        let mut functions: Vec<String> = Vec::new();
+        let mut parts: Vec<String> = Vec::new();
+        let mut deduplicated = 0usize;
+        for index in order {
+            let (entry, _, code) = &bodies[index];
+            let fingerprint = native_probe::probe_fnv1a64(code.as_bytes()).unwrap_or(0);
+            if fingerprint != 0 {
+                if let Some(first) = seen.get(&fingerprint) {
+                    deduplicated += 1;
+                    parts.push(format!(
+                        "{comment_prefix} duplicate of sub_{first:x} omitted (identical body)"
+                    ));
+                    continue;
+                }
+                seen.insert(fingerprint, *entry);
+            }
+            functions.push(format!("{entry:#x}"));
+            parts.push(code.trim_end().to_string());
+        }
+        let converted = functions.len();
+        let mut full = parts.join("\n\n");
+        full.push_str(&format!(
+            "\n\n{comment_prefix} RAVEL whole-program conversion: {converted} converted, {deduplicated} deduplicated, {remaining} remaining (cap {cap}).\n"
+        ));
+        Ok(ConvertedProgramDto {
+            language: target.id().to_string(),
+            code: full,
+            functions,
+            deduplicated,
+            remaining,
+            experimental: true,
+        })
     }
 
     fn diff_snapshot(

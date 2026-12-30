@@ -106,6 +106,16 @@ int32_t ravel_probe_dominators(const uint32_t* edges, uint64_t edge_count, uint3
 int32_t ravel_probe_bfs_levels(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
                                uint32_t entry, uint32_t* out_levels);
 
+/* Linux debug helper (implemented in ravel_debug_linux.cpp; Linux only).
+ * Returns -6 on backend/ptrace failure. The caller must hold an approved
+ * consent record (debugger-core SessionController) before attach; these
+ * primitives enforce no policy themselves. Register order on x86_64:
+ * r15 r14 r13 r12 rbp rbx r11 r10 r9 r8 rax rcx rdx rsi rdi rip. */
+int32_t ravel_debug_attach(int32_t pid);
+int32_t ravel_debug_read_regs(int32_t pid, uint64_t* out_values, uint32_t out_cap,
+                              uint32_t* out_count);
+int32_t ravel_debug_detach(int32_t pid, int32_t resume);
+
 typedef struct ProbeCtx ProbeCtx;
 
 ProbeCtx* ravel_probe_create(void);

@@ -104,7 +104,14 @@ references on dev buffers; 23/23 probe tests green incl. sanitizers);
 *loses* to Rust at per-call granularity due to wrapper transpose — adoption
 gated on zero-copy columnar IR input) and graph engine (CSR + bitset
 dominators ≈19× Rust on chain-2000 + BFS levels; 27/27 probe tests green
-incl. sanitizers, after fixing a fixpoint oscillation bug).
+incl. sanitizers, after fixing a fixpoint oscillation bug);
+**NCC-08/09** decoder roles decided with verified upstream licences
+(ADR-0016: Capstone BSD-3, Frida wxWindows/LGPL-family; Rust decoders stay
+primary, differential test extended to fixture `.text` at ≥90% agreement)
+and a first-party Linux ptrace helper (`ravel_debug_linux.cpp`: attach,
+16-register read, detach) behind the consent-gated Rust wrapper — proven
+against a real child process standalone and in the 28-test probe suite
+(incl. ASan/UBSan); non-Linux hosts return a typed unsupported error.
 **Deep-improve sweep:** native sources are real files now — C++ kernels in
 `native/ravel_probe.cpp` and a pure-C CRC-32 kernel in `native/ravel_crc32.c`
 (no Rust-embedded strings; ≈1.5× Rust table reference on 1 MiB dev buffers,

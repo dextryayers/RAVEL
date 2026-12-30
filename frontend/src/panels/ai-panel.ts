@@ -39,9 +39,7 @@ export class RavelAiPanel extends LitElement {
       color: var(--text-1);
     }
     .wrap {
-      max-width: 920px;
-      margin: 0 auto;
-      padding: var(--sp-6);
+      padding: var(--sp-3);
     }
     header {
       display: flex;
@@ -51,8 +49,8 @@ export class RavelAiPanel extends LitElement {
       margin-bottom: var(--sp-6);
     }
     h2, h3 { margin: 0; }
-    h2 { font-size: 18px; letter-spacing: -.01em; }
-    h3 { font-size: 13px; }
+    h2 { font-size: var(--fs-title); letter-spacing: -.01em; }
+    h3 { font-size: var(--fs-sm); font-weight: 600; }
     .eyebrow {
       margin: 0 0 var(--sp-2);
       color: var(--accent);
@@ -137,7 +135,7 @@ export class RavelAiPanel extends LitElement {
     .primary {
       border-color: var(--accent);
       background: var(--accent);
-      color: #fff;
+      color: var(--on-accent);
     }
     dl { margin: var(--sp-3) 0 0; }
     dt {

@@ -74,7 +74,7 @@ Aturan keras:
 | Kriteria | C (`.c`) | C++ (`.cpp`) |
 |---|---|---|
 | Biaya audit | Rendah: satu TU, tanpa template/exception/RTTI | Lebih tinggi: RAII, STL, template harus dibatasi profilnya |
-| Peran ideal | Primitif byte stabil: CRC, hash, histogram, pencarian sederhana | Algoritma kaya struktur: matcher pola, layout graf, pass decompiler,容器 tanpa alokasi per panggilan |
+| Peran ideal | Primitif byte stabil: CRC, hash, histogram, pencarian sederhana | Algoritma kaya struktur: matcher pola, layout graf, pass decompiler, struktur data tanpa alokasi per panggilan |
 | Risiko khas | Pointer arithmetic manual, overflow | Exception melewati ABI (dilarang), alokasi tak terkontrol, UB dari lifetime |
 | Profil wajib | `-std=c11` (atau lebih baru setelah spike), tanpa dependensi eksternal | `-std=c++17` minimum, exceptions & RTTI **dimatikan** di TU kernel, alokasi dibatasi/di-preallocate |
 
@@ -146,6 +146,7 @@ UI, release notes, maupun dokumentasi.
 | NCC-12 | Native AI support | Inference lokal (spike ONNX/GGUF), tokenisasi, embedding — semua spike-gated | NCC-11 |
 | NCC-13 | Performance & fuzz campaigns | Budget per kernel di CI, libFuzzer/AFL++, differential corpus | NCC-02..08 |
 | NCC-14 | Packaging, governance & audit | Linking per OS, SBOM native, ABI semver, review checklist | NCC-01..13 |
+| NCC-15 | GPU & CPU acceleration | SIMD CPU + GPU compute (WGSL utama; CUDA/Vulkan/Metal/DirectCompute spike) dengan fallback CPU wajib | NCC-02..04, NCC-13 |
 
 Detail atomik tiap fase ada di §45 dokumen ini (gaya yang sama dengan
 PLAN-1 §45.1: tugas atomik → artefak bukti → gerbang).
@@ -195,6 +196,7 @@ Ancaman utama yang secara eksplisit dimitigasi rencana ini:
 | Supply-chain native (lib eksternal) | Pin versi + hash, audit lisensi sebelum vendoring (NCC-08 riset), SBOM native di NCC-14 |
 | Python script jahat | Sandbox per-OS (NCC-10), deny-by-default FS/network dari `scripting` policy, audit per run |
 | MCP client memalsukan tier untuk menembus kernel berat | Tier gate tetap di Rust sebelum dispatch; kernel tidak menerima parameter tier |
+| Shader/driver GPU bermasalah (hang, device-loss, hasil berbeda) | Chunking di bawah watchdog, timeout → fallback CPU sebagai error typed; shader hanya dari repo; determinisme lintas backend diuji per kernel (NCC-15) |
 
 ## 7. Aturan eksekusi (sama dengan PLAN-1)
 
@@ -234,6 +236,11 @@ fasenya masing-masing:
    provider-API-only — termasuk asal-usul model dan lisensinya (NCC-12).
 7. Kebijakan linking statis/dinamis per OS dan signing library native
    (NCC-14).
+8. Backend GPU mana saja yang layak didukung (WGSL/WebGPU vs CUDA vs
+   Vulkan compute vs Metal vs DirectCompute vs OpenCL), termasuk lisensi
+   toolchain (mis. CUDA Toolkit) dan ketersediaan driver di CI (NCC-15).
+9. Strategi dispatch SIMD CPU (AVX2/AVX-512/NEON/SVE) dan batas ukurannya
+   terhadap transfer overhead GPU (NCC-15).
 
 ---
 
@@ -421,6 +428,42 @@ Tidak ada klaim "AI native" tanpa bukti pada subfase ini. Urutan riset:
 | 14.04 | Kebijakan ABI semver: versi TU, aturan bump, masa hidup simbol lama, dan proses deprecate yang diuji kompatibilitasnya. |
 | 14.05 | Checklist review PR native: sanitizer log, parity test, bench diff, tabel error/thread-safety terisi, tidak ada alokasi tak terbatas, tidak ada exception/RTTI di TU kernel. |
 
+### NCC-15 — GPU & CPU acceleration (semua bahasa akselerasi langsung)
+
+**Tujuan:** kernel berat dapat berjalan di GPU bila perangkat mendukung,
+dengan **fallback CPU yang selalu ada dan selalu benar**. GPU adalah
+akselerator opsional, tidak pernah syarat. Bahasa dan jalur yang direncanakan:
+
+| Jalur | Bahasa/file asli | Peran | Status keputusan |
+|---|---|---|---|
+| CPU SIMD | intrinsics di `.c`/`.cpp` (AVX2/AVX-512 x86, NEON/SVE ARM) + runtime dispatch | Akselerasi utama di semua mesin modern | Wajib dievaluasi per kernel (NCC-15.02) |
+| WGSL / WebGPU | file `.wgsl` + host Rust (`wgpu`) native (Vulkan/Metal/D3D12 di bawahnya) | Jalur GPU portabel utama: satu shader untuk semua OS | Spike dulu (15.03) |
+| CUDA | file `.cu` (nvcc) | Akselerasi maksimum di GPU NVIDIA (Linux/Windows) | Spike opsional; tidak pernah wajib |
+| Vulkan compute | GLSL/HLSL compute → SPIR-V (toolchain diverifikasi di riset) | Alternatif kontrol penuh di Vulkan | Spike hanya bila WGSL tidak cukup |
+| Metal | `.metal` lewat bridge macOS | Akses penuh GPU Apple | Spike hanya bila WGSL/WebGPU terbukti kurang di macOS |
+| DirectCompute | HLSL compute (Windows) | Akselerasi Windows legacy | Prioritas terakhir; spike hanya dengan justifikasi tertulis |
+| OpenCL | OpenCL C | Portabel lawas | **Research task** — status ekosistemnya diverifikasi dulu; kandidat terlemah |
+
+Hierarki adopsi yang direncanakan: **CPU SIMD → WGSL → (CUDA | Vulkan |
+Metal) hanya dengan bukti**. Setiap backend tambahan harus membayar
+biaya auditnya sendiri (shader adalah kode: di-review, di-fuzz sebisa
+mungkin, dan diuji determinismenya).
+
+| Subfase | Tugas |
+|---|---|
+| 15.01 | Capability probe perangkat: vendor, device, driver, feature/limit compute, dan jalur fallback yang dipilih — dicatat sebagai data, ditampilkan apa adanya di UI (nihil klaim "GPU accelerated" tanpa probe). |
+| 15.02 | Dispatch SIMD CPU: deteksi fitur runtime (CPUID di x86, HWCAP di ARM), fungsi berversi per ISA dengan fallback skalar; hasil semua versi wajib identik pada tes parity. |
+| 15.03 | Spike WGSL: satu kernel nyata (histogram entropi per-window) sebagai compute shader; ukur overhead transfer PCIe/unified-memory vs CPU SIMD pada input kecil–raksasa; tetapkan ambang ukuran di mana GPU menang. |
+| 15.04 | Kernel GPU prioritas hanya setelah 15.03: (a) histogram/entropi massal, (b) pemindaian substring multi-pola (Aho-Corasick paralel), (c) iterasi layout graf. Setiap kernel GPU punya padanan CPU yang menjadi referensi kebenaran. |
+| 15.05 | Spike CUDA `.cu` hanya bila target pengguna nyata membutuhkan NVIDIA (mis. inference lokal NCC-12) — termasuk keputusan lisensi toolchain dan strategi CI tanpa GPU (compile-check saja ditandai jujur sebagai *belum teruji runtime*). |
+| 15.06 | Determinisme lintas backend: reduksi floating-point dilarang untuk hasil yang dibandingkan lintas device; gunakan reduksi integer/fixed-point (mis. histogram) atau terima toleransi tertulis per kernel. |
+| 15.07 | Ketahanan: dispatch di-chunk agar di bawah watchdog driver (mis. batas waktu GPU Windows), timeout = fallback CPU + tercatat di log, bukan crash. Shader crash = proses host selamat (isolasi device-loss ditangani sebagai error typed). |
+
+**Gerbang:** hasil kernel GPU identik dengan referensi CPU pada corpus
+fixture (kecuali toleransi tertulis 15.06); mesin tanpa GPU tetap lulus
+seluruh suite lewat CPU; tidak ada pengukuran "GPU menang" tanpa menyebut
+ukuran input, perangkat, dan driver-nya.
+
 ## 11. Dekomposisi atomik (ringkas)
 
 | Fase | Tugas atomik kunci | Artefak bukti | Gerbang |
@@ -440,6 +483,7 @@ Tidak ada klaim "AI native" tanpa bukti pada subfase ini. Urutan riset:
 | NCC-12 | Riset ONNX/GGUF/tokenizer; disclosure model lokal | Laporan riset per opsi | Tidak ada dependensi inference sebelum keputusan |
 | NCC-13 | Budget CI per kernel; fuzz terjadwal; differential corpus; stress caps | Bench JSON + laporan fuzz | Regresi bench = blocker merge |
 | NCC-14 | Linking per OS; SBOM native; signing; ABI semver; review checklist | SBOM + log verifikasi | Komponen tanpa lisensi terverifikasi tidak rilis |
+| NCC-15 | Probe GPU/CPU · dispatch SIMD · kernel WGSL (histogram/scan/layout) · spike CUDA/Vulkan/Metal/DirectCompute · fallback CPU | Matriks kapabilitas device + bench per backend | Hasil identik lintas backend pada fixture; tanpa GPU terdeteksi tetap jalan di CPU |
 
 ## 12. Kriteria penerimaan dokumen ini
 
@@ -452,6 +496,9 @@ Rencana ini dianggap terlaksana untuk suatu fase hanya bila seluruhnya benar:
 4. ASan/UBSan hijau di CI untuk TU yang disentuh.
 5. Provenance kernel muncul di permukaan yang mengonsumsinya (report/UI/audit).
 6. Tier klaim di roadmap/status sesuai bukti di atas — tidak lebih.
+7. Untuk jalur GPU: hasil identik dengan referensi CPU pada corpus
+   (atau dalam toleransi tertulis), jalur aktual tercatat per hasil,
+   dan mesin tanpa GPU tetap lulus penuh lewat fallback CPU.
 
 ## 13. Hubungan dengan PLAN-1
 
@@ -463,6 +510,74 @@ Rencana ini dianggap terlaksana untuk suatu fase hanya bila seluruhnya benar:
 - Jika spike di NCC-00/01/08/10/12 menghasilkan keputusan yang bertentangan
   dengan ADR-0013/0014 yang ada, ADR baru yang menang dan dokumen ini
   diamandemen pada commit yang sama.
+
+## 14. Arsitektur akselerasi GPU/CPU (detail NCC-15)
+
+### 14.1 Prinsip
+
+1. **CPU adalah kebenaran, GPU adalah akselerator.** Setiap kernel GPU
+   wajib punya padanan CPU (Rust atau C/C++ SIMD) yang menjadi referensi
+   hasil. Bila keduanya tidak tersedia, kernel tidak dibuat.
+2. **Tidak ada GPU, tidak ada masalah.** Seluruh suite dan alur pengguna
+   harus berfungsi penuh di mesin tanpa GPU diskrit (termasuk CI
+   headless). UI menampilkan jalur yang benar-benar dipakai
+   (`cpu-scalar`, `cpu-simd`, `gpu-wgsl`, `gpu-cuda`, …) dari probe,
+   bukan dari tebakan.
+3. **Ukuran menentukan backend.** Overhead transfer dan inisialisasi
+   membuat GPU kalah pada input kecil. Ambang per kernel diukur (15.03)
+   dan ditulis sebagai konstanta bernama dengan asal-usul bench-nya.
+4. **Shader adalah kode native.** File `.wgsl`/`.cu`/`.metal`/HLSL
+   disimpan sebagai file asli di repo, di-review seperti `.cpp`, dan
+   tunduk pada aturan yang sama: batas kerja eksplisit, tanpa akses
+   filesystem/jaringan, hasil hanya lewat buffer output.
+
+### 14.2 Kandidat kernel per backend
+
+| Kernel | CPU SIMD | WGSL | CUDA (spike) | Catatan determinisme |
+|---|---|---|---|---|
+| Histogram/entropi per-window | Ya (NCC-04) | Ya — workgroup reduction integer | Bila 15.05 diadopsi | Histogram integer → deterministik penuh |
+| CRC32/hash massal | Ya | Jarang menang (transfer > manfaat) | Jarang | Diukur dulu; default tetap CPU |
+| Aho-Corasick multi-pattern | Ya (NCC-03) | Ya untuk file besar | Bila perlu | Hasil = himpunan offset; urutan dinormalisasi |
+| BMH/substring tunggal | Ya | Hanya file sangat besar | — | Ambang dari bench 15.03 |
+| Layout/iterasi graf | Terbatas | Ya (iterasi floating-point) | Bila perlu | Toleransi numerik tertulis; seed tetap |
+| Embedding/inference kecil | Bergantung NCC-12 | Bergantung runtime | Bergantung NCC-12 | Di luar kernel RE murni; ikuti gerbang NCC-12 |
+
+### 14.3 Model dispatch
+
+```text
+caller (Rust service)
+   │  buffer + caps + preferensi
+   ▼
+dispatcher (Rust, pemilik keputusan)
+   ├─ ukuran < ambang kernel ──────────────▶ CPU scalar/SIMD (C/C++)
+   ├─ GPU terprobe & ukuran ≥ ambang ──────▶ WGSL (atau CUDA bila teradopsi)
+   │                                            │ gagal/timeout/device-loss
+   │                                            ▼
+   └─ fallback otomatis ──────────────────▶ CPU (+ catatan jalur di hasil)
+```
+
+Keputusan dispatch adalah data yang dapat diaudit: hasil kernel mencatat
+`{kernel, backend, device?, abi_version, input_digest}`.
+
+### 14.4 Batasan keras
+
+- Tidak ada dispatch GPU untuk input di bawah ambang terukur.
+- Satu dispatch dibatasi kerja dan waktu; chunking wajib untuk pekerjaan
+  besar agar tidak melanggar watchdog driver.
+- Shader hanya berasal dari dalam repo (file ter-commit). Tidak ada
+  kompilasi shader dari input pengguna.
+- Backend GPU per-OS yang belum teruji runtime ditandai
+  `NotAssessed` — compile-check CI tidak pernah cukup untuk klaim
+  "berjalan di GPU X".
+
+### 14.5 Kriteria adopsi backend tambahan
+
+Backend di luar WGSL (CUDA, Vulkan compute, Metal, DirectCompute, OpenCL)
+hanya diadopsi bila seluruhnya terpenuhi: (1) ada kebutuhan pengguna/
+performa yang WGSL + CPU SIMD tidak penuhi, tertulis; (2) lisensi
+toolchain terverifikasi dari sumber primer; (3) ada mesin uji nyata
+(bukan hanya compile-check) untuk klaim runtime; (4) biaya CI dan
+packaging tercatat. Jika tidak, backend tetap CPU/WGSL.
 
 ---
 

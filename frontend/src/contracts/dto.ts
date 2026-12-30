@@ -594,6 +594,105 @@ export function isImageBytesWindowDto(
   );
 }
 
+/** One evidence-backed indicator (never a verdict). */
+export interface IndicatorDto {
+  id: string;
+  kind: string;
+  label: string;
+  observation: string;
+  confidence: string;
+  evidence: Array<{ evidence_id: string; locator: string; rationale: string }>;
+  requires_analyst_review: boolean;
+}
+
+/** Bounded static intelligence report for one image. */
+export interface IntelligenceReportDto {
+  image_id: string;
+  indicators: IndicatorDto[];
+  limitations: string[];
+  disclosure: string;
+}
+
+export function isIndicatorDto(value: unknown): value is IndicatorDto {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["kind"] === "string" &&
+    typeof value["label"] === "string" &&
+    typeof value["observation"] === "string" &&
+    typeof value["confidence"] === "string" &&
+    Array.isArray(value["evidence"]) &&
+    value["evidence"].every(
+      (item) =>
+        isRecord(item) &&
+        typeof item["evidence_id"] === "string" &&
+        typeof item["locator"] === "string" &&
+        typeof item["rationale"] === "string",
+    ) &&
+    typeof value["requires_analyst_review"] === "boolean"
+  );
+}
+
+export function isIntelligenceReportDto(
+  value: unknown,
+): value is IntelligenceReportDto {
+  return (
+    isRecord(value) &&
+    typeof value["image_id"] === "string" &&
+    Array.isArray(value["indicators"]) &&
+    value["indicators"].every(isIndicatorDto) &&
+    isStringArray(value["limitations"]) &&
+    typeof value["disclosure"] === "string"
+  );
+}
+
+/** One structural function comparison row. */
+export interface FunctionDiffDto {
+  left_function_id: string | null;
+  right_function_id: string | null;
+  left_entry_rva: string | null;
+  right_entry_rva: string | null;
+  kind: string;
+  similarity: string;
+  changes: string[];
+}
+
+/** Structural diff report between two image snapshots. */
+export interface DiffReportDto {
+  left_image_id: string;
+  right_image_id: string;
+  functions: FunctionDiffDto[];
+  truncated: boolean;
+  algorithm: string;
+}
+
+export function isFunctionDiffDto(value: unknown): value is FunctionDiffDto {
+  const optionalString = (item: unknown): boolean =>
+    item === null || typeof item === "string";
+  return (
+    isRecord(value) &&
+    optionalString(value["left_function_id"]) &&
+    optionalString(value["right_function_id"]) &&
+    optionalString(value["left_entry_rva"]) &&
+    optionalString(value["right_entry_rva"]) &&
+    typeof value["kind"] === "string" &&
+    typeof value["similarity"] === "string" &&
+    isStringArray(value["changes"])
+  );
+}
+
+export function isDiffReportDto(value: unknown): value is DiffReportDto {
+  return (
+    isRecord(value) &&
+    typeof value["left_image_id"] === "string" &&
+    typeof value["right_image_id"] === "string" &&
+    Array.isArray(value["functions"]) &&
+    value["functions"].every(isFunctionDiffDto) &&
+    typeof value["truncated"] === "boolean" &&
+    typeof value["algorithm"] === "string"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

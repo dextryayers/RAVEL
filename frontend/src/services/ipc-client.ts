@@ -8,7 +8,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   isCaseBundlePreviewDto,
+  isDiffReportDto,
   isDisassemblyDto,
+  isIntelligenceReportDto,
   isImageDetailDto,
   isImageBytesWindowDto,
   isImageSummaryList,
@@ -23,7 +25,9 @@ import {
   type ApiError,
   type CaseBundlePreviewDto,
   type CaseBundlePreviewRequest,
+  type DiffReportDto,
   type DisassemblyDto,
+  type IntelligenceReportDto,
   type ImageDetailDto,
   type ImageBytesWindowDto,
   type ImageBytesWindowRequest,
@@ -280,6 +284,20 @@ export class IpcClient {
       "image_bytes_window",
       { request },
       isImageBytesWindowDto,
+    );
+  }
+
+  /** Bounded static intelligence scan over one image's real facts. */
+  imageIntelligence(imageId: string): Promise<IntelligenceReportDto> {
+    return this.call("image_intelligence", { imageId }, isIntelligenceReportDto);
+  }
+
+  /** Structural diff between two images' candidate functions. */
+  imageDiff(leftImageId: string, rightImageId: string): Promise<DiffReportDto> {
+    return this.call(
+      "image_diff",
+      { leftImageId, rightImageId },
+      isDiffReportDto,
     );
   }
 

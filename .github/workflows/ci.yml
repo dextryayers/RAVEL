@@ -64,6 +64,9 @@ jobs:
       - name: Crate boundary architecture check
         run: python3 scripts/check_boundaries.py
 
+      - name: Python MCP client tests (stdlib unit suite)
+        run: python3 -m unittest discover -s python
+
       - name: cargo-deny (advisories, licences, bans, sources)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

@@ -33,6 +33,21 @@ int32_t ravel_probe_fnv1a32(const uint8_t* data, uint64_t len, uint32_t* out);
 int32_t ravel_probe_entropy_milli(const uint8_t* data, uint64_t len, uint32_t* out);
 /* Implemented in ravel_crc32.c (pure C TU). */
 int32_t ravel_probe_crc32(const uint8_t* data, uint64_t len, uint32_t* out);
+/* Implemented in ravel_checksums.c (pure C TU, stateless). */
+int32_t ravel_probe_adler32(const uint8_t* data, uint64_t len, uint32_t* out);
+int32_t ravel_probe_fnv1a64(const uint8_t* data, uint64_t len, uint64_t* out);
+int32_t ravel_probe_byte_histogram(const uint8_t* data, uint64_t len,
+                                   uint64_t* out_counts /* 256 entries */);
+/* Implemented in ravel_strings.c (pure C TU, stateless).
+ * out_pairs receives interleaved (offset, length) u64 pairs, at most
+ * out_cap of them; *out_truncated is 1 when more runs existed.
+ * Returns -5 for invalid arguments (min_len == 0 or out_cap == 0). */
+int32_t ravel_probe_ascii_strings(const uint8_t* data, uint64_t len, uint64_t min_len,
+                                  uint64_t* out_pairs, uint64_t out_cap,
+                                  uint64_t* out_written, int32_t* out_truncated);
+int32_t ravel_probe_utf16le_strings(const uint8_t* data, uint64_t len, uint64_t min_len,
+                                    uint64_t* out_pairs, uint64_t out_cap,
+                                    uint64_t* out_written, int32_t* out_truncated);
 int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
                                    const uint8_t* needle, uint64_t needle_len,
                                    uint64_t* out);

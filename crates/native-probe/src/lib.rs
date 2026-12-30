@@ -178,6 +178,7 @@ extern "C" {
         out_count: *mut u32,
     ) -> i32;
     fn ravel_debug_detach(pid: i32, resume: i32) -> i32;
+    fn ravel_probe_has_avx2() -> u32;
     fn ravel_probe_find_substring(
         haystack: *const u8,
         hay_len: u64,
@@ -874,6 +875,48 @@ pub fn probe_debug_detach(pid: i32, resume: bool) -> Result<(), ProbeError> {
     Err(ProbeError::Native(-60))
 }
 
+/// Runtime AVX2 availability as probed by the native TU (0 on non-x86_64
+/// GCC/Clang builds and on hosts without AVX2).
+pub fn probe_has_avx2() -> bool {
+    // SAFETY: plain value-out runtime check, no pointers.
+    (unsafe { ravel_probe_has_avx2() }) != 0
+}
+
+/// One acceleration backend's honest availability (PLAN-C-CPP NCC-15.01).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccelerationBackend {
+    /// Stable backend identifier.
+    pub name: &'static str,
+    /// Whether this backend can be used on this host today.
+    pub available: bool,
+    /// Static, factual detail (reason when unavailable).
+    pub detail: &'static str,
+}
+
+/// Probe acceleration backends without ever claiming unadopted paths.
+/// CPU SIMD availability comes from the native runtime dispatch itself;
+/// GPU paths report unavailable with the recorded reason until their
+/// spikes pass (ADR-0019).
+pub fn probe_acceleration_backends() -> Vec<AccelerationBackend> {
+    vec![
+        AccelerationBackend {
+            name: "cpu-simd-avx2",
+            available: probe_has_avx2(),
+            detail: "runtime CPUID dispatch inside find_substring; scalar BMH fallback",
+        },
+        AccelerationBackend {
+            name: "gpu-wgsl-webgpu",
+            available: false,
+            detail: "wgpu latest MSRV 1.87 exceeds workspace MSRV 1.85; deferred (ADR-0019)",
+        },
+        AccelerationBackend {
+            name: "gpu-cuda",
+            available: false,
+            detail: "not adopted; no CUDA toolchain or device probed (ADR-0019)",
+        },
+    ]
+}
+
 /// Opaque native context (PHASE-04.02 handle façade pattern).
 #[repr(C)]
 struct ProbeContextRaw {
@@ -1384,6 +1427,40 @@ mod tests {
         assert_eq!(
             probe_entropy_windows(b"abcd", 4, 4, 0),
             Err(ProbeError::InvalidArgument)
+        );
+    }
+
+    #[test]
+    fn acceleration_backends_report_honest_availability() {
+        let backends = probe_acceleration_backends();
+        let simd = backends
+            .iter()
+            .find(|backend| backend.name == "cpu-simd-avx2")
+            .expect("cpu-simd backend entry");
+        // Availability must agree with the native runtime dispatch probe.
+        assert_eq!(simd.available, probe_has_avx2());
+        let wgsl = backends
+            .iter()
+            .find(|backend| backend.name == "gpu-wgsl-webgpu")
+            .expect("wgsl backend entry");
+        assert!(!wgsl.available, "wgpu not adopted yet: {}", wgsl.detail);
+        assert!(wgsl.detail.contains("MSRV"), "detail: {}", wgsl.detail);
+        let cuda = backends
+            .iter()
+            .find(|backend| backend.name == "gpu-cuda")
+            .expect("cuda backend entry");
+        assert!(!cuda.available);
+    }
+
+    #[test]
+    fn simd_dispatched_find_matches_scalar_semantics() {
+        // Whatever path (AVX2 or scalar) the runtime dispatch picks, the
+        // public result must be identical to the scalar reference.
+        let haystack = b"0123456789 ravel ravel ravel tail";
+        assert_eq!(probe_find_substring(haystack, b"ravel"), Ok(Some(11)));
+        assert_eq!(
+            probe_find_substring_all(haystack, b"ravel", 16),
+            Ok((vec![11, 17, 23], false))
         );
     }
 

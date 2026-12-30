@@ -82,6 +82,9 @@ const ICON_ARCHIVE = svgIcon(
 const ICON_SEAL = svgIcon(
   '<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.5 2.5 4.9-5.1"/>',
 );
+const ICON_GEAR = svgIcon(
+  '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+);
 
 interface FocusFormDetail {
   mode: "create" | "open";
@@ -196,6 +199,56 @@ export class RavelApp extends LitElement {
     }
     .rail-spacer {
       flex: 1;
+    }
+    .splitter-v,
+    .splitter-h {
+      position: relative;
+      flex: none;
+      touch-action: none;
+      z-index: 3;
+    }
+    .splitter-v {
+      width: 7px;
+      margin: 0 -3px;
+      cursor: col-resize;
+    }
+    .splitter-h {
+      height: 7px;
+      margin: -3px 0;
+      cursor: row-resize;
+    }
+    .splitter-v::after,
+    .splitter-h::after {
+      content: "";
+      position: absolute;
+      background: var(--border-strong);
+      opacity: 0;
+      transition:
+        opacity var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    .splitter-v::after {
+      top: 0;
+      bottom: 0;
+      left: 3px;
+      width: 1px;
+    }
+    .splitter-h::after {
+      left: 0;
+      right: 0;
+      top: 3px;
+      height: 1px;
+    }
+    .splitter-v:hover::after,
+    .splitter-h:hover::after,
+    .splitter-v:focus-visible::after,
+    .splitter-h:focus-visible::after {
+      opacity: 1;
+      background: var(--accent);
+    }
+    .splitter-v:focus-visible,
+    .splitter-h:focus-visible {
+      outline: none;
     }
     .left {
       width: var(--left-w);
@@ -343,6 +396,81 @@ export class RavelApp extends LitElement {
     if (this.layoutSaveTimer !== undefined) {
       window.clearTimeout(this.layoutSaveTimer);
     }
+  }
+
+  private resizeDrag: {
+    kind: "left" | "right" | "bottom";
+    startX: number;
+    startY: number;
+    left: number;
+    right: number;
+    bottom: number;
+  } | null = null;
+
+  private beginResize(
+    kind: "left" | "right" | "bottom",
+    event: PointerEvent,
+  ): void {
+    const el = event.currentTarget as HTMLElement;
+    el.setPointerCapture(event.pointerId);
+    this.resizeDrag = {
+      kind,
+      startX: event.clientX,
+      startY: event.clientY,
+      left: this.workspaceState.leftWidth,
+      right: this.workspaceState.rightWidth,
+      bottom: this.workspaceState.bottomHeight,
+    };
+    event.preventDefault();
+  }
+
+  private onResizeMove = (event: PointerEvent): void => {
+    const drag = this.resizeDrag;
+    if (drag === null) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (drag.kind === "left") {
+      workspaceStore.setPanelWidths(drag.left + dx, drag.right);
+    } else if (drag.kind === "right") {
+      workspaceStore.setPanelWidths(drag.left, drag.right - dx);
+    } else {
+      workspaceStore.setBottomHeight(drag.bottom - dy);
+    }
+  };
+
+  private onResizeEnd = (event: PointerEvent): void => {
+    const el = event.currentTarget as HTMLElement;
+    try {
+      el.releasePointerCapture(event.pointerId);
+    } catch {
+      // Capture may already be released; ending the drag is enough.
+    }
+    this.resizeDrag = null;
+  };
+
+  private onSplitterKey(
+    kind: "left" | "right" | "bottom",
+    event: KeyboardEvent,
+  ): void {
+    const step = event.shiftKey ? 24 : 8;
+    const ws = this.workspaceState;
+    let handled = true;
+    if (kind === "left" && event.key === "ArrowRight") {
+      workspaceStore.setPanelWidths(ws.leftWidth + step, ws.rightWidth);
+    } else if (kind === "left" && event.key === "ArrowLeft") {
+      workspaceStore.setPanelWidths(ws.leftWidth - step, ws.rightWidth);
+    } else if (kind === "right" && event.key === "ArrowRight") {
+      workspaceStore.setPanelWidths(ws.leftWidth, ws.rightWidth - step);
+    } else if (kind === "right" && event.key === "ArrowLeft") {
+      workspaceStore.setPanelWidths(ws.leftWidth, ws.rightWidth + step);
+    } else if (kind === "bottom" && event.key === "ArrowUp") {
+      workspaceStore.setBottomHeight(ws.bottomHeight + step);
+    } else if (kind === "bottom" && event.key === "ArrowDown") {
+      workspaceStore.setBottomHeight(ws.bottomHeight - step);
+    } else {
+      handled = false;
+    }
+    if (handled) event.preventDefault();
   }
 
   private toggleExplorer(): void {
@@ -608,17 +736,70 @@ export class RavelApp extends LitElement {
             title="Console"
             @click=${this.toggleConsole}
           >${ICON_TERMINAL}</button>
+          <span class="rail-sep" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.activeView === "settings" ? "active-view" : ""}"
+            aria-label="Open settings"
+            title="Settings"
+            @click=${() => workspaceStore.openView("settings")}
+          >${ICON_GEAR}</button>
         </div>
+        ${this.workspaceState.explorerOpen
+          ? html`<div
+              class="splitter-v"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize explorer panel"
+              aria-valuetext=${`${this.workspaceState.leftWidth} pixels`}
+              tabindex="0"
+              @pointerdown=${(e: PointerEvent) => this.beginResize("left", e)}
+              @pointermove=${this.onResizeMove}
+              @pointerup=${this.onResizeEnd}
+              @pointercancel=${this.onResizeEnd}
+              @keydown=${(e: KeyboardEvent) => this.onSplitterKey("left", e)}
+            ></div>`
+          : ""}
         ${this.workspaceState.explorerOpen
           ? html`<div class="left"><ravel-project-panel></ravel-project-panel></div>`
           : ""}
         <div class="centre"><ravel-workspace-view></ravel-workspace-view></div>
         ${this.workspaceState.inspectorOpen
+          ? html`<div
+              class="splitter-v"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize inspector panel"
+              aria-valuetext=${`${this.workspaceState.rightWidth} pixels`}
+              tabindex="0"
+              @pointerdown=${(e: PointerEvent) => this.beginResize("right", e)}
+              @pointermove=${this.onResizeMove}
+              @pointerup=${this.onResizeEnd}
+              @pointercancel=${this.onResizeEnd}
+              @keydown=${(e: KeyboardEvent) => this.onSplitterKey("right", e)}
+            ></div>`
+          : ""}
+        ${this.workspaceState.inspectorOpen
           ? html`<div class="right"><ravel-settings-panel></ravel-settings-panel></div>`
           : ""}
       </div>
       ${this.workspaceState.consoleOpen
-        ? html`<div class="bottom"><ravel-console-panel></ravel-console-panel></div>`
+        ? html`<div
+            class="splitter-h"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize console panel"
+            aria-valuetext=${`${this.workspaceState.bottomHeight} pixels`}
+            tabindex="0"
+            @pointerdown=${(e: PointerEvent) => this.beginResize("bottom", e)}
+            @pointermove=${this.onResizeMove}
+            @pointerup=${this.onResizeEnd}
+            @pointercancel=${this.onResizeEnd}
+            @keydown=${(e: KeyboardEvent) => this.onSplitterKey("bottom", e)}
+          ></div>`
+        : ""}
+      ${this.workspaceState.consoleOpen
+        ? html`<div class="bottom" style=${`height:${this.workspaceState.bottomHeight}px`}><ravel-console-panel></ravel-console-panel></div>`
         : ""}
       <ravel-command-palette></ravel-command-palette>
       <dialog id="help" aria-label="Keyboard shortcuts">
@@ -639,6 +820,10 @@ export class RavelApp extends LitElement {
           <tr>
             <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>1–4</kbd></td>
             <td>Open assembly, pseudocode, hex, or graph</td>
+          </tr>
+          <tr>
+            <td><kbd>Arrows</kbd> on a focused divider</td>
+            <td>Resize the adjacent panel (Shift for larger steps)</td>
           </tr>
           <tr>
             <td><kbd>Esc</kbd></td>

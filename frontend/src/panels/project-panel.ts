@@ -57,6 +57,18 @@ export class RavelProjectPanel extends LitElement {
       padding: var(--sp-3);
       border-bottom: 1px solid var(--border);
     }
+    .binaries-zone {
+      border-bottom: 1px solid var(--border-strong);
+      background: var(--bg-2);
+      box-shadow: inset 0 1px 0 var(--border-strong);
+    }
+    .zone-title {
+      padding: var(--sp-3) var(--sp-3) 0;
+      color: var(--text-3);
+      font: 700 var(--fs-xs) var(--font-mono);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
     h3 {
       margin: 0 0 var(--sp-2);
       font-size: var(--fs-sm);
@@ -470,6 +482,7 @@ export class RavelProjectPanel extends LitElement {
           uiStore.log("binary.import", "info", note);
         }
       }
+      workspaceStore.openView("assembly");
     } else {
       this.formError = result.error;
       uiStore.log("binary.import", "error", result.error.message);
@@ -482,6 +495,9 @@ export class RavelProjectPanel extends LitElement {
     this.busy = true;
     const result = await projectStore.selectImage(next);
     this.busy = false;
+    if (result.ok && next !== null) {
+      workspaceStore.openView("assembly");
+    }
     if (!result.ok) {
       this.formError = result.error;
       uiStore.log("image.select", "error", result.error.message);
@@ -767,8 +783,7 @@ export class RavelProjectPanel extends LitElement {
               </button>
             </div>`}
       </section>
-      ${this.errorBox()} ${this.currentProjectCard()} ${this.importSection()}
-      ${this.imagesSection()} ${this.analysisExplorerSection()}
+      ${this.errorBox()} ${this.currentProjectCard()}
       <section aria-label="Create project">
         <h3>Create project</h3>
         <p class="hint">
@@ -849,6 +864,11 @@ export class RavelProjectPanel extends LitElement {
           </div>
         </form>
       </section>
+      <div class="binaries-zone">
+        <div class="zone-title">Binaries in this project</div>
+        ${this.importSection()} ${this.imagesSection()}
+      </div>
+      ${this.analysisExplorerSection()}
     `;
   }
 }

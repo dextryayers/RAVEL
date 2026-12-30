@@ -910,10 +910,12 @@ export class RavelProjectPanel extends LitElement {
           </div>
         </form>
       </section>
-      <div class="binaries-zone">
-        <div class="zone-title">Binaries in this project</div>
-        ${this.importSection()} ${this.imagesSection()}
-      </div>
+      ${this.projectState.project !== null
+        ? html`<div class="binaries-zone">
+            <div class="zone-title">Binaries in this project</div>
+            ${this.importSection()} ${this.imagesSection()}
+          </div>`
+        : ""}
       ${this.analysisExplorerSection()}
     `;
   }

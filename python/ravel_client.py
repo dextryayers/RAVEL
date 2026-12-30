@@ -1,0 +1,230 @@
+"""RAVEL MCP client for Python automation (PLAN-C-CPP NCC-10/11).
+
+Stdlib-only synchronous JSON-RPC client speaking line-delimited MCP to a
+ravel-mcp subprocess (the ADR-0017 sidecar decision). Every call goes
+through the same Rust service facade as the UI and MCP clients: this
+library enforces no policy of its own beyond request shaping, because
+tier/consent/audit decisions belong to the server.
+
+Usage:
+    client = RavelMcpClient.connect("/path/to/ravel-mcp")
+    images = client.list_images()
+    detail = client.image_detail(images[0]["id"])
+    client.close()
+"""
+
+import json
+import subprocess
+
+PROTOCOL_VERSION = "2025-06-18"
+CLIENT_NAME = "ravel-python"
+CLIENT_VERSION = "0.1.0"
+
+EXPECTED_TOOLS = frozenset(
+    {
+        "project.current",
+        "project.list_images",
+        "image.detail",
+        "image.bytes_window",
+        "image.disassemble",
+        "project.import_binary",
+        "binary.diff",
+        "binary.indicators",
+    }
+)
+
+MAX_BYTES_WINDOW = 4096
+
+
+class McpError(Exception):
+    """A JSON-RPC error returned by the RAVEL MCP server."""
+
+    def __init__(self, code, message, data=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.data = data
+
+
+class SubprocessTransport:
+    """Line transport over a ravel-mcp subprocess (stdout is protocol-only)."""
+
+    def __init__(self, binary_path):
+        self._proc = subprocess.Popen(
+            [binary_path],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+
+    def send_line(self, line):
+        self._proc.stdin.write(line + "\n")
+        self._proc.stdin.flush()
+
+    def recv_line(self):
+        line = self._proc.stdout.readline()
+        if line == "":
+            return None
+        return line.rstrip("\n")
+
+    def close(self):
+        try:
+            if self._proc.stdin:
+                self._proc.stdin.close()
+            self._proc.wait(timeout=5)
+            if self._proc.stdout:
+                self._proc.stdout.close()
+        except Exception:
+            self._proc.kill()
+
+
+class RavelMcpClient:
+    """Synchronous MCP client over a line transport."""
+
+    def __init__(self, transport):
+        self._transport = transport
+        self._next_id = 1
+        self._initialized = False
+        self.events = []
+
+    @classmethod
+    def connect(cls, binary_path):
+        client = cls(SubprocessTransport(binary_path))
+        client.initialize()
+        return client
+
+    @property
+    def initialized(self):
+        return self._initialized
+
+    def initialize(self, protocol_version=PROTOCOL_VERSION):
+        if self._initialized:
+            raise RuntimeError("client is already initialized")
+        self.request(
+            "initialize",
+            {
+                "protocolVersion": protocol_version,
+                "capabilities": {},
+                "clientInfo": {"name": CLIENT_NAME, "version": CLIENT_VERSION},
+            },
+            _skip_init_guard=True,
+        )
+        self.notify("notifications/initialized", {})
+        self._initialized = True
+
+    def _send(self, payload):
+        self._transport.send_line(json.dumps(payload))
+
+    def request(self, method, params=None, _skip_init_guard=False):
+        if not _skip_init_guard and not self._initialized:
+            raise RuntimeError("call initialize() before sending requests")
+        request_id = self._next_id
+        self._next_id += 1
+        frame = {"jsonrpc": "2.0", "id": request_id, "method": method}
+        if params is not None:
+            frame["params"] = params
+        self._send(frame)
+        while True:
+            line = self._transport.recv_line()
+            if line is None:
+                raise McpError(-32000, "RAVEL MCP transport closed")
+            if not line.strip():
+                continue
+            message = json.loads(line)
+            if message.get("id") != request_id:
+                # Notifications / out-of-order frames are retained, not
+                # mistaken for this request's result.
+                self.events.append(message)
+                continue
+            if "error" in message and message["error"] is not None:
+                error = message["error"]
+                raise McpError(
+                    error.get("code", -32000),
+                    error.get("message", "unknown MCP error"),
+                    error.get("data"),
+                )
+            return message.get("result")
+
+    def notify(self, method, params=None):
+        frame = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            frame["params"] = params
+        self._send(frame)
+
+    def close(self):
+        self._transport.close()
+
+    # -- generic MCP surfaces -------------------------------------------------
+
+    def list_tools(self):
+        return self.request("tools/list", {})
+
+    def list_resources(self):
+        return self.request("resources/list", {})
+
+    def read_resource(self, uri):
+        return self.request("resources/read", {"uri": uri})
+
+    def list_prompts(self):
+        return self.request("prompts/list", {})
+
+    def get_prompt(self, name, arguments=None):
+        return self.request(
+            "prompts/get", {"name": name, "arguments": arguments or {}}
+        )
+
+    def call_tool(self, name, arguments=None):
+        return self.request(
+            "tools/call", {"name": name, "arguments": arguments or {}}
+        )
+
+    def call_tool_json(self, name, arguments=None):
+        """Call a tool and unwrap its first JSON content item."""
+        result = self.call_tool(name, arguments)
+        content = (result or {}).get("content") or []
+        for item in content:
+            if item.get("type") == "json":
+                return item.get("data")
+        raise McpError(-32002, f"tool {name} returned no JSON content", result)
+
+    # -- domain helpers (one per registered tool, see EXPECTED_TOOLS) ---------
+
+    def current_project(self):
+        return self.call_tool_json("project.current")
+
+    def list_images(self):
+        return self.call_tool_json("project.list_images")
+
+    def image_detail(self, image_id):
+        return self.call_tool_json("image.detail", {"image_id": image_id})
+
+    def image_bytes_window(self, image_id, rva, length):
+        if not image_id or not rva:
+            raise ValueError("image_id and rva are required")
+        if not isinstance(length, int) or length < 1 or length > MAX_BYTES_WINDOW:
+            raise ValueError(f"length must be 1..={MAX_BYTES_WINDOW}")
+        return self.call_tool_json(
+            "image.bytes_window",
+            {"image_id": image_id, "rva": rva, "length": length},
+        )
+
+    def disassemble(self, image_id, mode="recursive", thumb=False):
+        return self.call_tool_json(
+            "image.disassemble",
+            {"image_id": image_id, "mode": mode, "thumb": thumb},
+        )
+
+    def import_binary(self, path, raw_base=None, raw_arch=None):
+        arguments = {"path": path}
+        if raw_base is not None:
+            arguments["raw_base"] = raw_base
+        if raw_arch is not None:
+            arguments["raw_arch"] = raw_arch
+        return self.call_tool_json("project.import_binary", arguments)
+
+    def diff(self, left, right):
+        return self.call_tool_json("binary.diff", {"left": left, "right": right})
+
+    def indicators(self, intelligence_input):
+        return self.call_tool_json("binary.indicators", {"input": intelligence_input})

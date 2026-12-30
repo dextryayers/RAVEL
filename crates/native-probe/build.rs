@@ -2,24 +2,52 @@
 //! `native/ravel_probe.cpp` (C++ kernels) and `native/ravel_crc32.c`
 //! (pure-C kernel), both behind a plain C ABI. Sources live on disk so they
 //! can be audited, fuzzed, and compiled standalone like production native
-//! code (ADR-0013); nothing native is embedded as a Rust string anymore.
+//! code (ADR-0013, PLAN-C-CPP NCC-00); nothing native is embedded as a
+//! Rust string anymore.
+//!
+//! Mandatory profiles (NCC-00.02):
+//! - C: C11, warnings as errors.
+//! - C++: C++17, warnings as errors, exceptions and RTTI disabled,
+//!   default symbol visibility hidden (only symbols reached by the Rust
+//!   static link remain linkable; nothing extra is exported dynamically).
+
+use std::env;
+
+fn target_is_windows() -> bool {
+    env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows")
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=native/ravel_probe.cpp");
     println!("cargo:rerun-if-changed=native/ravel_crc32.c");
     println!("cargo:rerun-if-changed=native/ravel_probe.h");
 
-    cc::Build::new()
-        .cpp(true)
+    let mut cpp = cc::Build::new();
+    cpp.cpp(true)
         .std("c++17")
         .warnings(true)
         .include("native")
-        .file("native/ravel_probe.cpp")
-        .compile("ravel_probe");
+        .file("native/ravel_probe.cpp");
+    if target_is_windows() {
+        cpp.flag("/WX").flag("/W4").flag("/EHs-c-").flag("/GR-");
+    } else {
+        cpp.flag_if_supported("-Werror")
+            .flag_if_supported("-fno-exceptions")
+            .flag_if_supported("-fno-rtti")
+            .flag_if_supported("-fvisibility=hidden");
+    }
+    cpp.compile("ravel_probe");
 
-    cc::Build::new()
+    let mut c = cc::Build::new();
+    c.std("c11")
         .warnings(true)
         .include("native")
-        .file("native/ravel_crc32.c")
-        .compile("ravel_crc32");
+        .file("native/ravel_crc32.c");
+    if target_is_windows() {
+        c.flag("/WX").flag("/W4");
+    } else {
+        c.flag_if_supported("-Werror")
+            .flag_if_supported("-fvisibility=hidden");
+    }
+    c.compile("ravel_crc32");
 }

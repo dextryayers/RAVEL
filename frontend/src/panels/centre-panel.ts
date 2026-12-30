@@ -118,7 +118,7 @@ export class RavelCentrePanel extends LitElement {
       font-weight: 600;
     }
     button.primary:hover:not(:disabled) {
-      filter: brightness(1.08);
+      background: var(--accent-strong);
     }
     .skeleton {
       height: 14px;

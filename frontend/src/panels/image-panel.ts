@@ -135,7 +135,7 @@ export class RavelImagePanel extends LitElement {
       color: var(--text-3);
       font-size: var(--fs-sm);
       padding: var(--sp-3);
-      border: 1px dashed var(--border);
+      border: 1px solid var(--border);
       border-radius: var(--r-panel);
     }
     .badge {

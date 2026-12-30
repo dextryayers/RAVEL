@@ -114,6 +114,14 @@ isolation/reuse/packaging), with domain helpers for all 8 tools, a
 matching parity table (`docs/architecture/mcp-python-parity.md`), tests
 in CI, and a live smoke proven against the real `ravel-mcp` binary
 (initialize + exact tool registry + spec `inputSchema` 4096 cap);
+**NCC-12/13** native AI inference researched and deferred (ADR-0018:
+ONNX Runtime and llama.cpp licences verified MIT upstream, but no named
+task/model provenance/eval evidence yet — provider adapters stay the AI
+path); seeded fuzz-smoke over all native kernels added (200 cases,
+invariants verified against the input bytes), release-profile kernel
+baseline recorded with honest per-kernel verdicts (pattern search and
+dominators are clear native wins; simple byte loops are parity-or-slower
+in release and stay in Rust), and a native bench smoke step added to CI;
 and a first-party Linux ptrace helper (`ravel_debug_linux.cpp`: attach,
 16-register read, detach) behind the consent-gated Rust wrapper — proven
 against a real child process standalone and in the 28-test probe suite

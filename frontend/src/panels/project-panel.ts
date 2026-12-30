@@ -123,7 +123,7 @@ export class RavelProjectPanel extends LitElement {
     button.primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: #0b0e14;
+      color: var(--on-accent);
       font-weight: 600;
     }
     button.primary:hover:not(:disabled) {

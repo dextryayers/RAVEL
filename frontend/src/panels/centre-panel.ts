@@ -37,14 +37,12 @@ export class RavelCentrePanel extends LitElement {
       overflow-y: auto;
     }
     .wrap {
-      max-width: 720px;
-      margin: 0 auto;
-      padding: var(--sp-8) var(--sp-6);
+      padding: var(--sp-3);
       width: 100%;
     }
     h1 {
       margin: 0 0 var(--sp-2);
-      font-size: 20px;
+      font-size: var(--fs-title);
       font-weight: 650;
       letter-spacing: -0.01em;
     }
@@ -116,7 +114,7 @@ export class RavelCentrePanel extends LitElement {
     button.primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: #0b0e14;
+      color: var(--on-accent);
       font-weight: 600;
     }
     button.primary:hover:not(:disabled) {

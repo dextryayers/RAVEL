@@ -53,14 +53,12 @@ export class RavelImagePanel extends LitElement {
       overflow-y: auto;
     }
     .wrap {
-      max-width: 880px;
-      margin: 0 auto;
-      padding: var(--sp-6);
+      padding: var(--sp-3);
       width: 100%;
     }
     h1 {
       margin: 0;
-      font-size: 20px;
+      font-size: var(--fs-title);
       font-weight: 650;
       overflow-wrap: anywhere;
     }
@@ -191,7 +189,7 @@ export class RavelImagePanel extends LitElement {
     .controls button.primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: #0b0e14;
+      color: var(--on-accent);
       font-weight: 600;
     }
     .controls button[aria-pressed="true"] {
@@ -200,7 +198,7 @@ export class RavelImagePanel extends LitElement {
       font-weight: 600;
     }
     .controls button.primary[aria-pressed="true"] {
-      color: #0b0e14;
+      color: var(--on-accent);
     }
     .check {
       display: inline-flex;

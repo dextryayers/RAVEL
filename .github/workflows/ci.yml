@@ -68,6 +68,9 @@ jobs:
       - name: Crate boundary architecture check
         run: python3 scripts/check_boundaries.py
 
+      - name: Native SBOM completeness check
+        run: python3 scripts/check_native_sbom.py
+
       - name: Python MCP client tests (stdlib unit suite)
         run: python3 -m unittest discover -s python
 

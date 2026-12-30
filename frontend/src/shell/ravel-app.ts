@@ -1,5 +1,5 @@
 /**
- * `ravel-app` — application shell frame (PLAN §15/§33, App. I.2).
+ * `ravel-app` - application shell frame (PLAN §15/§33, App. I.2).
  *
  * Owns the fixed PHASE-01 layout (topbar / project / centre / settings /
  * console) that PHASE-06 replaces with Dockview behind this same host
@@ -9,7 +9,7 @@
  *    theme/density/bottom-panel changes back (debounced, real IPC),
  *  - keyboard shortcuts that are actually implemented (App. I.3 subset):
  *    Ctrl/Cmd+Shift+O focus open-project, "?" help, Esc closes help.
- * Corrupt stored layout degrades to defaults with a log line (§31) —
+ * Corrupt stored layout degrades to defaults with a log line (§31) -
  * analyst data in the DB is never touched by layout handling.
  */
 
@@ -398,7 +398,7 @@ export class RavelApp extends LitElement {
       uiStore.log(
         "workspace.layout.load",
         "error",
-        "stored layout is not valid JSON — keeping defaults",
+        "stored layout is not valid JSON: keeping defaults",
       );
       return;
     }
@@ -406,7 +406,7 @@ export class RavelApp extends LitElement {
       uiStore.log(
         "workspace.layout.load",
         "error",
-        "stored layout is not an object — keeping defaults",
+        "stored layout is not an object: keeping defaults",
       );
       return;
     }

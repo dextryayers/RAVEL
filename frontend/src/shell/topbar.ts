@@ -1,5 +1,5 @@
 /**
- * `ravel-topbar` — application title bar.
+ * `ravel-topbar` - application title bar.
  *
  * Brand mark (app logo), centred command palette trigger, real
  * backend/project status derived from store state, and panel toggles.

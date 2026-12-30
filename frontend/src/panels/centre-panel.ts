@@ -1,5 +1,5 @@
 /**
- * `ravel-centre-panel` — dashboard and centre workspace host.
+ * `ravel-centre-panel` - dashboard and centre workspace host.
  *
  * Renders the states reachable from store state only: connecting,
  * backend unreachable, connected with no project, project overview,

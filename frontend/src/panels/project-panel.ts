@@ -171,27 +171,12 @@ export class RavelProjectPanel extends LitElement {
       font-variant-numeric: tabular-nums;
     }
     .status-line {
-      display: flex;
-      align-items: center;
-      gap: var(--sp-2);
       font-size: var(--fs-sm);
       color: var(--text-2);
     }
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--text-3);
-      flex: none;
-    }
-    .dot.ok {
-      background: var(--ok);
-    }
-    .dot.err {
-      background: var(--err);
-    }
-    .dot.warn {
-      background: var(--warn);
+    .status-line.error {
+      color: var(--err);
+      font-weight: 600;
     }
     details.raw {
       margin-top: var(--sp-3);
@@ -300,10 +285,8 @@ export class RavelProjectPanel extends LitElement {
       transition:
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
-        color var(--dur-fast) var(--ease-out),
-        transform var(--dur-fast) var(--ease-out);
+        color var(--dur-fast) var(--ease-out);
     }
-    button:active:not(:disabled) { transform: scale(0.985); }
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
     select,
     textarea {
@@ -521,18 +504,12 @@ export class RavelProjectPanel extends LitElement {
   private statusLine(): TemplateResult {
     const s = this.projectState;
     if (s.status === "connected") {
-      return html`<div class="status-line">
-        <span class="dot ok" aria-hidden="true"></span>Backend connected
-      </div>`;
+      return html``;
     }
     if (s.status === "connecting") {
-      return html`<div class="status-line" role="status">
-        <span class="dot warn" aria-hidden="true"></span>Contacting backend…
-      </div>`;
+      return html`<div class="status-line" role="status">Contacting backend</div>`;
     }
-    return html`<div class="status-line">
-      <span class="dot err" aria-hidden="true"></span>Backend unreachable
-    </div>`;
+    return html`<div class="status-line error" role="alert">Backend unreachable</div>`;
   }
 
   private errorBox(): TemplateResult {

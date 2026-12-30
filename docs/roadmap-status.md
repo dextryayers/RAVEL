@@ -43,7 +43,17 @@ session log); **PHASE-11** hex viewer now renders real bounded byte windows
 truncation honesty) instead of the former pending stub; **PHASE-12** CFG graph
 search/highlight + zoom controls; **PHASE-13** `image.bytes_window` MCP tool
 (parity with the hex viewer), spec-correct `inputSchema` wire name, and bounded
-STDIO request lines (1 MiB cap with frame resync, smoke-tested binary).
+STDIO request lines (1 MiB cap with frame resync, smoke-tested binary);
+**PHASE-14** `parse_finding` quarantines claims with fabricated addresses
+(case/prefix-normalized), evidence framing is injection-escaped, provider
+probes require the configured model to actually be installed/listed, output
+budgets are validated before transport, a secret-free `disclosure_summary`
+exists, and the analyst's bounded question (≤2000 bytes) is wired UI → IPC →
+investigator; **PHASE-15** consent budgets now have sandbox-aligned ceilings
+with traversal/allowlist rejection, `stop` cleans up partially started
+backends, controller register/memory/stack reads are bounded and
+address-checked, DAP responses must correlate and retained events are capped,
+and merely-installed debugger tools stay `NotAssessed` (never `Supported`).
 Everything else from the earlier plan remains foundation-grade per the table above;
 PLAN-1 exit gates (differential corpora, signed installers, cross-platform execution
 evidence) are not yet claimed.

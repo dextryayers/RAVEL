@@ -12,6 +12,12 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_FUNCTIONS_PER_DIFF: usize = 100_000;
 /// Maximum instruction tokens retained in one fingerprint.
 pub const MAX_FINGERPRINT_TOKENS: usize = 4096;
+/// Maximum CFG edges retained per function snapshot.
+pub const MAX_CFG_EDGES_PER_FUNCTION: usize = 16_384;
+/// Maximum string references or call targets retained per function.
+pub const MAX_REFS_PER_FUNCTION: usize = 4096;
+/// Maximum bytes in one string reference or call target entry.
+pub const MAX_REF_BYTES: usize = 256;
 
 /// Function-level structural snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +54,17 @@ impl FunctionSnapshot {
         {
             return Err(DiffError::Invalid("instruction token is invalid".into()));
         }
+        if self.cfg_edges.len() > MAX_CFG_EDGES_PER_FUNCTION
+            || self.string_refs.len() > MAX_REFS_PER_FUNCTION
+            || self.call_targets.len() > MAX_REFS_PER_FUNCTION
+            || self
+                .string_refs
+                .iter()
+                .chain(self.call_targets.iter())
+                .any(|value| value.len() > MAX_REF_BYTES)
+        {
+            return Err(DiffError::Limit("function reference collections".into()));
+        }
         Ok(())
     }
 
@@ -82,10 +99,14 @@ impl BinarySnapshot {
             return Err(DiffError::Limit("function count".into()));
         }
         let mut ids = BTreeSet::new();
+        let mut entries = BTreeSet::new();
         for function in &self.functions {
             function.validate()?;
             if !ids.insert(function.function_id.clone()) {
                 return Err(DiffError::Conflict("duplicate function id".into()));
+            }
+            if !entries.insert(function.entry_rva.clone()) {
+                return Err(DiffError::Conflict("duplicate function entry RVA".into()));
             }
         }
         Ok(())
@@ -199,6 +220,11 @@ impl DiffEngine {
             if let Some(right_function) = find_fingerprint_match(function, &right.functions, &matched_right) {
                 matched_right.insert(right_function.function_id.clone());
                 output.push(diff_pair(function, right_function, true));
+            } else if let Some(right_function) =
+                find_structural_match(function, &right.functions, &matched_right)
+            {
+                matched_right.insert(right_function.function_id.clone());
+                output.push(diff_pair(function, right_function, true));
             } else {
                 output.push(FunctionDiff {
                     left_function_id: Some(function.function_id.clone()),
@@ -248,6 +274,37 @@ fn find_fingerprint_match<'a>(
     right.iter().find(|candidate| {
         !matched_right.contains(&candidate.function_id) && candidate.fingerprint() == fingerprint
     })
+}
+
+/// CFG-aware relocation fallback (TASK-16.01.002): when absolute call
+/// targets were rewritten by relocation, exact fingerprints no longer
+/// match. Match only on relocation-invariant structure — CFG edge set,
+/// instruction-token multiset, and string-reference set — and only when a
+/// single candidate qualifies; ambiguous structures stay Added/Removed.
+fn find_structural_match<'a>(
+    left: &FunctionSnapshot,
+    right: &'a [FunctionSnapshot],
+    matched_right: &BTreeSet<String>,
+) -> Option<&'a FunctionSnapshot> {
+    let sorted_tokens = |tokens: &[String]| {
+        let mut sorted = tokens.to_vec();
+        sorted.sort();
+        sorted
+    };
+    let left_tokens = sorted_tokens(&left.instruction_tokens);
+    let left_edges: BTreeSet<(u32, u32)> = left.cfg_edges.iter().copied().collect();
+    let left_strings: BTreeSet<&String> = left.string_refs.iter().collect();
+    let mut candidates = right.iter().filter(|candidate| {
+        !matched_right.contains(&candidate.function_id)
+            && candidate.cfg_edges.iter().copied().collect::<BTreeSet<_>>() == left_edges
+            && sorted_tokens(&candidate.instruction_tokens) == left_tokens
+            && candidate.string_refs.iter().collect::<BTreeSet<_>>() == left_strings
+    });
+    let first = candidates.next()?;
+    if candidates.next().is_some() {
+        return None;
+    }
+    Some(first)
 }
 
 fn diff_pair(left: &FunctionSnapshot, right: &FunctionSnapshot, relocated: bool) -> FunctionDiff {
@@ -383,6 +440,88 @@ mod tests {
         let report = DiffEngine.compare(&left, &right).expect("diff");
         assert_eq!(report.functions[0].kind, FunctionChangeKind::Relocated);
         assert_eq!(report.functions[0].similarity, SimilarityBand::Exact);
+    }
+
+    #[test]
+    fn relocated_match_survives_absolute_call_target_rewrites() {
+        let mut left_fn = function("left", "0x1000", "mov");
+        left_fn.call_targets = vec!["0x2000".into()];
+        let mut right_fn = function("right", "0x9000", "mov");
+        right_fn.call_targets = vec!["0xa000".into()];
+        let left = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![left_fn],
+        };
+        let right = BinarySnapshot {
+            image_id: "right".into(),
+            sha256: None,
+            functions: vec![right_fn],
+        };
+        let report = DiffEngine.compare(&left, &right).expect("diff");
+        assert_eq!(report.functions.len(), 1, "{report:?}");
+        assert_eq!(report.functions[0].kind, FunctionChangeKind::Relocated);
+        assert_eq!(report.functions[0].similarity, SimilarityBand::High);
+        assert!(report.functions[0]
+            .changes
+            .iter()
+            .any(|change| change.contains("call targets")));
+    }
+
+    #[test]
+    fn ambiguous_relocation_candidates_are_not_guessed() {
+        let mut left_fn = function("left", "0x1000", "mov");
+        left_fn.call_targets = vec!["0x2000".into()];
+        let mut first = function("right-a", "0x9000", "mov");
+        first.call_targets = vec!["0xa000".into()];
+        let mut second = function("right-b", "0xb000", "mov");
+        second.call_targets = vec!["0xc000".into()];
+        let left = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![left_fn],
+        };
+        let right = BinarySnapshot {
+            image_id: "right".into(),
+            sha256: None,
+            functions: vec![first, second],
+        };
+        let report = DiffEngine.compare(&left, &right).expect("diff");
+        assert!(report
+            .functions
+            .iter()
+            .all(|diff| diff.kind != FunctionChangeKind::Relocated));
+    }
+
+    #[test]
+    fn duplicate_entry_rva_and_unbounded_collections_are_rejected() {
+        let duplicate = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![
+                function("a", "0x1000", "mov"),
+                function("b", "0x1000", "xor"),
+            ],
+        };
+        assert!(duplicate.validate().is_err());
+
+        let mut exploded = function("left", "0x1000", "mov");
+        exploded.cfg_edges = vec![(0, 1); MAX_CFG_EDGES_PER_FUNCTION + 1];
+        let snapshot = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![exploded],
+        };
+        assert!(snapshot.validate().is_err());
+
+        let mut chatty = function("left", "0x1000", "mov");
+        chatty.string_refs = vec!["x".repeat(MAX_REF_BYTES + 1)];
+        let snapshot = BinarySnapshot {
+            image_id: "left".into(),
+            sha256: None,
+            functions: vec![chatty],
+        };
+        assert!(snapshot.validate().is_err());
     }
 
     #[test]

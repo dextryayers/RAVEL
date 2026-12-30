@@ -126,11 +126,11 @@ export class RavelApp extends LitElement {
     @keyframes dialog-in {
       from {
         opacity: 0;
-        transform: translateY(8px) scale(0.97);
+        transform: translateY(6px);
       }
       to {
         opacity: 1;
-        transform: translateY(0) scale(1);
+        transform: translateY(0);
       }
     }
     :host {
@@ -173,16 +173,11 @@ export class RavelApp extends LitElement {
       transition:
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
-        color var(--dur-fast) var(--ease-out),
-        transform var(--dur-fast) var(--ease-out);
+        color var(--dur-fast) var(--ease-out);
     }
     .rail-btn:hover {
       background: var(--bg-2);
       color: var(--text-1);
-      transform: translateX(1px);
-    }
-    .rail-btn:active {
-      transform: scale(0.94);
     }
     .rail-btn[aria-pressed="true"],
     .rail-btn.active-view {
@@ -260,7 +255,7 @@ export class RavelApp extends LitElement {
       width: calc(100vw - 48px);
     }
     dialog[open] {
-      animation: dialog-in var(--dur-normal) var(--ease-spring) both;
+      animation: dialog-in var(--dur-normal) var(--ease-out) both;
     }
     dialog::backdrop {
       background: rgb(2 4 10 / 55%);

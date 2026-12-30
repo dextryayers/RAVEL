@@ -31,11 +31,11 @@ export class RavelCommandPalette extends LitElement {
     @keyframes palette-in {
       from {
         opacity: 0;
-        transform: translateY(10px) scale(0.97);
+        transform: translateY(6px);
       }
       to {
         opacity: 1;
-        transform: translateY(0) scale(1);
+        transform: translateY(0);
       }
     }
     :host { display: contents; }
@@ -49,7 +49,7 @@ export class RavelCommandPalette extends LitElement {
       color: var(--text-1);
       box-shadow: var(--shadow-dialog);
     }
-    dialog[open] { animation: palette-in var(--dur-normal) var(--ease-spring) both; }
+    dialog[open] { animation: palette-in var(--dur-normal) var(--ease-out) both; }
     dialog::backdrop { background: rgb(2 4 10 / 55%); backdrop-filter: blur(2px); }
     .search {
       display: flex;

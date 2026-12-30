@@ -20,6 +20,8 @@ uint32_t ravel_probe_abi_version(void);
 int32_t ravel_probe_sum_i64(const int64_t* data, uint64_t len, int64_t* out);
 int32_t ravel_probe_fnv1a32(const uint8_t* data, uint64_t len, uint32_t* out);
 int32_t ravel_probe_entropy_milli(const uint8_t* data, uint64_t len, uint32_t* out);
+/* Implemented in ravel_crc32.c (pure C TU). */
+int32_t ravel_probe_crc32(const uint8_t* data, uint64_t len, uint32_t* out);
 int32_t ravel_probe_find_substring(const uint8_t* haystack, uint64_t hay_len,
                                    const uint8_t* needle, uint64_t needle_len,
                                    uint64_t* out);

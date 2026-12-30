@@ -144,6 +144,7 @@ export class RavelCommandPalette extends LitElement {
 
   private commands(): PaletteCommand[] {
     return [
+      { id: "overview", label: "Open project overview", hint: "Home", view: "overview", run: () => workspaceStore.openView("overview") },
       { id: "assembly", label: "Open assembly view", hint: "Ctrl+1", view: "assembly", run: () => workspaceStore.openView("assembly") },
       { id: "pseudocode", label: "Open pseudocode view", hint: "Ctrl+2", view: "pseudocode", run: () => workspaceStore.openView("pseudocode") },
       { id: "hex", label: "Open hex view", hint: "Ctrl+3", view: "hex", run: () => workspaceStore.openView("hex") },
@@ -152,9 +153,10 @@ export class RavelCommandPalette extends LitElement {
       { id: "mcp", label: "Open MCP monitor", hint: "Protocol", view: "mcp", run: () => workspaceStore.openView("mcp") },
       { id: "plugins", label: "Open plugin manager", hint: "Trust", view: "plugins", run: () => workspaceStore.openView("plugins") },
       { id: "health", label: "Open engineering health", hint: "Perf + security", view: "health", run: () => workspaceStore.openView("health") },
-      { id: "release", label: "Open release center", hint: "Phase 14", view: "release", run: () => workspaceStore.openView("release") },
-      { id: "onboarding", label: "Open first-run setup", hint: "Phase 14", view: "onboarding", run: () => workspaceStore.openView("onboarding") },
-      { id: "evidence", label: "Open evidence cabinet", hint: "Phase 15", view: "evidence", run: () => workspaceStore.openView("evidence") },
+      { id: "release", label: "Open release center", hint: "Signed gates", view: "release", run: () => workspaceStore.openView("release") },
+      { id: "onboarding", label: "Open first-run setup", hint: "Setup", view: "onboarding", run: () => workspaceStore.openView("onboarding") },
+      { id: "evidence", label: "Open evidence cabinet", hint: "Cases", view: "evidence", run: () => workspaceStore.openView("evidence") },
+      { id: "settings", label: "Open settings", hint: "Preferences", view: "settings", run: () => workspaceStore.openView("settings") },
       { id: "debugger", label: "Open debugger centre", hint: "Consent", view: "debugger", run: () => workspaceStore.openView("debugger") },
       { id: "diff", label: "Open binary diff", hint: "Structural", view: "diff", run: () => workspaceStore.openView("diff") },
       { id: "intelligence", label: "Open indicators and signatures", hint: "Evidence", view: "intelligence", run: () => workspaceStore.openView("intelligence") },

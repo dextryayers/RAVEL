@@ -1,5 +1,5 @@
 /**
- * Project/connection view store (PLAN §15): holds only view state —
+ * Project/connection view store (PLAN §15): holds only view state -
  * connection status, last ping/project DTOs, layout cache, last error.
  * Domain state lives in Rust (`app-services`/`project-store`); this store
  * never invents project data, it mirrors real command results.
@@ -96,7 +96,7 @@ export class ProjectStore {
   /**
    * Connect: ping the backend, then adopt the currently open project (if
    * any). Failure leaves an honest disconnected/error state with the typed
-   * error attached — never a fake "connected".
+   * error attached - never a fake "connected".
    */
   async connect(): Promise<ActionResult<PingResponse>> {
     this.emit({ status: "connecting", lastError: null });

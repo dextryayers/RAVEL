@@ -446,6 +446,85 @@ mod tests {
     }
 
     #[test]
+    fn differential_vs_capstone_on_fixture_text() {
+        use capstone::prelude::*;
+        let elf = include_bytes!("../../../fixtures/bin/hello-elf");
+        // Minimal ELF64 section scan to locate .text (test-only parsing with
+        // checked bounds; production parsing lives in the loader crates).
+        let u16le = |off: usize| -> u16 {
+            u16::from_le_bytes([elf[off], elf[off + 1]])
+        };
+        let u64le = |off: usize| -> u64 {
+            u64::from_le_bytes(elf[off..off + 8].try_into().expect("u64le"))
+        };
+        assert_eq!(&elf[0..4], b"\x7fELF");
+        assert_eq!(elf[4], 2, "fixture must be ELF64");
+        let shoff = u64le(40) as usize;
+        let shentsize = u16le(58) as usize;
+        let shnum = u16le(60) as usize;
+        let shstrndx = u16le(62) as usize;
+        let u32le = |off: usize| -> u32 {
+            u32::from_le_bytes(elf[off..off + 4].try_into().expect("u32le"))
+        };
+        let shdr = |index: usize| -> (u64, u64, u64) {
+            // ELF64 section header: sh_name u32 @0, sh_offset u64 @24,
+            // sh_size u64 @32. Returns (name offset, file offset, size).
+            let base = shoff + index * shentsize;
+            (u64::from(u32le(base)), u64le(base + 24), u64le(base + 32))
+        };
+        let (_, shstr_off, _) = shdr(shstrndx);
+        let mut text: Option<&[u8]> = None;
+        for index in 0..shnum {
+            let (name_off, off, size) = shdr(index);
+            let start = (shstr_off + name_off) as usize;
+            let mut end = start;
+            while elf[end] != 0 {
+                end += 1;
+            }
+            if &elf[start..end] == b".text" {
+                text = Some(&elf[off as usize..(off + size) as usize]);
+                break;
+            }
+        }
+        let text = text.expect(".text section in fixture");
+
+        // iced sweep (ours), stopping at the first undecodable offset.
+        let provider = X86Provider::x86_64();
+        let mut ours: Vec<(u32, String)> = Vec::new();
+        let mut off = 0u64;
+        while (off as usize) < text.len() {
+            match provider.decode(&text[off as usize..], &at(off), ArchMode::Default) {
+                Ok(insn) => {
+                    off += u64::from(insn.size);
+                    ours.push((insn.size, insn.mnemonic.clone()));
+                }
+                Err(_) => break,
+            }
+        }
+        let cs = Capstone::new()
+            .x86()
+            .mode(capstone::arch::x86::ArchMode::Mode64)
+            .detail(false)
+            .build()
+            .expect("capstone build");
+        let theirs = cs.disasm_all(text, 0).expect("capstone disasm");
+        let compared = ours.len().min(theirs.len());
+        assert!(compared >= 50, "fixture sweep too short: {compared}");
+        let agreed = ours
+            .iter()
+            .zip(theirs.iter())
+            .filter(|((size, mnemonic), t)| {
+                *size as usize == t.len() && mnemonic.as_str() == t.mnemonic().unwrap_or_default()
+            })
+            .count();
+        let rate = agreed as f64 / compared as f64;
+        assert!(
+            rate >= 0.90,
+            "iced vs capstone prefix agreement {rate:.3} ({agreed}/{compared}) below floor"
+        );
+    }
+
+    #[test]
     fn formatter_variants_are_presentation_only() {
         let mut dec = Decoder::with_ip(64, SAMPLE_X86_64_TEXT, 0, DecoderOptions::NONE);
         let insn = dec.decode();

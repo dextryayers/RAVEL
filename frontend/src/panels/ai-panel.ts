@@ -3,8 +3,8 @@
  *
  * The Tauri command prepares bounded static evidence and the analyst's own
  * question; it never calls a model. The panel therefore exposes the prepared
- * context and an honest not-connected provider state instead of fabricating
- * answers, confidence, or provider health.
+ * context, the selected binary target, and the live embedded MCP tool list
+ * instead of fabricating answers, confidence, or provider health.
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
@@ -18,6 +18,25 @@ import {
   type WorkspaceState,
 } from "../stores/workspace-store.js";
 
+const SUGGESTED_QUESTIONS: ReadonlyArray<{ label: string; question: string }> = [
+  {
+    label: "Summarize binary",
+    question: "Summarize what this binary does, citing only observed evidence.",
+  },
+  {
+    label: "Suspicious indicators",
+    question: "Which suspicious indicators were observed, and what evidence supports each one?",
+  },
+  {
+    label: "Entry point",
+    question: "Explain what the entry point establishes from observed evidence.",
+  },
+  {
+    label: "Risky imports",
+    question: "List the riskiest imports or APIs and the evidence for each.",
+  },
+];
+
 @customElement("ravel-ai-panel")
 export class RavelAiPanel extends LitElement {
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
@@ -26,6 +45,9 @@ export class RavelAiPanel extends LitElement {
   @state() private investigation: InvestigationDto | null = null;
   @state() private preparing = false;
   @state() private preparationError: string | null = null;
+  @state() private mcpTools: Array<{ name: string; description: string }> | null = null;
+  @state() private mcpLoading = false;
+  @state() private mcpError: string | null = null;
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -187,6 +209,42 @@ export class RavelAiPanel extends LitElement {
       box-shadow: 0 0 0 3px var(--accent-wash);
       outline: none;
     }
+    .panel-sub {
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+      margin: 6px 0 0;
+      max-width: 580px;
+      line-height: 1.55;
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sp-2);
+      margin-top: var(--sp-3);
+    }
+    .chip-btn {
+      min-height: 28px;
+      padding: 0 var(--sp-2);
+      font-size: var(--fs-xs);
+      border-radius: var(--r-control);
+    }
+    .tool-list {
+      margin-top: var(--sp-2);
+    }
+    .tool {
+      padding: 8px 0;
+      border-top: 1px solid var(--border);
+    }
+    .tool-name {
+      font: 700 var(--fs-sm) var(--font-mono);
+      color: var(--accent-strong);
+    }
+    .tool-desc {
+      color: var(--text-2);
+      font-size: var(--fs-xs);
+      margin-top: 2px;
+      line-height: 1.45;
+    }
     tbody tr { transition: background var(--dur-fast) var(--ease-out); }
     tbody tr:hover { background: var(--hover-bg); }
 
@@ -202,6 +260,7 @@ export class RavelAiPanel extends LitElement {
         this.projectState = state;
       }),
     );
+    void this.probeMcp();
   }
 
   override disconnectedCallback(): void {
@@ -248,6 +307,64 @@ export class RavelAiPanel extends LitElement {
     }
   }
 
+  private askSuggested(question: string): void {
+    this.question = question;
+    void this.prepareInvestigation();
+  }
+
+  private async probeMcp(): Promise<void> {
+    this.mcpLoading = true;
+    this.mcpError = null;
+    try {
+      const initialized = await ipc.mcpDispatch({
+        jsonrpc: "2.0",
+        id: 21,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "ravel-desktop-ai-panel", version: "0.1.0" },
+        },
+      });
+      if (initialized === null || initialized.error !== undefined) {
+        throw new Error(initialized?.error?.message ?? "MCP initialize returned no response");
+      }
+      const tools = await ipc.mcpDispatch({
+        jsonrpc: "2.0",
+        id: 22,
+        method: "tools/list",
+        params: {},
+      });
+      const result = tools?.result;
+      const records =
+        typeof result === "object" && result !== null
+          ? (result as Record<string, unknown>)
+          : null;
+      const list = Array.isArray(records?.["tools"]) ? records["tools"] : null;
+      if (tools === null || tools.error !== undefined || list === null) {
+        throw new Error(tools?.error?.message ?? "MCP tools/list returned an invalid result");
+      }
+      this.mcpTools = list.flatMap((item): Array<{ name: string; description: string }> => {
+        if (typeof item !== "object" || item === null) return [];
+        const record = item as Record<string, unknown>;
+        const name = record["name"];
+        const description = record["description"];
+        if (typeof name !== "string" || name === "") return [];
+        return [{ name, description: typeof description === "string" ? description : "" }];
+      });
+    } catch (error) {
+      this.mcpTools = null;
+      this.mcpError =
+        error instanceof IpcError
+          ? error.api.message
+          : error instanceof Error
+            ? error.message
+            : "Embedded MCP session could not be verified.";
+    } finally {
+      this.mcpLoading = false;
+    }
+  }
+
   private renderInvestigation(): TemplateResult {
     if (this.investigation === null) {
       return html``;
@@ -279,10 +396,19 @@ export class RavelAiPanel extends LitElement {
     if (project === null) {
       return html`<div class="empty">Open a project to expose evidence to an investigator.</div>`;
     }
+    const selected = (this.projectState.images ?? []).find(
+      (img) => img.id === this.projectState.selectedImageId,
+    );
+    const imageLabel =
+      selected === undefined
+        ? "No image selected"
+        : `${selected.source_path.split(/[\\/]/).filter((p) => p !== "").pop() ?? selected.source_path} (${selected.format}${selected.arch !== undefined ? `/${selected.arch}` : ""})`;
     return html`
       <dl>
         <dt>Project</dt>
         <dd>${project.name}</dd>
+        <dt>Target binary</dt>
+        <dd>${imageLabel}</dd>
         <dt>Selected RVA</dt>
         <dd>${rva ?? "No address selected"}</dd>
         <dt>Selection state</dt>
@@ -297,18 +423,34 @@ export class RavelAiPanel extends LitElement {
       this.projectState.selectedImageId !== null &&
       this.question.trim().length > 0 &&
       !this.preparing;
+    const canAsk =
+      this.projectState.project !== null &&
+      this.projectState.selectedImageId !== null &&
+      !this.preparing;
     return html`
       <div class="wrap">
         <header>
           <div>
             <h2>AI investigator</h2>
+            <p class="panel-sub">Analyze the selected binary with bounded evidence. The panel prepares context and lists live MCP tools. No provider is called from here.</p>
           </div>
-          <span class="status" aria-label="AI provider not connected">Provider not connected</span>
         </header>
         <div class="grid">
           <section class="card" aria-labelledby="question-title">
             <h3 id="question-title">Ask about observed evidence</h3>
             <p>Questions are prepared against bounded RAVEL facts. A provider response will be shown only after it cites evidence ids and passes the validation gate.</p>
+            <div class="chip-row" role="group" aria-label="Suggested investigations">
+              ${SUGGESTED_QUESTIONS.map(
+                (item) => html`<button
+                  type="button"
+                  class="chip-btn"
+                  ?disabled=${!canAsk}
+                  @click=${() => this.askSuggested(item.question)}
+                >
+                  ${item.label}
+                </button>`,
+              )}
+            </div>
             <label for="investigator-question">Question</label>
             <p id="question-hint">Bounded to 2000 bytes. It becomes the investigator question for the prepared context; no provider is called from this panel.</p>
             <textarea
@@ -338,6 +480,38 @@ export class RavelAiPanel extends LitElement {
             <section class="card" aria-labelledby="selection-title">
               <h3 id="selection-title">Evidence anchor</h3>
               ${this.renderSelection()}
+            </section>
+            <section class="card" aria-labelledby="mcp-tools-title">
+              <h3 id="mcp-tools-title">Embedded MCP tools</h3>
+              <p>
+                ${this.mcpLoading
+                  ? "Checking the embedded server."
+                  : this.mcpTools !== null
+                    ? `${this.mcpTools.length} tools negotiated over the embedded session.`
+                    : "Tool list unavailable."}
+              </p>
+              ${this.mcpError !== null
+                ? html`<p class="empty" role="alert">${this.mcpError}</p>`
+                : ""}
+              <div class="tool-list">
+                ${this.mcpTools !== null
+                  ? this.mcpTools.map(
+                      (tool) => html`<div class="tool">
+                        <div class="tool-name">${tool.name}</div>
+                        ${tool.description !== ""
+                          ? html`<div class="tool-desc">${tool.description}</div>`
+                          : ""}
+                      </div>`,
+                    )
+                  : ""}
+              </div>
+              <div class="actions">
+                <button type="button" ?disabled=${this.mcpLoading} @click=${() => void this.probeMcp()}>
+                  ${this.mcpLoading ? "Checking" : "Refresh tools"}
+                </button>
+                <button type="button" @click=${() => workspaceStore.openView("mcp")}>Open MCP monitor</button>
+                <button type="button" @click=${() => workspaceStore.openView("intelligence")}>Open intelligence</button>
+              </div>
             </section>
             <section class="card disclosure" aria-labelledby="disclosure-title" aria-live="polite">
               <strong id="disclosure-title">Honest availability</strong>

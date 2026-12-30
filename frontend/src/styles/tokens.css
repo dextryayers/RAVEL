@@ -1,134 +1,149 @@
 /*
- * RAVEL design tokens (PLAN §32 + Appendix I — normative values).
+ * RAVEL design tokens: night-ops workstation system.
  *
- * Three layers: primitive palette/spacing -> semantic roles -> components.
- * Components must never hardcode colours; theme/density are token swaps on
- * <html data-theme data-density>, inherited through Shadow DOM boundaries.
- * Light-theme values are the PHASE-01 token-swap set (same keys); visual
- * ratification against the WebView matrix is PHASE-06/13 work.
+ * Deep ink surfaces, one violet accent with a cyan secondary drawn from
+ * the app logo gradient, 4px spacing grid, small functional radii.
+ * Components consume semantic tokens only; theme and density swap values
+ * on <html data-theme data-density> and inherit through Shadow DOM.
  */
 
 :root {
-  /* Surfaces & borders (App. I.1 dark) */
-  --bg-0: #101114;
-  --bg-1: #16181d;
-  --bg-2: #1d2026;
-  --border: #262a31;
-  --border-strong: #333945;
+  /* Surfaces: canvas -> panel -> raised -> floating */
+  --bg-0: #07090e;
+  --bg-1: #0c1017;
+  --bg-2: #121926;
+  --bg-3: #182235;
+  --border: #1c2536;
+  --border-strong: #2a3852;
 
   /* Text */
-  --text-1: #e6e8ec;
-  --text-2: #a7adb8;
-  --text-3: #6f7680;
+  --text-1: #ecf1f9;
+  --text-2: #a5b1c6;
+  --text-3: #64738e;
 
-  /* One restrained steel-blue accent (desktop IDE register, not web play);
-     status colours are semantic only. Text on accent fills uses --on-accent. */
-  --accent: #82aaff;
-  --accent-dim: #2c3a55;
-  --accent-strong: #a8c4ff;
-  --accent-wash: rgb(130 170 255 / 12%);
-  --on-accent: #0b1526;
-  --hover-bg: rgb(255 255 255 / 4%);
-  --shadow-dialog: 0 4px 16px rgb(0 0 0 / 45%);
-  --ok: #4cc38a;
-  --warn: #e5a13d;
-  --err: #e5536b;
-  --info: #5bb8d6;
+  /* Accent pair (logo hues, used as solids, never as gradients) */
+  --accent: #8b7cff;
+  --accent-dim: #2b2652;
+  --accent-strong: #b3a8ff;
+  --accent-wash: rgb(139 124 255 / 14%);
+  --accent-2: #22d3ee;
+  --accent-2-wash: rgb(34 211 238 / 12%);
+  --on-accent: #0e0b26;
+  --hover-bg: rgb(255 255 255 / 5%);
+  --active-bg: rgb(139 124 255 / 16%);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 55%), 0 4px 16px rgb(0 0 0 / 40%);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 35%), 0 10px 28px rgb(0 0 0 / 28%);
+  --shadow-pop: 0 12px 36px rgb(0 0 0 / 45%);
+  --ok: #3bd68f;
+  --warn: #f5b544;
+  --err: #fb7185;
+  --info: #38bdf8;
 
-  /* Editor roles (assembly) — consumed by PHASE-07 viewers. */
-  --ed-addr: #6f7680;
-  --ed-bytes: #4b5158;
-  --ed-instr: #e6e8ec;
-  --ed-reg: #e0af68;
+  /* Editor roles (assembly) */
+  --ed-addr: #7c8aa5;
+  --ed-bytes: #46536b;
+  --ed-instr: #edf2fb;
+  --ed-reg: #22d3ee;
   --ed-imm: #9ece6a;
-  --ed-comment: #565f6e;
+  --ed-comment: #55637a;
 
-  /* Editor roles (pseudocode) — deliberately distinct from assembly. */
-  --pc-kw: #bb9af7;
-  --pc-type: #7aa2f7;
-  --pc-var: #e6e8ec;
-  --pc-fn: #7dcfff;
+  /* Editor roles (pseudocode), distinct register from assembly */
+  --pc-kw: #b79cff;
+  --pc-type: #67e8f9;
+  --pc-var: #e8eef9;
+  --pc-fn: #8bdbff;
 
   /* Spacing (4px grid) */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
+  --sp-5: 20px;
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* Radius: small and functional only (native controls, never pills). */
-  --r-panel: 6px;
-  --r-dialog: 8px;
-  --r-control: 4px;
+  /* Radius */
+  --r-panel: 10px;
+  --r-dialog: 12px;
+  --r-control: 7px;
 
-  /* Typography: native platform stacks (zero webfont bytes, offline). */
+  /* Typography: native platform stacks, zero webfont bytes (offline app) */
   --font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --font-scale: 1;
-  --fs-ui: calc(13px * var(--font-scale));
-  --fs-sm: calc(12px * var(--font-scale));
-  --fs-xs: calc(11px * var(--font-scale));
-  --fs-title: calc(15px * var(--font-scale));
+  --fs-ui: calc(13.5px * var(--font-scale));
+  --fs-sm: calc(12.5px * var(--font-scale));
+  --fs-xs: calc(11.5px * var(--font-scale));
+  --fs-title: calc(17px * var(--font-scale));
   --fs-editor: calc(12.5px * var(--font-scale));
-  --lh-ui: 1.45;
+  --lh-ui: 1.5;
 
-  /* Focus (App. I.1): every interactive element, no exceptions. */
+  /* Focus */
   --focus-ring: 2px solid var(--accent);
-  --focus-offset: 1px;
+  --focus-offset: 2px;
 
-  /* Motion: functional transitions only, capped at 120ms. */
-  --dur-fast: 120ms;
-  --dur-normal: 180ms;
-  --ease-out: ease-out;
+  /* Motion: quick functional transitions plus purposeful entrances */
+  --dur-fast: 140ms;
+  --dur-normal: 220ms;
+  --dur-slow: 340ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
 
-  /* Layout dimensions (App. I.2 defaults; PHASE-06 persists analyst drags). */
-  --topbar-h: 40px;
-  --tab-h: 32px;
-  --left-w: 280px;
-  --right-w: 320px;
-  --bottom-h: 180px;
+  /* Layout */
+  --topbar-h: 54px;
+  --tab-h: 38px;
+  --rail-w: 54px;
+  --left-w: 292px;
+  --right-w: 324px;
+  --bottom-h: 190px;
 
-  /* Density (token-driven rows; comfortable default). */
-  --row-h: 28px;
-  --control-h: 28px;
+  /* Density */
+  --row-h: 29px;
+  --control-h: 30px;
   --pad-x: 12px;
 }
 
 :root[data-theme="light"] {
-  --bg-0: #f4f5f7;
+  --bg-0: #eef1f7;
   --bg-1: #ffffff;
-  --bg-2: #eceef1;
-  --border: #d3d8e0;
-  --border-strong: #b9c1cd;
+  --bg-2: #e7ecf5;
+  --bg-3: #dde5f2;
+  --border: #d3dcea;
+  --border-strong: #aebdd4;
 
-  --text-1: #16181d;
-  --text-2: #454c57;
-  --text-3: #6b7280;
+  --text-1: #101828;
+  --text-2: #46536a;
+  --text-3: #71809b;
 
-  --accent: #2456a6;
-  --accent-dim: #d7e3f5;
-  --accent-strong: #1d4485;
-  --accent-wash: rgb(36 86 166 / 10%);
+  --accent: #6d5df6;
+  --accent-dim: #d9d3ff;
+  --accent-strong: #4c3fd1;
+  --accent-wash: rgb(109 93 246 / 10%);
+  --accent-2: #0891b2;
+  --accent-2-wash: rgb(8 145 178 / 10%);
   --on-accent: #ffffff;
   --hover-bg: rgb(15 23 42 / 5%);
-  --shadow-dialog: 0 4px 16px rgb(15 23 42 / 18%);
-  --ok: #137547;
-  --warn: #9a6206;
-  --err: #c22840;
-  --info: #0e7490;
+  --active-bg: rgb(109 93 246 / 12%);
+  --shadow-dialog: 0 24px 64px rgb(15 23 42 / 22%), 0 4px 16px rgb(15 23 42 / 12%);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 8%), 0 10px 28px rgb(15 23 42 / 10%);
+  --shadow-pop: 0 12px 36px rgb(15 23 42 / 16%);
+  --ok: #0e9f6e;
+  --warn: #b97909;
+  --err: #d92d4f;
+  --info: #0284c7;
 
-  --ed-addr: #6b7280;
-  --ed-bytes: #9aa1ab;
-  --ed-instr: #16181d;
-  --ed-reg: #9a6206;
-  --ed-imm: #2c7a3f;
-  --ed-comment: #7a828e;
+  --ed-addr: #71809b;
+  --ed-bytes: #9aa8c0;
+  --ed-instr: #101828;
+  --ed-reg: #0891b2;
+  --ed-imm: #4d8a2f;
+  --ed-comment: #8494ad;
 
   --pc-kw: #7c3aed;
-  --pc-type: #2f6fed;
-  --pc-var: #16181d;
-  --pc-fn: #0369a1;
+  --pc-type: #0891b2;
+  --pc-var: #101828;
+  --pc-fn: #0284c7;
 }
 
 :root[data-font-scale="small"] {
@@ -140,8 +155,8 @@
 }
 
 :root[data-density="compact"] {
-  --row-h: 22px;
-  --control-h: 26px;
+  --row-h: 23px;
+  --control-h: 27px;
   --pad-x: 8px;
 }
 
@@ -149,5 +164,6 @@
   :root {
     --dur-fast: 0ms;
     --dur-normal: 0ms;
+    --dur-slow: 0ms;
   }
 }

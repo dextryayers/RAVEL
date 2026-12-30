@@ -121,7 +121,14 @@ path); seeded fuzz-smoke over all native kernels added (200 cases,
 invariants verified against the input bytes), release-profile kernel
 baseline recorded with honest per-kernel verdicts (pattern search and
 dominators are clear native wins; simple byte loops are parity-or-slower
-in release and stay in Rust), and a native bench smoke step added to CI;
+in release and stay in Rust), and a native bench smoke step added to CI; **NCC-14/15** packaging
+governance recorded (ADR-0019: static-archive linking with per-OS runtime
+notes from `ldd` evidence, native SBOM inventory with verified licences —
+and the honest blocker that the repo root LICENSE is not yet declared),
+AVX2 runtime-dispatch substring search landed (≈4.6× over scalar BMH,
+≈92× naive Rust on this AVX2 host; identical semantics via fallback), and
+WGSL/GPU deferred on verified evidence (wgpu MSRV 1.87 > workspace 1.85)
+with the spike shader checked in as an unexecuted design artifact;
 and a first-party Linux ptrace helper (`ravel_debug_linux.cpp`: attach,
 16-register read, detach) behind the consent-gated Rust wrapper — proven
 against a real child process standalone and in the 28-test probe suite

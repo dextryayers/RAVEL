@@ -6,8 +6,8 @@
 
 use crate::SCHEMA_VERSION;
 use app_domain::{
-    AddressSpace, BinaryImage, FunctionRecord, ProjectRecord, SectionRecord, StringRecord,
-    SymbolRecord,
+    AddressSpace, AnnotationRecord, BinaryImage, FunctionRecord, ProjectRecord, SectionRecord,
+    StringRecord, SymbolRecord, XrefRecord,
 };
 use rusqlite::{params, Connection};
 use shared_types::{now_ms, FunctionId, ImageId, ProjectId, RavelError, RunId, Rva};
@@ -706,6 +706,8 @@ impl ProjectStore {
             "symbol" => "SELECT COUNT(*) FROM symbol WHERE image_id = ?1",
             "string_lit" => "SELECT COUNT(*) FROM string_lit WHERE image_id = ?1",
             "function_t" => "SELECT COUNT(*) FROM function_t WHERE image_id = ?1",
+            "annotation" => "SELECT COUNT(*) FROM annotation WHERE image_id = ?1",
+            "xref" => "SELECT COUNT(*) FROM xref WHERE image_id = ?1",
             other => {
                 return Err(RavelError::Internal {
                     bug: format!("count_for_image: unknown table {other:?}"),
@@ -829,6 +831,229 @@ impl ProjectStore {
     }
 
     /// Batch-insert basic blocks that belong to persisted functions.
+    /// Insert analyst annotations for one image (ids generated in order).
+    pub fn insert_annotations(
+        &self,
+        annotations: &[AnnotationRecord],
+    ) -> Result<(), RavelError> {
+        if annotations.is_empty() {
+            return Ok(());
+        }
+        let mut seq: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM annotation WHERE image_id = ?1",
+                params![annotations[0].image_id.to_string()],
+                |r| r.get(0),
+            )
+            .map_err(store_err)?;
+        let tx = self.conn.unchecked_transaction().map_err(store_err)?;
+        for annotation in annotations {
+            seq += 1;
+            let id = format!(
+                "ann:{}:{:x}:{}:{}",
+                annotation.image_id,
+                annotation.rva.as_u64(),
+                annotation.kind,
+                seq
+            );
+            tx.execute(
+                "INSERT INTO annotation (id, image_id, rva, kind, body, actor, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    id,
+                    annotation.image_id.to_string(),
+                    annotation.rva.as_u64() as i64,
+                    annotation.kind,
+                    annotation.body,
+                    annotation.actor,
+                    annotation.created_at_ms,
+                    annotation.created_at_ms
+                ],
+            )
+            .map_err(store_err)?;
+        }
+        tx.commit().map_err(store_err)?;
+        Ok(())
+    }
+
+    /// Annotations of one image, optionally filtered to one RVA (bounded).
+    pub fn list_annotations(
+        &self,
+        image_id: ImageId,
+        rva: Option<Rva>,
+        limit: u32,
+    ) -> Result<Vec<AnnotationRecord>, RavelError> {
+        let limit = limit.clamp(1, 1000) as i64;
+        let sql = match rva {
+            Some(_) => {
+                "SELECT image_id, rva, kind, body, actor, created_at FROM annotation \
+                 WHERE image_id = ?1 AND rva = ?2 ORDER BY created_at ASC, rowid ASC LIMIT ?3"
+            }
+            None => {
+                "SELECT image_id, rva, kind, body, actor, created_at FROM annotation \
+                 WHERE image_id = ?1 ORDER BY created_at ASC, rowid ASC LIMIT ?2"
+            }
+        };
+        let mut stmt = self.conn.prepare(sql).map_err(store_err)?;
+        match rva {
+            Some(value) => {
+                let rows = stmt
+                    .query_map(params![image_id.to_string(), value.as_u64() as i64, limit], |r| {
+                        Ok(AnnotationRecord {
+                            image_id: r.get::<_, String>(0)?.parse().unwrap_or_else(|_| ImageId::nil()),
+                            rva: Rva(r.get::<_, i64>(1)? as u64),
+                            kind: r.get(2)?,
+                            body: r.get(3)?,
+                            actor: r.get(4)?,
+                            created_at_ms: r.get::<_, i64>(5)?,
+                        })
+                    })
+                    .map_err(store_err)?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row.map_err(store_err)?);
+                }
+                Ok(out)
+            }
+            None => {
+                let rows = stmt
+                    .query_map(params![image_id.to_string(), limit], |r| {
+                        Ok(AnnotationRecord {
+                            image_id: r.get::<_, String>(0)?.parse().unwrap_or_else(|_| ImageId::nil()),
+                            rva: Rva(r.get::<_, i64>(1)? as u64),
+                            kind: r.get(2)?,
+                            body: r.get(3)?,
+                            actor: r.get(4)?,
+                            created_at_ms: r.get::<_, i64>(5)?,
+                        })
+                    })
+                    .map_err(store_err)?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row.map_err(store_err)?);
+                }
+                Ok(out)
+            }
+        }
+    }
+
+    /// Replace the xref snapshot for each image in the batch (latest run wins).
+    pub fn insert_xrefs(&self, xrefs: &[XrefRecord]) -> Result<(), RavelError> {
+        if xrefs.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction().map_err(store_err)?;
+        let mut images: Vec<String> = Vec::new();
+        for xref in xrefs {
+            let key = xref.image_id.to_string();
+            if !images.contains(&key) {
+                tx.execute(
+                    "DELETE FROM xref WHERE image_id = ?1",
+                    params![key.clone()],
+                )
+                .map_err(store_err)?;
+                images.push(key);
+            }
+        }
+        let mut seq = 0usize;
+        for xref in xrefs {
+            seq += 1;
+            let id = format!(
+                "xref:{}:{}:{:x}:{:x}:{}",
+                xref.image_id,
+                seq,
+                xref.from_rva.as_u64(),
+                xref.to_rva.map_or(0, |v| v.as_u64()),
+                xref.kind
+            );
+            let meta_json = serde_json::to_string(&xref.meta).unwrap_or_default();
+            tx.execute(
+                "INSERT INTO xref (id, image_id, from_rva, to_rva, kind, provenance, confidence, rationale) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    id,
+                    xref.image_id.to_string(),
+                    xref.from_rva.as_u64() as i64,
+                    xref.to_rva.map(|v| v.as_u64() as i64),
+                    xref.kind,
+                    meta_json,
+                    format!("{:?}", xref.meta.confidence),
+                    xref.meta.rationale
+                ],
+            )
+            .map_err(store_err)?;
+        }
+        tx.commit().map_err(store_err)?;
+        Ok(())
+    }
+
+    /// Xrefs of one image, optionally filtered to one target RVA (bounded).
+    pub fn list_xrefs(
+        &self,
+        image_id: ImageId,
+        to_rva: Option<Rva>,
+        limit: u32,
+    ) -> Result<Vec<XrefRecord>, RavelError> {
+        let limit = limit.clamp(1, 5000) as i64;
+        let sql = match to_rva {
+            Some(_) => {
+                "SELECT from_rva, to_rva, kind, provenance FROM xref \
+                 WHERE image_id = ?1 AND to_rva = ?2 ORDER BY from_rva ASC, rowid ASC LIMIT ?3"
+            }
+            None => {
+                "SELECT from_rva, to_rva, kind, provenance FROM xref \
+                 WHERE image_id = ?1 ORDER BY from_rva ASC, rowid ASC LIMIT ?2"
+            }
+        };
+        let mut stmt = self.conn.prepare(sql).map_err(store_err)?;
+        let map_row = |r: &rusqlite::Row<'_>| -> Result<(u64, Option<u64>, String, String), rusqlite::Error> {
+            Ok((
+                r.get::<_, i64>(0)? as u64,
+                r.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+                r.get(2)?,
+                r.get(3)?,
+            ))
+        };
+        let mut tuples: Vec<(u64, Option<u64>, String, String)> = Vec::new();
+        match to_rva {
+            Some(value) => {
+                let rows = stmt
+                    .query_map(
+                        params![image_id.to_string(), value.as_u64() as i64, limit],
+                        map_row,
+                    )
+                    .map_err(store_err)?;
+                for row in rows {
+                    tuples.push(row.map_err(store_err)?);
+                }
+            }
+            None => {
+                let rows = stmt
+                    .query_map(params![image_id.to_string(), limit], map_row)
+                    .map_err(store_err)?;
+                for row in rows {
+                    tuples.push(row.map_err(store_err)?);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (from, to, kind, meta_json) in tuples {
+            let Ok(meta) = serde_json::from_str::<shared_types::FactMeta>(&meta_json) else {
+                continue;
+            };
+            out.push(XrefRecord {
+                image_id,
+                from_rva: Rva(from),
+                to_rva: to.map(Rva),
+                kind,
+                meta,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Insert basic blocks belonging to persisted functions.
     pub fn insert_blocks(&self, blocks: &[BasicBlockInsert]) -> Result<(), RavelError> {
         for chunk in blocks.chunks(5000) {
             let tx = self.conn.unchecked_transaction().map_err(store_err)?;

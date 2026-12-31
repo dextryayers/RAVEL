@@ -5,9 +5,12 @@
 //! nothing about Tauri, the frontend, Ghidra/Rizin, or LLM vendors — those are
 //! adapters over this crate (`app-services`, PHASE-08 MCP, PHASE-09 AI).
 
-use app_domain::{BinaryImage, FunctionRecord, SectionRecord, StringRecord, SymbolRecord};
+use app_domain::{
+    AnnotationRecord, BinaryImage, FunctionRecord, SectionRecord, StringRecord, SymbolRecord,
+    XrefRecord,
+};
 use architecture_core::{
-    provider_id_for_arch, ArchMode, ArchitectureRegistry, Endianness,
+    provider_id_for_arch, ArchMode, ArchitectureRegistry, Endianness, FlowKind,
 };
 use disassembler::{
     function_candidates, linear_sweep, recursive_traversal, scan_pointer_tables,
@@ -541,6 +544,45 @@ impl AppCore {
     /// end-to-end). Persists an `analysis_run` row, candidate functions,
     /// and their basic blocks; returns the full decoded stream for the
     /// service layer to page. Source bytes are hash-verified first.
+    /// Stored function candidates for one image, RVA order.
+    pub fn list_functions(
+        &self,
+        image_id: ImageId,
+    ) -> Result<Vec<FunctionRecord>, RavelError> {
+        self.store.list_functions(image_id, None)
+    }
+
+    /// Stored cross-references for one image, optionally filtered by target.
+    pub fn list_xrefs(
+        &self,
+        image_id: ImageId,
+        to_rva: Option<Rva>,
+        limit: u32,
+    ) -> Result<Vec<XrefRecord>, RavelError> {
+        self.store.list_xrefs(image_id, to_rva, limit)
+    }
+
+    /// Stored analyst annotations for one image, optionally filtered by RVA.
+    pub fn list_annotations(
+        &self,
+        image_id: ImageId,
+        rva: Option<Rva>,
+        limit: u32,
+    ) -> Result<Vec<AnnotationRecord>, RavelError> {
+        self.store.list_annotations(image_id, rva, limit)
+    }
+
+    /// Persist one analyst annotation and return it unchanged.
+    pub fn add_annotation(
+        &self,
+        annotation: AnnotationRecord,
+    ) -> Result<AnnotationRecord, RavelError> {
+        self.store
+            .insert_annotations(std::slice::from_ref(&annotation))?;
+        Ok(annotation)
+    }
+
+    /// Disassemble one image (recursive primary, linear on request).
     pub fn disassemble(
         &self,
         image_id: ImageId,
@@ -839,6 +881,54 @@ impl AppCore {
         }
         self.store.insert_functions(&fn_records)?;
         self.store.insert_blocks(&block_inserts)?;
+        let mut xref_records: Vec<XrefRecord> = Vec::new();
+        for instruction in &instructions {
+            let Some(target) = instruction.branch_target else {
+                continue;
+            };
+            let kind = match instruction.flow {
+                FlowKind::Call { .. } => "call",
+                FlowKind::Jump { .. } => "jump",
+                _ => continue,
+            };
+            xref_records.push(XrefRecord {
+                image_id: template.image,
+                from_rva: instruction.address.rva,
+                to_rva: Some(target),
+                kind: kind.to_string(),
+                meta: FactMeta::new(
+                    Provenance::Pass {
+                        name: "disassembly-xrefs".to_string(),
+                        version: 1,
+                    },
+                    instruction.confidence,
+                    format!(
+                        "{} at {:#x}",
+                        instruction.mnemonic,
+                        instruction.address.rva.as_u64()
+                    ),
+                )
+                .with_run(run_id),
+            });
+        }
+        for site in &unresolved {
+            xref_records.push(XrefRecord {
+                image_id: template.image,
+                from_rva: *site,
+                to_rva: None,
+                kind: "indirect-site".to_string(),
+                meta: FactMeta::new(
+                    Provenance::Pass {
+                        name: "disassembly-xrefs".to_string(),
+                        version: 1,
+                    },
+                    Confidence::Unknown,
+                    format!("unresolved indirect branch at {:#x}", site.as_u64()),
+                )
+                .with_run(run_id),
+            });
+        }
+        self.store.insert_xrefs(&xref_records)?;
 
         Ok(DisassemblyOutcome {
             run_id,

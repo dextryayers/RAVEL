@@ -764,6 +764,40 @@ pub struct CaseBundlePreviewDto {
 pub struct AppServices {
     core: Option<AppCore>,
     config: Config,
+    jobs: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, JobRecord>>>,
+}
+
+#[derive(Clone)]
+struct JobRecord {
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    inner: std::sync::Arc<std::sync::Mutex<JobInner>>,
+}
+
+struct JobInner {
+    status: String,
+    percent: u8,
+    message: String,
+    image_id: String,
+    mode: String,
+    result: Option<DisassemblyDto>,
+    error: Option<String>,
+}
+
+/// Streaming disassembly job snapshot (PLAN-2 P2-06).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobDto {
+    /// Job id returned by `create_disassembly_job`.
+    pub job_id: String,
+    /// `queued`, `running`, `done`, `cancelled`, or `failed`.
+    pub status: String,
+    /// Coarse progress percent (phase based, not a completion guarantee).
+    pub percent: u8,
+    /// Human-readable current phase message.
+    pub message: String,
+    /// Image being disassembled.
+    pub image_id: String,
+    /// Analysis mode label (`recursive` or `linear`).
+    pub mode: String,
 }
 
 impl Default for AppServices {
@@ -778,6 +812,9 @@ impl AppServices {
         Self {
             core: None,
             config: Config::default(),
+            jobs: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            )),
         }
     }
 
@@ -787,6 +824,9 @@ impl AppServices {
         Self {
             core: None,
             config,
+            jobs: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            )),
         }
     }
 
@@ -1130,23 +1170,25 @@ impl AppServices {
         let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
         let id = ImageId::from_str(req.image_id.trim())
             .map_err(|_| bad_request("image_id must be a UUID"))?;
-        let (mode, mode_label) = match req.mode.trim().to_lowercase().as_str() {
-            "recursive" => (DisassemblyMode::Recursive, "recursive"),
-            "linear" => (DisassemblyMode::Linear, "linear"),
-            other => {
-                return Err(bad_request(&format!(
-                    "mode must be \"recursive\" or \"linear\", got {other:?}"
-                )))
-            }
-        };
+        let (mode, mode_label) = parse_disassembly_mode(&req.mode)?;
         let outcome = core
             .disassemble(id, mode, req.thumb)
             .map_err(ApiError::from)?;
+        Ok(self.disassembly_dto(&req.image_id, mode_label, &outcome))
+    }
+
+    fn disassembly_dto(
+        &self,
+        image_id: &str,
+        mode_label: &str,
+        outcome: &app_core::DisassemblyOutcome,
+    ) -> DisassemblyDto {
+        let id = ImageId::from_str(image_id.trim()).unwrap_or_else(|_| ImageId::nil());
         // Recursive windows start at the image entry point, not at RVA 0:
         // header and section-alignment bytes decode as noise and must not
         // consume the bounded instruction window (PLAN-2 P2-01).
         let entry_rva = if mode_label == "recursive" {
-            self.image_detail(&req.image_id)
+            self.image_detail(image_id)
                 .ok()
                 .and_then(|detail| detail.image.entry_rva.as_deref().and_then(|v| parse_rva_value(v).ok()))
         } else {
@@ -1186,7 +1228,7 @@ impl AppServices {
                 successors: b.successors.iter().map(|s| hex_addr(s.as_u64())).collect(),
             })
             .collect();
-        Ok(DisassemblyDto {
+        DisassemblyDto {
             image_id: id.to_string(),
             run_id: outcome.run_id.to_string(),
             mode: mode_label.into(),
@@ -1209,7 +1251,170 @@ impl AppServices {
                 .collect(),
             unresolved_indirect_count: outcome.unresolved_indirect.len(),
             truncated: outcome.truncated,
+        }
+    }
+
+    /// Create a streaming disassembly job (PLAN-2 P2-06). Execution stays
+    /// with the embedding host thread via `run_disassembly_job`.
+    pub fn create_disassembly_job(
+        &self,
+        image_id: &str,
+        mode: &str,
+    ) -> Result<String, ApiError> {
+        let _core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let (_mode, mode_label) = parse_disassembly_mode(mode)?;
+        let job_id = format!("job-{}", shared_types::RunId::new());
+        let record = JobRecord {
+            cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            inner: std::sync::Arc::new(std::sync::Mutex::new(JobInner {
+                status: "queued".to_string(),
+                percent: 0,
+                message: "queued".to_string(),
+                image_id: id.to_string(),
+                mode: mode_label.to_string(),
+                result: None,
+                error: None,
+            })),
+        };
+        self.jobs
+            .lock()
+            .map_err(|_| bad_request("job registry unavailable"))?
+            .insert(job_id.clone(), record);
+        Ok(job_id)
+    }
+
+    /// Execute a created disassembly job on the calling thread.
+    /// Cancellation is cooperative: traversal stops at the next boundary
+    /// and the partial outcome is kept with status `cancelled`.
+    pub fn run_disassembly_job(&self, job_id: &str) {
+        let record = match self.jobs.lock().ok().and_then(|jobs| jobs.get(job_id).cloned()) {
+            Some(record) => record,
+            None => return,
+        };
+        let set_state = |status: &str, percent: u8, message: &str| {
+            if let Ok(mut inner) = record.inner.lock() {
+                inner.status = status.to_string();
+                inner.percent = percent;
+                inner.message = message.to_string();
+            }
+        };
+        set_state("running", 5, "starting");
+        let (image_id, mode_label) = match record.inner.lock() {
+            Ok(inner) => (inner.image_id.clone(), inner.mode.clone()),
+            Err(_) => return,
+        };
+        let Some(core) = self.core.as_ref() else {
+            set_state("failed", 0, "no project open");
+            return;
+        };
+        let id = match ImageId::from_str(image_id.trim()) {
+            Ok(id) => id,
+            Err(_) => {
+                set_state("failed", 0, "image_id must be a UUID");
+                return;
+            }
+        };
+        let mode = if mode_label == "linear" {
+            DisassemblyMode::Linear
+        } else {
+            DisassemblyMode::Recursive
+        };
+        let cancel_flag = record.cancel.clone();
+        let inner_progress = record.inner.clone();
+        let progress = move |percent: u8, message: &str| {
+            if let Ok(mut inner) = inner_progress.lock() {
+                inner.percent = percent;
+                inner.message = message.to_string();
+            }
+        };
+        let cancelled = move || cancel_flag.load(std::sync::atomic::Ordering::SeqCst);
+        match core.disassemble_with_control(id, mode, false, &cancelled, &progress) {
+            Ok(outcome) => {
+                let dto = self.disassembly_dto(&image_id, &mode_label, &outcome);
+                let cancelled_now =
+                    record.cancel.load(std::sync::atomic::Ordering::SeqCst);
+                if let Ok(mut inner) = record.inner.lock() {
+                    inner.result = Some(dto);
+                    inner.percent = 100;
+                    inner.status = if cancelled_now {
+                        "cancelled".to_string()
+                    } else {
+                        "done".to_string()
+                    };
+                    inner.message = format!(
+                        "{} instructions decoded",
+                        outcome.instruction_total
+                    );
+                }
+            }
+            Err(error) => {
+                if let Ok(mut inner) = record.inner.lock() {
+                    inner.status = "failed".to_string();
+                    inner.error = Some(format!("{error}"));
+                    inner.message = "failed".to_string();
+                }
+            }
+        }
+    }
+
+    fn job_record(&self, job_id: &str) -> Result<JobRecord, ApiError> {
+        self.jobs
+            .lock()
+            .map_err(|_| bad_request("job registry unavailable"))?
+            .get(job_id)
+            .cloned()
+            .ok_or_else(|| bad_request("unknown job_id"))
+    }
+
+    /// Snapshot of one disassembly job.
+    pub fn disassembly_job_status(&self, job_id: &str) -> Result<JobDto, ApiError> {
+        let record = self.job_record(job_id)?;
+        let inner = record
+            .inner
+            .lock()
+            .map_err(|_| bad_request("job state unavailable"))?;
+        Ok(JobDto {
+            job_id: job_id.to_string(),
+            status: inner.status.clone(),
+            percent: inner.percent,
+            message: inner.message.clone(),
+            image_id: inner.image_id.clone(),
+            mode: inner.mode.clone(),
         })
+    }
+
+    /// Request cancellation of a queued or running job. Returns false
+    /// when the job already finished.
+    pub fn cancel_disassembly_job(&self, job_id: &str) -> Result<bool, ApiError> {
+        let record = self.job_record(job_id)?;
+        let active = {
+            let inner = record
+                .inner
+                .lock()
+                .map_err(|_| bad_request("job state unavailable"))?;
+            inner.status == "running" || inner.status == "queued"
+        };
+        if active {
+            record
+                .cancel
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(active)
+    }
+
+    /// Finished disassembly DTO for one job, when available.
+    pub fn disassembly_job_result(
+        &self,
+        job_id: &str,
+    ) -> Result<Option<DisassemblyDto>, ApiError> {
+        let record = self.job_record(job_id)?;
+        let inner = record
+            .inner
+            .lock()
+            .map_err(|_| bad_request("job state unavailable"))?;
+        Ok(inner.result.clone())
     }
 
     /// Bounded static intelligence scan over real image facts (names,
@@ -2251,6 +2456,18 @@ fn build_regions(sections: &[SectionDto], entry_rva: Option<u64>) -> Vec<RegionD
             source,
         })
         .collect()
+}
+
+fn parse_disassembly_mode(
+    mode: &str,
+) -> Result<(DisassemblyMode, &'static str), ApiError> {
+    match mode.trim().to_lowercase().as_str() {
+        "recursive" => Ok((DisassemblyMode::Recursive, "recursive")),
+        "linear" => Ok((DisassemblyMode::Linear, "linear")),
+        other => Err(bad_request(&format!(
+            "mode must be \"recursive\" or \"linear\", got {other:?}"
+        ))),
+    }
 }
 
 fn parse_rva_value(s: &str) -> Result<u64, ApiError> {

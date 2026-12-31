@@ -1,12 +1,15 @@
 /**
- * `ravel-project-panel` - left explorer host for PHASE-01 (PLAN §33).
+ * `ravel-project-panel` - left explorer for the live workspace (UI part 3).
  *
- * Real create/open/close flows against `project-store` (Rust). No binary
- * import exists yet (PHASE-02): this panel manages *projects* only, and
- * says so. Error state renders the App. B.4 message + hint verbatim.
+ * Project creation and opening live only on the launch page
+ * (`ravel-onboarding-panel`). This panel is the in-session explorer: the
+ * current project, the separated binaries zone (import plus imported
+ * images), and the analysis explorers. Error state renders the App. B.4
+ * message + hint verbatim.
  *
- * Public contract: `focusOpenDir()` / `focusCreateDir()` move keyboard
- * focus into the named form (used by the shell shortcuts/actions).
+ * Public contract: `focusOpenDir()` / `focusCreateDir()` route keyboard
+ * focus to the launch page forms, and `focusImportPath()` focuses the
+ * binary import field used while a project is open.
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
@@ -23,9 +26,6 @@ import { workspaceStore } from "../stores/workspace-store.js";
 @customElement("ravel-project-panel")
 export class RavelProjectPanel extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
-  @state() private createDir = "";
-  @state() private createName = "";
-  @state() private openDirValue = "";
   @state() private importPath = "";
   @state() private rawBase = "";
   @state() private rawArch = "";
@@ -59,8 +59,23 @@ export class RavelProjectPanel extends LitElement {
     }
     .binaries-zone {
       border-bottom: 1px solid var(--border-strong);
+      border-top: 1px solid var(--border-strong);
       background: var(--bg-2);
       box-shadow: inset 0 1px 0 var(--border-strong);
+    }
+    .launch-guide {
+      margin: var(--sp-3);
+      padding: var(--sp-4);
+      border: 1px solid var(--accent-dim);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--r-panel);
+      background: var(--accent-wash);
+    }
+    .launch-guide p {
+      margin: 0 0 var(--sp-3);
+      color: var(--text-2);
+      font-size: var(--fs-sm);
+      line-height: 1.55;
     }
     .zone-title {
       padding: var(--sp-3) var(--sp-3) 0;
@@ -216,6 +231,14 @@ export class RavelProjectPanel extends LitElement {
       padding: var(--sp-2);
       text-align: left;
       white-space: normal;
+      transition:
+        transform var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    .image-item:hover:not(:disabled) {
+      transform: translateX(2px);
+      border-color: var(--accent-dim);
     }
     .image-item[aria-current="true"] {
       border-color: var(--accent);
@@ -234,8 +257,11 @@ export class RavelProjectPanel extends LitElement {
       display: flex;
       flex-direction: column;
       gap: 2px;
-      max-height: 220px;
+      height: 180px;
+      min-height: 72px;
+      max-height: 420px;
       overflow-y: auto;
+      resize: vertical;
     }
     .explorer-item {
       display: block;
@@ -381,16 +407,33 @@ export class RavelProjectPanel extends LitElement {
     this.unsubscribe = null;
   }
 
-  /** Move keyboard focus to the Open-project directory input. */
+  /** Route focus to the launch page Open-project form. */
   focusOpenDir(): void {
-    const el = this.renderRoot.querySelector<HTMLInputElement>("#open-dir");
-    el?.focus();
-    el?.select();
+    workspaceStore.openView("onboarding");
+    this.dispatchEvent(
+      new CustomEvent("ravel:focus-project-form", {
+        bubbles: true,
+        composed: true,
+        detail: { mode: "open" },
+      }),
+    );
   }
 
-  /** Move keyboard focus to the Create-project directory input. */
+  /** Route focus to the launch page Create-project form. */
   focusCreateDir(): void {
-    const el = this.renderRoot.querySelector<HTMLInputElement>("#create-dir");
+    workspaceStore.openView("onboarding");
+    this.dispatchEvent(
+      new CustomEvent("ravel:focus-project-form", {
+        bubbles: true,
+        composed: true,
+        detail: { mode: "create" },
+      }),
+    );
+  }
+
+  /** Move keyboard focus to the binary import path input. */
+  focusImportPath(): void {
+    const el = this.renderRoot.querySelector<HTMLInputElement>("#import-path");
     el?.focus();
     el?.select();
   }
@@ -399,73 +442,9 @@ export class RavelProjectPanel extends LitElement {
     return this.projectState.status === "connected";
   }
 
-  private async pickInto(target: "create" | "open"): Promise<void> {
-    let picked: string | null;
-    try {
-      picked = await ipc.pickProjectDir();
-    } catch (error) {
-      uiStore.log(
-        "project.pick_dir",
-        "error",
-        error instanceof Error ? error.message : "folder picker failed",
-      );
-      return;
-    }
-    if (picked === null) {
-      return;
-    }
-    if (target === "create") {
-      this.createDir = picked;
-    } else {
-      this.openDirValue = picked;
-    }
-  }
-
-  private async onCreate(event: Event): Promise<void> {
-    event.preventDefault();
-    const dir = this.createDir.trim();
-    const name = this.createName.trim();
-    if (dir === "" || name === "") {
-      this.formError = {
-        code: "PARSE",
-        message: "Directory and project name are both required.",
-        retryable: false,
-      };
-      return;
-    }
-    this.busy = true;
-    this.formError = null;
-    const result = await projectStore.create(dir, name);
-    this.busy = false;
-    if (result.ok) {
-      uiStore.log("project.create", "ok", `${result.value.name} @ ${dir}`);
-    } else {
-      this.formError = result.error;
-      uiStore.log("project.create", "error", result.error.message);
-    }
-  }
-
-  private async onOpen(event: Event): Promise<void> {
-    event.preventDefault();
-    const dir = this.openDirValue.trim();
-    if (dir === "") {
-      this.formError = {
-        code: "PARSE",
-        message: "Project directory is required.",
-        retryable: false,
-      };
-      return;
-    }
-    this.busy = true;
-    this.formError = null;
-    const result = await projectStore.open(dir);
-    this.busy = false;
-    if (result.ok) {
-      uiStore.log("project.open", "ok", `${result.value.name} @ ${dir}`);
-    } else {
-      this.formError = result.error;
-      uiStore.log("project.open", "error", result.error.message);
-    }
+  private openLaunchPage(): void {
+    workspaceStore.openView("onboarding");
+    uiStore.log("project.launch", "info", "Opened launch page from explorer");
   }
 
   private async onClose(): Promise<void> {
@@ -626,7 +605,7 @@ export class RavelProjectPanel extends LitElement {
       : "File picker is available in the desktop app only";
     return html`
       <section aria-label="Import binary">
-        <h3>Import binary</h3>
+        <h3>Add a binary to this project</h3>
         <p class="hint">
           Loaded statically (never executed) with size/count caps.
           ELF/PE/Mach-O detected by magic; archives expand to members.
@@ -808,12 +787,9 @@ export class RavelProjectPanel extends LitElement {
   }
 
   override render(): TemplateResult {
-    const canUseForms = this.connected && !this.busy;
-    const browseTitle = ipc.isTauri
-      ? "Browse for folder"
-      : "Folder picker is available in the desktop app only";
+    const hasProject = this.projectState.project !== null;
     return html`
-      <header>Project</header>
+      <header>Project live</header>
       <section aria-label="Backend connection">
         ${this.statusLine()}
         ${this.connected
@@ -830,92 +806,21 @@ export class RavelProjectPanel extends LitElement {
             </div>`}
       </section>
       ${this.errorBox()} ${this.currentProjectCard()}
-      <section aria-label="Create project">
-        <h3>Create project</h3>
-        <p class="hint">
-          A project is a directory holding <span class="mono">project.sqlite</span> plus
-          artifacts/backups/exports (PLAN App. F.1).
-        </p>
-        <form @submit=${this.onCreate}>
-          <label for="create-dir">Directory</label>
-          <input
-            id="create-dir"
-            class="mono"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="/path/to/project"
-            .value=${this.createDir}
-            ?disabled=${!canUseForms}
-            @input=${(e: Event) => {
-              this.createDir = (e.target as HTMLInputElement).value;
-            }}
-          />
-          <label for="create-name">Project name</label>
-          <input
-            id="create-name"
-            type="text"
-            autocomplete="off"
-            placeholder="My investigation"
-            .value=${this.createName}
-            ?disabled=${!canUseForms}
-            @input=${(e: Event) => {
-              this.createName = (e.target as HTMLInputElement).value;
-            }}
-          />
-          <div class="row">
-            <button
-              type="button"
-              title=${browseTitle}
-              ?disabled=${!ipc.isTauri || this.busy}
-              @click=${() => void this.pickInto("create")}
-            >
-              Browse…
-            </button>
-            <button type="submit" class="primary grow" ?disabled=${!canUseForms}>
-              Create project
-            </button>
-          </div>
-        </form>
-      </section>
-      <section aria-label="Open project">
-        <h3>Open project</h3>
-        <form @submit=${this.onOpen}>
-          <label for="open-dir">Project directory</label>
-          <input
-            id="open-dir"
-            class="mono"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="/path/to/project"
-            .value=${this.openDirValue}
-            ?disabled=${!canUseForms}
-            @input=${(e: Event) => {
-              this.openDirValue = (e.target as HTMLInputElement).value;
-            }}
-          />
-          <div class="row">
-            <button
-              type="button"
-              title=${browseTitle}
-              ?disabled=${!ipc.isTauri || this.busy}
-              @click=${() => void this.pickInto("open")}
-            >
-              Browse…
-            </button>
-            <button type="submit" class="primary grow" ?disabled=${!canUseForms}>
-              Open project
-            </button>
-          </div>
-        </form>
-      </section>
-      ${this.projectState.project !== null
+      ${hasProject
         ? html`<div class="binaries-zone">
             <div class="zone-title">Binaries in this project</div>
             ${this.importSection()} ${this.imagesSection()}
           </div>`
-        : ""}
+        : html`<div class="launch-guide" role="note">
+            <p>
+              No project is open. Create a new project or open an existing
+              one on the launch page, then return here to import binaries
+              and explore functions, symbols, and strings.
+            </p>
+            <button type="button" class="primary grow" style="width:100%" @click=${this.openLaunchPage}>
+              Open launch page
+            </button>
+          </div>`}
       ${this.analysisExplorerSection()}
     `;
   }

@@ -127,6 +127,43 @@ export class RavelSettingsPanel extends LitElement {
     }
     .ai-section { padding: 0; border-bottom: 0; }
     ravel-ai-panel { display: block; }
+    .ai-overview {
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-2);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .ai-overview h3 { color: var(--accent-strong); }
+    .ai-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sp-2);
+      margin-top: var(--sp-3);
+    }
+    .ai-actions button {
+      min-height: var(--control-h);
+      padding: 0 var(--sp-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-1);
+      color: var(--text-1);
+      font-weight: 650;
+      cursor: pointer;
+      transition:
+        transform var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
+    }
+    .ai-actions button:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent-dim);
+      background: var(--bg-3);
+    }
+    .ai-actions button:active { transform: translateY(0); }
+    .ai-actions button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--on-accent);
+    }
     section {
       padding: var(--sp-3);
       border-bottom: 1px solid var(--border);
@@ -789,6 +826,56 @@ export class RavelSettingsPanel extends LitElement {
     `;
   }
 
+  private aiTabSection(): TemplateResult {
+    const images = this.projectState.images ?? [];
+    const selected =
+      images.find((img) => img.id === this.projectState.selectedImageId) ?? null;
+    const baseName =
+      selected === null
+        ? "No binary selected"
+        : (selected.source_path.split(/[\\/]/).filter((part) => part !== "").pop() ??
+          selected.source_path);
+    const rva = this.workspaceState.selectedRva;
+    return html`
+      <section class="ai-overview" aria-label="AI overview for selected binary">
+        <h3>AI and MCP for this binary</h3>
+        <p class="hint">
+          Evidence stays bounded to observed RAVEL facts. The investigator
+          below prepares context and lists live MCP tools; no provider is
+          called from this panel and no answer is invented.
+        </p>
+        <dl>
+          <dt>Binary</dt>
+          <dd class="mono" title=${selected?.source_path ?? ""}>${baseName}</dd>
+          <dt>Format</dt>
+          <dd class="mono">
+            ${selected === null
+              ? "none selected"
+              : `${selected.format}${selected.arch !== undefined ? ` / ${selected.arch}` : ""} · ${selected.size_bytes} B`}
+          </dd>
+          <dt>Selection</dt>
+          <dd class="mono">${rva ?? "none (select an instruction first)"}</dd>
+          <dt>MCP tools</dt>
+          <dd>Live count in the investigator card below</dd>
+        </dl>
+        <div class="ai-actions">
+          <button type="button" class="primary" @click=${() => workspaceStore.openView("ai")}>
+            Full AI view
+          </button>
+          <button type="button" @click=${() => workspaceStore.openView("mcp")}>
+            MCP monitor
+          </button>
+          <button type="button" @click=${() => workspaceStore.openView("intelligence")}>
+            Intelligence
+          </button>
+        </div>
+      </section>
+      <section class="ai-section" aria-label="AI and MCP">
+        <ravel-ai-panel></ravel-ai-panel>
+      </section>
+    `;
+  }
+
   private onRightTabKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     const tabs = ["inspector", "live", "ai"] as const;
@@ -845,11 +932,7 @@ export class RavelSettingsPanel extends LitElement {
           `
         : tab === "live"
           ? html`${this.liveCodeSection()}`
-          : html`
-              <section class="ai-section" aria-label="AI and MCP">
-                <ravel-ai-panel></ravel-ai-panel>
-              </section>
-            `}
+          : this.aiTabSection()}
     `;
   }
 }

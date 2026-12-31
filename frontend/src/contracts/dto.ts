@@ -897,6 +897,27 @@ export function isCallGraphDto(value: unknown): value is CallGraphDto {
   );
 }
 
+export interface JobDto {
+  job_id: string;
+  status: string;
+  percent: number;
+  message: string;
+  image_id: string;
+  mode: string;
+}
+
+export function isJobDto(value: unknown): value is JobDto {
+  return (
+    isRecord(value) &&
+    typeof value["job_id"] === "string" &&
+    typeof value["status"] === "string" &&
+    typeof value["percent"] === "number" &&
+    typeof value["message"] === "string" &&
+    typeof value["image_id"] === "string" &&
+    typeof value["mode"] === "string"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

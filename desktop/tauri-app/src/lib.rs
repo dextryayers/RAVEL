@@ -13,7 +13,7 @@ use app_services::{
     ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
     ImportedImageDto, OnboardingStatusDto, OpenProjectRequest, PingResponse, ProjectDto,
     AnnotationDto, CallGraphDto, ConvertedCodeDto, ConvertedProgramDto, FunctionCandidateDto,
-    PseudocodeDto, XrefListDto,
+    JobDto, PseudocodeDto, XrefListDto,
     ReleaseStatusDto, SetWorkspaceLayoutRequest,
 };
 use ai_agents::Investigation;
@@ -186,6 +186,52 @@ fn image_call_graph(
     image_id: String,
 ) -> Result<CallGraphDto, ApiError> {
     lock(&state)?.backend_mut().image_call_graph(&image_id)
+}
+
+/// Start a streaming disassembly job on a worker thread (PLAN-2 P2-06).
+#[tauri::command]
+fn start_disassembly_job(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    image_id: String,
+    mode: String,
+) -> Result<String, ApiError> {
+    let job_id = lock(&state)?.backend_mut().create_disassembly_job(&image_id, &mode)?;
+    let job_for_thread = job_id.clone();
+    std::thread::spawn(move || {
+        let app_state = app.state::<AppState>();
+        if let Ok(mut guard) = app_state.0.lock() {
+            guard.backend_mut().run_disassembly_job(&job_for_thread);
+        }
+    });
+    Ok(job_id)
+}
+
+/// Snapshot of one disassembly job.
+#[tauri::command]
+fn disassembly_job_status(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<JobDto, ApiError> {
+    lock(&state)?.backend_mut().disassembly_job_status(&job_id)
+}
+
+/// Request cancellation of a running disassembly job.
+#[tauri::command]
+fn cancel_disassembly_job(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<bool, ApiError> {
+    lock(&state)?.backend_mut().cancel_disassembly_job(&job_id)
+}
+
+/// Finished DTO for one disassembly job, when available.
+#[tauri::command]
+fn disassembly_job_result(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<Option<DisassemblyDto>, ApiError> {
+    lock(&state)?.backend_mut().disassembly_job_result(&job_id)
 }
 
 /// Load and integrity-verify a saved case bundle by case id.
@@ -387,7 +433,11 @@ pub fn run_with_services(services: AppServices) {
             image_xrefs,
             image_annotations,
             add_annotation,
-            image_call_graph
+            image_call_graph,
+            start_disassembly_job,
+            disassembly_job_status,
+            cancel_disassembly_job,
+            disassembly_job_result
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

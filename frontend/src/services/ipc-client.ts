@@ -27,6 +27,7 @@ import {
   isAnnotationList,
   isFunctionCandidateList,
   isCallGraphDto,
+  isJobDto,
   isProjectDto,
   isReleaseStatusDto,
   toApiError,
@@ -52,6 +53,7 @@ import {
   type XrefListDto,
   type AnnotationDto,
   type CallGraphDto,
+  type JobDto,
   type ConvertedCodeDto,
   type ConvertedProgramDto,
   type ReleaseStatusDto,
@@ -386,6 +388,30 @@ export class IpcClient {
   /** Call graph over stored function candidates with BFS levels. */
   imageCallGraph(imageId: string): Promise<CallGraphDto> {
     return this.call("image_call_graph", { imageId }, isCallGraphDto);
+  }
+
+  /** Start a streaming disassembly job on a worker thread (PLAN-2 P2-06). */
+  startDisassemblyJob(imageId: string, mode: string): Promise<string> {
+    return this.call("start_disassembly_job", { imageId, mode }, (value): value is string => typeof value === "string");
+  }
+
+  /** Snapshot of one disassembly job. */
+  disassemblyJobStatus(jobId: string): Promise<JobDto> {
+    return this.call("disassembly_job_status", { jobId }, isJobDto);
+  }
+
+  /** Request cancellation of a running disassembly job. */
+  cancelDisassemblyJob(jobId: string): Promise<boolean> {
+    return this.call("cancel_disassembly_job", { jobId }, (value): value is boolean => typeof value === "boolean");
+  }
+
+  /** Finished disassembly DTO for one job, when available. */
+  disassemblyJobResult(jobId: string): Promise<DisassemblyDto | null> {
+    return this.call(
+      "disassembly_job_result",
+      { jobId },
+      (value): value is DisassemblyDto | null => value === null || isDisassemblyDto(value),
+    );
   }
 
   /** Prepare bounded evidence context without invoking an AI provider. */

@@ -56,6 +56,7 @@ export class RavelSettingsPanel extends LitElement {
 
   private liveGeneration = 0;
   private liveKey = "";
+  private liveTimer: number | undefined;
   private xrefKey = "";
   private unsubscribes: Array<() => void> = [];
 
@@ -351,6 +352,10 @@ export class RavelSettingsPanel extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    if (this.liveTimer !== undefined) {
+      window.clearTimeout(this.liveTimer);
+      this.liveTimer = undefined;
+    }
     for (const u of this.unsubscribes) {
       u();
     }
@@ -448,6 +453,16 @@ export class RavelSettingsPanel extends LitElement {
   }
 
   private maybeLoadLive(): void {
+    if (this.liveTimer !== undefined) {
+      window.clearTimeout(this.liveTimer);
+    }
+    this.liveTimer = window.setTimeout(() => {
+      this.liveTimer = undefined;
+      this.loadLiveNow();
+    }, 120);
+  }
+
+  private loadLiveNow(): void {
     const imageId = this.projectState.selectedImageId;
     const entry = imageId === null ? null : this.liveEntryRva();
     const key = `${imageId ?? ""}|${entry ?? ""}|${this.liveLang}`;

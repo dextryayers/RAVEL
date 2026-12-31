@@ -203,7 +203,40 @@ pub fn decompile_native(
     let mut simplified = 0;
     writeln!(text, "/* RAVEL native decompiler: experimental M1-M5 */").map_err(internal)?;
     writeln!(text, "function sub_{:x}() {{", function.entry.rva.as_u64()).map_err(internal)?;
+    let mut region_markers: std::collections::HashMap<intermediate_representation::BlockId, String> =
+        std::collections::HashMap::new();
+    for region in &regions {
+        match region {
+            Region::Loop(loop_info) => {
+                region_markers
+                    .entry(loop_info.header)
+                    .or_insert_with(|| {
+                        format!(
+                            "// loop header (latch block {}, {} blocks)",
+                            loop_info.latch,
+                            loop_info.body.len()
+                        )
+                    });
+            }
+            Region::If {
+                header,
+                then_block,
+                else_block,
+            } => {
+                region_markers.entry(*header).or_insert_with(|| match else_block {
+                    Some(else_block) => format!(
+                        "// conditional branch (then block {then_block}, else block {else_block})"
+                    ),
+                    None => format!("// conditional branch (then block {then_block})"),
+                });
+            }
+            Region::Sequence(_) => {}
+        }
+    }
     for block in &function.blocks {
+        if let Some(marker) = region_markers.get(&block.id) {
+            writeln!(text, "  {marker}").map_err(internal)?;
+        }
         let line = text.lines().count() as u32 + 1;
         source_map.push(SourceMapEntry {
             line,

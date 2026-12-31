@@ -8,6 +8,7 @@
 use app_core::{AppCore, Config, DisassemblyMode, RawParams};
 use event_system::EventBus;
 use serde::{Deserialize, Serialize};
+use app_domain::AnnotationRecord;
 use shared_types::{ApiError, Confidence, ImageId, RavelError};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -90,6 +91,12 @@ pub struct PseudocodeDto {
     pub source_map: Vec<decompiler_core::SourceMapEntry>,
     /// Experimental native flag.
     pub experimental: bool,
+    /// Variable hypotheses as JSON (experimental, may be empty).
+    pub variables: Vec<serde_json::Value>,
+    /// Type and signature hypotheses as JSON (experimental, may be empty).
+    pub types: Vec<serde_json::Value>,
+    /// Native decompiler diagnostics for this function.
+    pub diagnostics: Vec<String>,
 }
 
 /// Analysis status event snapshot for UI task/state surfaces.
@@ -164,6 +171,7 @@ impl PseudocodeDto {
     /// Convert normalized pseudocode to an IPC-safe DTO.
     pub fn from_pseudocode(
         value: &decompiler_core::Pseudocode,
+        diagnostics: &[String],
     ) -> Result<Self, RavelError> {
         Ok(Self {
             entry_rva: format!("{:#x}", value.function.rva.as_u64()),
@@ -172,6 +180,9 @@ impl PseudocodeDto {
                 .map_err(|e| RavelError::Internal { bug: e.to_string() })?,
             source_map: value.source_map.clone(),
             experimental: value.experimental,
+            variables: value.variables.clone(),
+            types: value.types.clone(),
+            diagnostics: diagnostics.to_vec(),
         })
     }
 }
@@ -187,6 +198,10 @@ pub struct ConvertedCodeDto {
     pub code: String,
     /// Always true in PLAN-2: conversion is a reading aid, not recompilation.
     pub experimental: bool,
+    /// Type and signature hypothesis count from the source pseudocode.
+    pub types_count: usize,
+    /// Variable hypothesis count from the source pseudocode.
+    pub variables_count: usize,
 }
 
 /// Serializable whole-program conversion summary (PLAN-2 P2-04).
@@ -204,6 +219,84 @@ pub struct ConvertedProgramDto {
     pub remaining: usize,
     /// Always true in PLAN-2.
     pub experimental: bool,
+}
+
+/// One stored cross-reference row (PLAN-2 P2-02).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XrefDto {
+    /// Source instruction RVA as hex.
+    pub from_rva: String,
+    /// Target RVA as hex, or `null` for unresolved indirect sites.
+    pub to_rva: Option<String>,
+    /// Kind: `call`, `jump`, or `indirect-site`.
+    pub kind: String,
+    /// Producer confidence label.
+    pub confidence: String,
+    /// Producer rationale.
+    pub rationale: String,
+}
+
+/// Bounded xref list for one target RVA.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XrefListDto {
+    /// Target RVA as hex.
+    pub target_rva: String,
+    /// Sources pointing at the target (bounded page).
+    pub xrefs: Vec<XrefDto>,
+    /// Total matching rows before the page cap.
+    pub total: usize,
+    /// True when the page cap hid rows.
+    pub truncated: bool,
+}
+
+/// One analyst annotation row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnotationDto {
+    /// Attachment RVA as hex.
+    pub rva: String,
+    /// Kind: `comment`, `note`, or `bookmark`.
+    pub kind: String,
+    /// Body text.
+    pub body: String,
+    /// Actor who wrote it.
+    pub actor: String,
+    /// Creation time (unix ms).
+    pub created_at_ms: i64,
+}
+
+/// One call-graph node: a stored function candidate.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallGraphNodeDto {
+    /// Function entry RVA as hex.
+    pub entry_rva: String,
+    /// Analyst or symbol name, when known.
+    pub name: Option<String>,
+    /// BFS level from the image entry, or `null` when unreachable.
+    pub level: Option<u32>,
+}
+
+/// One call-graph edge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallGraphEdgeDto {
+    /// Caller entry RVA as hex.
+    pub from_rva: String,
+    /// Callee entry RVA as hex.
+    pub to_rva: String,
+    /// Edge kind from the xref row (`call` or `jump`).
+    pub kind: String,
+}
+
+/// Call graph summary for one image (PLAN-2 P2-02).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallGraphDto {
+    /// Function nodes in entry order (bounded).
+    pub nodes: Vec<CallGraphNodeDto>,
+    /// Direct edges between node entries (bounded).
+    pub edges: Vec<CallGraphEdgeDto>,
+    /// Unresolved indirect branch sites counted during disassembly.
+    pub unresolved_indirect_count: usize,
+    /// True when node or edge caps hid rows.
+    pub truncated: bool,
 }
 
 /// Request to create a project in a directory.
@@ -1300,10 +1393,10 @@ impl AppServices {
                 abi: None,
             },
         );
-        let (pseudocode, _quality) =
+        let (pseudocode, quality) =
             decompiler_native::decompile_native(&ir, Some(outcome.run_id))
                 .map_err(ApiError::from)?;
-        PseudocodeDto::from_pseudocode(&pseudocode).map_err(ApiError::from)
+        PseudocodeDto::from_pseudocode(&pseudocode, &quality.diagnostics).map_err(ApiError::from)
     }
 
     /// Convert one known function candidate to a target language (PLAN-2 P2-04).
@@ -1327,6 +1420,8 @@ impl AppServices {
             language: target.id().to_string(),
             code,
             experimental: true,
+            types_count: pseudo.types.len(),
+            variables_count: pseudo.variables.len(),
         })
     }
 
@@ -1456,6 +1551,222 @@ impl AppServices {
             deduplicated,
             remaining,
             experimental: true,
+        })
+    }
+
+    /// Stored function candidates for one image (PLAN-2 P2-02.001).
+    pub fn image_functions(
+        &self,
+        image_id: &str,
+    ) -> Result<Vec<FunctionCandidateDto>, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let records = core.list_functions(id).map_err(ApiError::from)?;
+        Ok(records
+            .into_iter()
+            .map(|record| FunctionCandidateDto {
+                entry_rva: hex_addr(record.entry_rva.as_u64()),
+                end_rva: record.end_rva.map(|end| hex_addr(end.as_u64())),
+                name: record.name,
+                confidence: confidence_label(record.confidence).to_string(),
+                rationale: record.rationale,
+            })
+            .collect())
+    }
+
+    /// Cross-references pointing at one target RVA (PLAN-2 P2-02.002).
+    pub fn image_xrefs(
+        &self,
+        image_id: &str,
+        target_rva: &str,
+    ) -> Result<XrefListDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let target = parse_rva_value(target_rva)?;
+        let rows = core
+            .list_xrefs(id, Some(shared_types::Rva(target)), 5001)
+            .map_err(ApiError::from)?;
+        let total = rows.len();
+        let truncated = total > 200;
+        Ok(XrefListDto {
+            target_rva: hex_addr(target),
+            xrefs: rows
+                .into_iter()
+                .take(200)
+                .map(|row| XrefDto {
+                    from_rva: hex_addr(row.from_rva.as_u64()),
+                    to_rva: row.to_rva.map(|value| hex_addr(value.as_u64())),
+                    kind: row.kind,
+                    confidence: confidence_label(row.meta.confidence).to_string(),
+                    rationale: row.meta.rationale,
+                })
+                .collect(),
+            total,
+            truncated,
+        })
+    }
+
+    /// Analyst annotations for one image, optionally filtered by RVA.
+    pub fn image_annotations(
+        &self,
+        image_id: &str,
+        rva: Option<&str>,
+    ) -> Result<Vec<AnnotationDto>, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let filter = match rva {
+            Some(value) if !value.trim().is_empty() => {
+                Some(shared_types::Rva(parse_rva_value(value)?))
+            }
+            _ => None,
+        };
+        let rows = core
+            .list_annotations(id, filter, 200)
+            .map_err(ApiError::from)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| AnnotationDto {
+                rva: hex_addr(row.rva.as_u64()),
+                kind: row.kind,
+                body: row.body,
+                actor: row.actor,
+                created_at_ms: row.created_at_ms,
+            })
+            .collect())
+    }
+
+    /// Persist one analyst annotation (comment, note, or bookmark).
+    pub fn add_annotation(
+        &self,
+        image_id: &str,
+        rva: &str,
+        kind: &str,
+        body: &str,
+    ) -> Result<AnnotationDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let target = parse_rva_value(rva)?;
+        if !matches!(kind, "comment" | "note" | "bookmark") {
+            return Err(bad_request("kind must be comment, note, or bookmark"));
+        }
+        let body = body.trim();
+        if body.is_empty() || body.chars().count() > 2000 {
+            return Err(bad_request("body must be 1..=2000 characters"));
+        }
+        let record = AnnotationRecord {
+            image_id: id,
+            rva: shared_types::Rva(target),
+            kind: kind.to_string(),
+            body: body.to_string(),
+            actor: "analyst".to_string(),
+            created_at_ms: shared_types::now_ms(),
+        };
+        core.add_annotation(record.clone()).map_err(ApiError::from)?;
+        Ok(AnnotationDto {
+            rva: hex_addr(record.rva.as_u64()),
+            kind: record.kind,
+            body: record.body,
+            actor: record.actor,
+            created_at_ms: record.created_at_ms,
+        })
+    }
+
+    /// Call graph over stored function candidates (PLAN-2 P2-02.003).
+    /// Runs recursive disassembly first when no functions are stored yet.
+    /// Levels come from the native C++ BFS kernel; failure falls back to
+    /// entry order with null levels rather than wrong levels.
+    pub fn image_call_graph(
+        &self,
+        image_id: &str,
+    ) -> Result<CallGraphDto, ApiError> {
+        let core = self.core.as_ref().ok_or_else(|| no_project_error())?;
+        let id = ImageId::from_str(image_id.trim())
+            .map_err(|_| bad_request("image_id must be a UUID"))?;
+        let mut functions = core.list_functions(id).map_err(ApiError::from)?;
+        if functions.is_empty() {
+            self.disassemble(DisassembleRequest {
+                image_id: image_id.to_string(),
+                mode: "recursive".to_string(),
+                thumb: false,
+            })?;
+            functions = core.list_functions(id).map_err(ApiError::from)?;
+        }
+        functions.sort_by_key(|record| record.entry_rva.as_u64());
+        let total_nodes = functions.len();
+        let capped: Vec<_> = functions.into_iter().take(200).collect();
+        let index_of: std::collections::HashMap<u64, u32> = capped
+            .iter()
+            .enumerate()
+            .map(|(index, record)| (record.entry_rva.as_u64(), index as u32))
+            .collect();
+        let xrefs = core.list_xrefs(id, None, 5000).map_err(ApiError::from)?;
+        let unresolved_indirect_count = xrefs
+            .iter()
+            .filter(|row| row.kind == "indirect-site")
+            .count();
+        let mut edge_set = std::collections::BTreeSet::new();
+        for xref in &xrefs {
+            if xref.kind != "call" && xref.kind != "jump" {
+                continue;
+            }
+            let Some(to_rva) = xref.to_rva else { continue };
+            if let (Some(&from_index), Some(&to_index)) = (
+                index_of.get(&xref.from_rva.as_u64()),
+                index_of.get(&to_rva.as_u64()),
+            ) {
+                edge_set.insert((from_index, to_index, xref.kind.clone()));
+            }
+        }
+        let mut edges: Vec<(u32, u32, String)> = edge_set.into_iter().collect();
+        let truncated_edges = edges.len() > 2000;
+        edges.truncate(2000);
+        let entry_index = self
+            .image_detail(image_id)
+            .ok()
+            .and_then(|detail| detail.image.entry_rva)
+            .and_then(|value| parse_rva_value(&value).ok())
+            .and_then(|entry| index_of.get(&entry).copied())
+            .unwrap_or(0);
+        let levels: Vec<Option<u32>> =
+            if capped.is_empty() {
+                Vec::new()
+            } else {
+                native_probe::probe_bfs_levels(
+                    &edges
+                        .iter()
+                        .map(|(from, to, _)| (*from, *to))
+                        .collect::<Vec<_>>(),
+                    capped.len() as u32,
+                    entry_index,
+                )
+                .unwrap_or_else(|_| vec![None; capped.len()])
+            };
+        let nodes: Vec<CallGraphNodeDto> = capped
+            .iter()
+            .enumerate()
+            .map(|(index, record)| CallGraphNodeDto {
+                entry_rva: hex_addr(record.entry_rva.as_u64()),
+                name: record.name.clone(),
+                level: levels.get(index).copied().flatten(),
+            })
+            .collect();
+        let edge_dtos: Vec<CallGraphEdgeDto> = edges
+            .into_iter()
+            .map(|(from, to, kind)| CallGraphEdgeDto {
+                from_rva: hex_addr(capped[from as usize].entry_rva.as_u64()),
+                to_rva: hex_addr(capped[to as usize].entry_rva.as_u64()),
+                kind,
+            })
+            .collect();
+        Ok(CallGraphDto {
+            nodes,
+            edges: edge_dtos,
+            unresolved_indirect_count,
+            truncated: total_nodes > 200 || truncated_edges,
         })
     }
 

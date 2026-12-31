@@ -8,6 +8,7 @@
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ipc } from "../services/ipc-client.js";
+import type { AnnotationDto, XrefDto } from "../contracts/dto.js";
 import {
   projectStore,
   type ProjectState,
@@ -45,9 +46,17 @@ export class RavelSettingsPanel extends LitElement {
   @state() private liveEntry: string | null = null;
   @state() private liveLoading = false;
   @state() private liveError: string | null = null;
+  @state() private liveTypes = 0;
+  @state() private liveVars = 0;
+  @state() private xrefList: XrefDto[] | null = null;
+  @state() private xrefTotal = 0;
+  @state() private xrefTruncated = false;
+  @state() private annotations: AnnotationDto[] = [];
+  @state() private annotationText = "";
 
   private liveGeneration = 0;
   private liveKey = "";
+  private xrefKey = "";
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -230,6 +239,49 @@ export class RavelSettingsPanel extends LitElement {
       font-size: var(--fs-sm);
       margin: var(--sp-2) 0 0;
     }
+    .xref-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: var(--sp-2) 0;
+    }
+    .xref-btn {
+      min-height: 26px;
+      padding: 0 var(--sp-2);
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+    }
+    .annotations {
+      margin-top: var(--sp-3);
+    }
+    .annotation {
+      font-size: var(--fs-sm);
+      color: var(--text-2);
+      padding: 5px 0;
+      border-top: 1px solid var(--border);
+      overflow-wrap: anywhere;
+    }
+    .annotation-form {
+      display: flex;
+      gap: var(--sp-2);
+      margin-top: var(--sp-2);
+    }
+    .annotation-form input {
+      flex: 1;
+      min-width: 0;
+      min-height: 28px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-2);
+      font-size: var(--fs-sm);
+    }
+    .annotation-form input:focus {
+      border-color: var(--accent);
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-wash);
+    }
     /* Part 2 polish: scrollbars, selection, focus, card motion */
     @keyframes ravel-fade-in {
       from { opacity: 0; }
@@ -287,10 +339,12 @@ export class RavelSettingsPanel extends LitElement {
       projectStore.subscribe((s) => {
         this.projectState = s;
         this.maybeLoadLive();
+        this.maybeLoadXrefsAnnotations();
       }),
       workspaceStore.subscribe((s) => {
         this.workspaceState = s;
         this.maybeLoadLive();
+        this.maybeLoadXrefsAnnotations();
       }),
     );
   }
@@ -418,6 +472,8 @@ export class RavelSettingsPanel extends LitElement {
         if (generation !== this.liveGeneration) return;
         this.liveCode = dto.code;
         this.liveEntry = dto.entry_rva;
+        this.liveTypes = dto.types_count;
+        this.liveVars = dto.variables_count;
         this.liveLoading = false;
       })
       .catch((error: unknown) => {
@@ -509,6 +565,69 @@ export class RavelSettingsPanel extends LitElement {
     `;
   }
 
+  private maybeLoadXrefsAnnotations(): void {
+    const imageId = this.projectState.selectedImageId;
+    const rva = this.workspaceState.selectedRva;
+    const key = `${imageId ?? ""}|${rva ?? ""}`;
+    if (imageId === null || rva === null) {
+      if (this.xrefKey !== key) {
+        this.xrefKey = key;
+        this.xrefList = null;
+        this.xrefTotal = 0;
+        this.xrefTruncated = false;
+        this.annotations = [];
+      }
+      return;
+    }
+    if (key === this.xrefKey) return;
+    this.xrefKey = key;
+    void ipc
+      .imageXrefs(imageId, rva)
+      .then((dto) => {
+        if (this.xrefKey !== key) return;
+        this.xrefList = dto.xrefs;
+        this.xrefTotal = dto.total;
+        this.xrefTruncated = dto.truncated;
+      })
+      .catch(() => {
+        if (this.xrefKey !== key) return;
+        this.xrefList = [];
+        this.xrefTotal = 0;
+        this.xrefTruncated = false;
+      });
+    void ipc
+      .imageAnnotations(imageId, rva)
+      .then((list) => {
+        if (this.xrefKey === key) this.annotations = list;
+      })
+      .catch(() => {
+        if (this.xrefKey === key) this.annotations = [];
+      });
+  }
+
+  private onAddAnnotation(event: Event): void {
+    event.preventDefault();
+    const imageId = this.projectState.selectedImageId;
+    const rva = this.workspaceState.selectedRva;
+    const body = this.annotationText.trim();
+    if (imageId === null || rva === null || body === "") return;
+    void ipc
+      .addAnnotation(imageId, rva, "comment", body)
+      .then(() => {
+        this.annotationText = "";
+        this.xrefKey = "";
+        this.maybeLoadXrefsAnnotations();
+        uiStore.log("annotation.add", "ok", `comment at ${rva}`);
+      })
+      .catch((error: unknown) => {
+        uiStore.log(
+          "annotation.add",
+          "error",
+          error instanceof Error ? error.message : "Annotation could not be saved.",
+        );
+      });
+  }
+
   private selectionInspector(): TemplateResult {
     const rva = this.workspaceState.selectedRva;
     const disassembly = this.projectState.disassembly;
@@ -521,6 +640,19 @@ export class RavelSettingsPanel extends LitElement {
         </section>
       `;
     }
+    const num = (value: string | undefined | null): number | null => {
+      if (value === undefined || value === null || value === "") return null;
+      const parsed = value.toLowerCase().startsWith("0x")
+        ? Number.parseInt(value, 16)
+        : Number.NaN;
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const rvaNum = num(rva);
+    const candidate = (disassembly?.candidates ?? []).find((item) => {
+      const start = num(item.entry_rva);
+      const end = num(item.end_rva);
+      return start !== null && rvaNum !== null && rvaNum >= start && (end === null || rvaNum < end);
+    });
     const instruction = disassembly?.instructions.find((candidate) => candidate.rva === rva);
     const block = disassembly?.blocks.find((candidate) => candidate.start_rva === (this.workspaceState.selectedBlock ?? rva));
     const symbol = detail?.symbols.find((candidate) => candidate.rva === rva);
@@ -557,8 +689,52 @@ export class RavelSettingsPanel extends LitElement {
                 <dt>Encoding / entropy</dt><dd>${string.encoding} · ${string.entropy.toFixed(2)}</dd>
               `
             : ""}
-          <dt>Types / annotations</dt><dd>No type hypothesis attached to this selection</dd>
+          ${candidate !== undefined
+            ? html`
+                <dt>Function</dt><dd class="mono">${candidate.name ?? `sub_${candidate.entry_rva.replace("0x", "")}`} ${candidate.entry_rva} to ${candidate.end_rva ?? "?"}</dd>
+                <dt>Function confidence</dt><dd>${candidate.confidence}: ${candidate.rationale}</dd>
+              `
+            : ""}
+          <dt>Types / annotations</dt><dd>${this.liveTypes > 0 ? `${this.liveTypes} type hypotheses and ${this.liveVars} variables (experimental, see Live Code)` : "No type hypothesis attached to this selection"}</dd>
+          ${this.xrefList !== null
+            ? html`<dt>Xrefs</dt><dd>${this.xrefList.length === 0 ? "none recorded in the latest run" : `${this.xrefTotal} source${this.xrefTotal === 1 ? "" : "s"}${this.xrefTruncated ? " (first 200 shown)" : ""}`}</dd>`
+            : ""}
         </dl>
+        ${this.xrefList !== null && this.xrefList.length > 0
+          ? html`<div class="xref-list" role="group" aria-label="Cross references to this address">
+              ${this.xrefList.map(
+                (xref) => html`<button
+                  type="button"
+                  class="xref-btn mono"
+                  title=${xref.rationale}
+                  @click=${() => workspaceStore.selectAddress(xref.from_rva)}
+                >
+                  ${xref.from_rva} ${xref.kind}
+                </button>`,
+              )}
+            </div>`
+          : ""}
+        <div class="annotations" aria-label="Annotations at this address">
+          ${this.annotations.map(
+            (annotation) => html`<div class="annotation">
+              <span class="mono">${annotation.kind}</span> ${annotation.body}
+              <span class="hint">${annotation.actor}</span>
+            </div>`,
+          )}
+          <form class="annotation-form" @submit=${this.onAddAnnotation}>
+            <input
+              type="text"
+              placeholder=${`Add a comment at ${rva}`}
+              aria-label="Annotation body"
+              maxlength="2000"
+              .value=${this.annotationText}
+              @input=${(e: Event) => {
+                this.annotationText = (e.target as HTMLInputElement).value;
+              }}
+            />
+            <button type="submit" ?disabled=${this.annotationText.trim() === ""}>Add</button>
+          </form>
+        </div>
         <button class="selection-action" type="button" @click=${() => workspaceStore.openView("assembly")}>Open synchronized assembly</button>
         <button
           class="selection-action"

@@ -199,6 +199,10 @@ export class RavelPseudocodeView extends LitElement {
           <dt>Backend</dt><dd>${source}</dd>
           <dt>Experimental</dt><dd>${this.result.experimental ? "yes. Native M-path, verify against assembly" : "no"}</dd>
           <dt>Source map</dt><dd>${this.result.source_map.length} entries</dd>
+          <dt>Hypotheses</dt><dd>${this.result.types.length} type, ${this.result.variables.length} variable (experimental)</dd>
+          ${this.result.diagnostics.map(
+            (diagnostic) => html`<dt>Diagnostic</dt><dd>${diagnostic}</dd>`,
+          )}
         </dl>
       </article>
     `;

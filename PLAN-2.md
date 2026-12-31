@@ -4,6 +4,7 @@
 
 - Status: Accepted as the post-foundation roadmap (builds on PLAN-1 PHASE-00..20 and PLAN-C-CPP NCC-00..15)
 - Date: 2026-12-31
+- Deepening pass: 2026-12-31 (file-level maps, sprint sequence, evidence templates, per-language deep dives, and acceptance checklists in sections 14-18)
 - Companion documents: `PLAN-1.md` (parent blueprint), `PLAN-C-CPP.md` (native plan), `docs/roadmap-status.md` (live state), `docs/adr/` (decisions ADR-0001..0019)
 
 ### How to read this document
@@ -427,7 +428,171 @@ ABI rule: PLAN-2 adds no new native symbols. If a future phase proves a kernel g
 - Whole-program decompilation correctness scoring: needs a labeled corpus and human-reviewed ground truth before any ratio is published.
 - Additional target languages beyond the six in P2-04: each new renderer is a golden-test obligation, not a flag flip.
 
-## 13. Release gate for PLAN-2
+## 14. File-level implementation map
+
+Paths are the current on-disk locations. A task that needs a new file names it here first; unlisted new files require updating this map in the same commit series.
+
+### 14.1 Rust (`crates/`, `desktop/`)
+
+| Concern | Files | PLAN-2 phases |
+|---|---|---|
+| Shared DTOs and errors | `crates/shared-types/src/lib.rs` | P2-01 region DTO, P2-03 selection contract v2 |
+| Service facade and wire DTOs | `crates/app-services/src/lib.rs` | P2-01 entry windows, P2-04 convert DTOs, P2-06 job DTOs |
+| Core disassembly and persistence | `crates/app-core/src/lib.rs`, `crates/project-store/src/lib.rs` | P2-01 traversal, P2-02 function and xref stores |
+| Decoder seam and x86 provider | `crates/disassembler/src/lib.rs`, `crates/architecture-x86/src/lib.rs`, `crates/architecture-arm/src/lib.rs`, `crates/architecture-riscv/src/lib.rs`, `crates/architecture-misc/src/lib.rs` | P2-01, P2-11 differential corpus |
+| IR and lifting | `crates/intermediate-representation/src/lib.rs` and its lift module | P2-03 structured regions input |
+| CFG, dataflow, types | `crates/analysis-controlflow/src/lib.rs`, `crates/analysis-dataflow/src/lib.rs`, `crates/analysis-types/src/lib.rs`, `crates/analysis-static/src/lib.rs` | P2-02, P2-03 |
+| Decompiler core and native | `crates/decompiler-core/src/lib.rs`, `crates/decompiler-native/src/lib.rs`, `crates/decompiler-native/src/convert.rs` | P2-03 M6-M8, P2-04 converter and whole-program assembly |
+| External adapters (reference only) | `crates/decompiler-adapter-ghidra/`, `crates/decompiler-adapter-rizin/` | P2-03 comparison in tests, no runtime dependency |
+| MCP protocol and server | `crates/mcp-protocol/src/lib.rs`, `crates/mcp-server/src/lib.rs`, `crates/mcp-server/src/bin/ravel-mcp.rs` | P2-08 conversion tools |
+| Tasks and events | `crates/task-scheduler/src/lib.rs`, `crates/event-system/src/lib.rs`, `crates/telemetry/src/lib.rs` | P2-06 streaming jobs |
+| Shell translation layer | `desktop/tauri-app/src/lib.rs`, `desktop/tauri-app/tauri.conf.json` | P2-04/P2-08 commands, P2-12 packaging |
+| Intelligence and diff engines | `crates/binary-intelligence/src/lib.rs`, `crates/binary-diff/src/lib.rs` | P2-02 xrefs input, P2-07 kernel adoption checks |
+| Formats and loader | `crates/binary-elf/`, `crates/binary-pe/`, `crates/binary-mach-o/`, `crates/binary-firmware/`, `crates/binary-wasm/`, `crates/binary-managed/`, `crates/binary-loader/` | P2-01 entry sets per format |
+| Security and release policy | `crates/security-audit/src/lib.rs`, `crates/release-engineering/src/lib.rs`, `crates/performance-core/src/lib.rs` | P2-11, P2-12 |
+
+### 14.2 C (`crates/native-probe/native/`, pure C11)
+
+| File | Exports used by PLAN-2 | Consumer |
+|---|---|---|
+| `ravel_checksums.c` | FNV-1a64 (`probe_fnv1a64`), Adler-32, histogram | P2-04 dedupe fingerprint; P2-07 re-benchmark only |
+| `ravel_crc32.c` | CRC32 | Existing consumers; converter body checksums in tests |
+| `ravel_strings.c` | ASCII and UTF-16LE string scan with caps | P2-02 string xrefs input (existing intelligence path) |
+| `ravel_probe.h` | Shared C ABI v1 surface for every kernel above | Wrapper verification in `crates/native-probe/src/lib.rs` |
+
+Rules: no new C symbols in PLAN-2 without a spike ADR (section 8). New kernels, if ever justified, follow ADR-0019 semver: additive symbols only, wrapper rejects ABI mismatch, old symbols stay one release.
+
+### 14.3 C++ (`crates/native-probe/native/`, C++17 subset, exceptions and RTTI off)
+
+| File | Kernels | PLAN-2 use |
+|---|---|---|
+| `ravel_probe.cpp` | BMH find and find-all (runtime AVX2 dispatch), Aho-Corasick, windowed entropy, structural fingerprint, constant folding, AVX2 probe | P2-07 adoption decisions; entropy bands feed P2-01 region labels via existing Rust mirrors |
+| `ravel_graph.cpp` | CSR build, bitset dominators, BFS levels | P2-04 callees-first ordering (adopted); P2-03 region helpers where re-benchmarked |
+| `ravel_debug_linux.cpp` | ptrace attach, register read, detach (Linux only) | Unchanged; consent gating stays in Rust (`debugger-core`) |
+
+Caps are revalidated inside the kernels (pattern counts and bytes, node caps, output caps with truncation flags), never trusted from callers.
+
+### 14.4 Python (`python/`)
+
+| File | Contents | PLAN-2 work |
+|---|---|---|
+| `python/ravel_client.py` | Stdlib NDJSON client, handshake, typed errors, one helper per MCP tool, conversion helpers with client-side language and cap validation | P2-08 done for conversion; future tools follow the same validation pattern |
+| `python/test_ravel_client.py` | Stub-transport unit tests, env-gated live smoke against `RAVEL_MCP_BIN` | P2-08 conversion validation tests done; live conversion smoke rides the same gate |
+| `python/examples/convert_binary.py` (new in P2-08 follow-up) | Cookbook: import or select a fixture image, convert one function and the whole program to Python and Rust, print coverage footer | Scheduled inside P2-08; must run against the live smoke path in docs, not claim execution in unit tests |
+| `docs/architecture/mcp-python-parity.md` | Tool, tier, helper, and UI surface table | Updated with the two conversion tools; any future tool updates all three lists in one change series |
+
+### 14.5 TypeScript (`frontend/src/`)
+
+| Area | Files | PLAN-2 work |
+|---|---|---|
+| Contracts | `contracts/dto.ts` | Guards for every new DTO (region, selection v2, job, conversion); unknown narrowing only |
+| IPC | `services/ipc-client.ts` | One typed method per command, mirrors for MCP names where applicable |
+| Stores | `stores/project-store.ts`, `stores/workspace-store.ts`, `stores/ui-store.ts` | Selection contract state, integer dimensions, job state cache, history stack |
+| Shell frame | `shell/ravel-app.ts`, `shell/topbar.ts`, `shell/workspace-view.ts`, `shell/command-palette.ts` | Splitters (done), history navigation, palette completeness, help generated from handler table |
+| Live surfaces | `panels/settings-panel.ts` (Inspector host), `panels/assembly-view.ts`, `panels/pseudocode-view.ts`, `panels/code-editor.ts` | Live Code sidebar (done core), entry-first windows (done), virtualized listings (P2-09) |
+| Analysis panels | `panels/graph-view.ts`, `panels/hex-view.ts`, `panels/image-panel.ts`, `panels/diff-panel.ts`, `panels/intelligence-panel.ts`, `panels/debugger-panel.ts` | Region labels, xref panels, job progress surfaces |
+| AI and MCP | `panels/ai-panel.ts`, `panels/mcp-monitor.ts` | Target picker (done), converted-code context section (P2-08.007) |
+| Project flow | `panels/project-panel.ts`, `panels/centre-panel.ts`, `panels/onboarding-panel.ts` | Zone separation (done), import tiles (done), region marks UI (P2-01) |
+| Ops panels | `panels/settings-center.ts`, `panels/release-center.ts`, `panels/engineering-health.ts`, `panels/evidence-cabinet.ts`, `panels/plugin-manager.ts`, `panels/console-panel.ts` | Presets (done core), job progress, release evidence links |
+| Styles | `styles/tokens.css`, `styles/base.css` | Graphite and amber tokens frozen; new semantic tokens only with a consumer in the same change |
+| Tests | `scripts/test-stores.mjs`, screenshot harness (P2-00) | Contract assertions per store change; screenshot landmarks per view |
+
+## 15. Sprint sequence and commit discipline
+
+Standing repo rule: commit after every change touching at most 3 files. Each sprint below ends with the listed verification commands green before the next sprint starts.
+
+| Sprint | Phases | Entry condition | Exit verification |
+|---|---|---|---|
+| S1 Baseline integrity | P2-00 | Mainline green | Store tests, screenshot harness twice green, resizing produces zero OK save lines |
+| S2 Conversion backend | P2-04 (single + whole-program), P2-08 backend | P2-03 pseudocode text shape frozen for fixtures | `cargo test -p decompiler-native -p app-services -p mcp-server`, boundary checker, SBOM checker |
+| S3 Live code UI | P2-05 core, P2-03.001 contract v2 | S2 DTOs on the wire | `npm run build`, `npm run test:stores`, screenshot sequence reviewed |
+| S4 Deep analysis I | P2-01 region model and traversal, P2-02 function/xref store | S3 selection contract live | Fixture region and xref assertions, differential spot check |
+| S5 Deep analysis II | P2-03 structured regions, P2-06 streaming jobs | S4 stores populated | Job cancel test, golden pseudocode review |
+| S6 Scale | P2-07 kernel adoption round two, P2-09 virtualization and budgets | S5 measurements exist | Bench JSONs appended, DOM row cap test, budget ratification PR |
+| S7 Intelligence wiring | P2-08.007 investigator converted-code context, AI panel job states | S2/S6 stable | Python suite, live smoke where binary available |
+| S8 Release | P2-10 completion, P2-11 campaigns, P2-12 matrices | All prior gates green | Full CI, screenshot set, install transcripts, release record |
+
+Critical path: S4 region model blocks honest Assembly defaults; S5 contract v2 blocks complete sidebar data; S6 benchmarks block any new native adoption claim. UI polish that does not depend on the critical path (P2-10 items) may proceed in parallel only when it touches no contract files.
+
+## 16. Metrics and evidence templates
+
+### 16.1 Baseline JSON shape (all PLAN-2 measurements)
+
+| Field | Meaning |
+|---|---|
+| `schema_version` | Template version for this file (start at 1) |
+| `created_at`, `commit` | When and at which commit the measurement ran |
+| `toolchain` | Rust version, profile (debug/release), target triple, native sanitize flag state |
+| `corpus` | Fixture name, corpus version, image SHA-256 where applicable |
+| `measurements[]` | One row per measured operation: name, unit, raw runs array, median, min, max, cap context |
+| `verdicts[]` | Per-kernel or per-feature sentences naming the winner and the measured factor; losers stay listed |
+
+### 16.2 Screenshot evidence minimum set
+
+Per release candidate: overview (no project and project open), assembly at entry, pseudocode tab, live sidebar with C conversion, settings center, AI investigator with one prepared context, graph view, hex view. Each PNG carries the commit in its CI artifact name. Landmark assertions check product strings that must exist and forbidden patterns that must not (status chips in topbar, em dash in frontend product copy, gradient backgrounds in `frontend/src`).
+
+### 16.3 Differential report fields
+
+Per architecture and format: corpus version, instruction agreement ratio against the dev oracle, candidate count delta, known-divergence list with reasons. Ratios are published as measured, never rounded into marketing claims, and a widening corpus may legitimately lower a ratio; the report says so.
+
+## 17. Per-language deep dives
+
+### 17.1 Rust
+
+- Error discipline: `RavelError` variants at crate boundaries, `ApiError` mapping only in app-services, no `unwrap` outside tests and startup invariants.
+- DTO discipline: wire structs in app-services (or shared-types for cross-crate facts), `API_VERSION` bump on breaking change, additive fields only within a version.
+- Concurrency: analysis on scheduler threads with cancellation tokens (P2-06); UI-facing calls stay bounded and never block the shell event loop.
+- Testing: unit tests beside tricky pure logic (region rules, converter lines, ordering), flow tests in app-services for DTO windows, contract tests for MCP schemas.
+
+### 17.2 C
+
+- Inventory is frozen for PLAN-2 (section 14.2). Work consists of adoption verification and fuzz corpus growth, not new symbols.
+- Any future kernel must publish: ABI signature, ownership and threading contract in the header, caps with truncation behavior, sanitizer-clean fuzz run, and a Rust wrapper test proving error-code mapping.
+
+### 17.3 C++ and adoption matrix
+
+| Kernel | Current production consumer | PLAN-2 verdict |
+|---|---|---|
+| BMH find-all + AVX2 dispatch | Search paths and tests | Keep; re-benchmark only on corpus change |
+| Aho-Corasick | Signature packs in binary-intelligence (fallback-safe) | Keep |
+| Structural fingerprint | Diff prefilter in binary-diff (verified equality after) | Keep |
+| BFS levels (`ravel_graph.cpp`) | Whole-program conversion ordering | Adopted in P2-04 |
+| Dominators (`ravel_graph.cpp`) | Tests and analysis mirrors | Adopt only with a P2-07 release-profile win |
+| Windowed entropy | Intelligence mirrors in Rust | Stay Rust until zero-copy input exists (NCC-13 verdict) |
+| Constant folding | Rust lifter mirror | Stay Rust until zero-copy columnar IR exists |
+| Histogram and checksums | Rust mirrors; FNV now used for conversion dedupe | FNV adopted for dedupe; histogram stays Rust |
+
+### 17.4 Python
+
+- Stdlib only; no new dependencies. Transport is NDJSON over stdio with the existing handshake and bounded reader.
+- Client-side validation mirrors server caps (bytes window 4096, conversion languages enum, convert-all cap 64) so misuse fails before dispatch, with `ValueError` naming the bound.
+- Every new MCP tool lands in four places in one change series: server definition, server dispatch, client helper, parity doc row, plus stub test and live smoke coverage.
+
+### 17.5 TypeScript
+
+- Stack remains Lit plus strict TypeScript, no React, no Electron (standing ADR).
+- Panels consume DTOs through guards in `contracts/dto.ts`; raw `unknown` never reaches rendering.
+- Motion: functional fades and transitions only (part 2 rule), reduced-motion honored through token durations, no layout-shifting transforms on interactive elements.
+- Accessibility floor: every control reachable by keyboard, visible focus ring, selection never conveyed by color alone, splitter keyboard operation with valuetext.
+- Performance floor: listings virtualized or windowed (P2-09), selection-driven loads debounced with generation guards (P2-05 pattern), no per-render allocations of full instruction arrays beyond the DTO window.
+
+## 18. Acceptance checklists per phase
+
+- P2-00: resizing 10 s produces zero OK layout-save lines; fractional splitter drags persist integers; screenshot harness runs twice green.
+- P2-01: fixture region maps asserted; recursive traversal starts from proven entries; linear sweep requires explicit analyst action and labels its region.
+- P2-02: rename propagates to all views same frame; xref counts match fixture ground truth; unresolved indirect edges counted in UI.
+- P2-03: inspector shows real type fields or per-field unavailable reasons; structured pseudocode goldens reviewed; diagnostics visible per function.
+- P2-04: six language goldens pass MCV-9 sanity; unknown lines preserved; whole-program footer counts match DTO fields.
+- P2-05: three rapid selection changes end on the correct function code; language switch re-renders without re-decompiling in the panel beyond one IPC call; copy puts exact code on the clipboard in desktop runs.
+- P2-06: cancel returns control under 1 s on the large fixture; partial results labeled; no orphan threads after cancel (test-asserted).
+- P2-07: each adoption has bench JSON and fault-injection fallback test; rejected kernels have refreshed verdicts.
+- P2-08: Python converts a fixture function to Rust byte-identical to the UI path; MCP denial tiers unchanged for existing tools.
+- P2-09: DOM rows bounded at 100k instructions; budgets ratified or waived with measurements in the PR.
+- P2-10: screenshot set current for the release commit; keyboard-only path reaches every PLAN-2 feature; grep gates green.
+- P2-11: converter fuzz clean or seeds committed with fixes; differential ratios published; SBOM and boundary checkers green.
+- P2-12: install transcripts per claimed target; checksums and SBOM published; notes contain zero untested-target claims.
+
+## 19. Release gate for PLAN-2
 
 A PLAN-2 release is ready when all of the following hold, each with its artifact attached:
 

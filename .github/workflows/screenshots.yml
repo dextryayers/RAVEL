@@ -1,0 +1,82 @@
+name: Screenshots
+
+# PLAN-2 P2-00.02 / P2-10.03: manual-dispatch visual evidence.
+# Builds the release shell, captures the primary surfaces under Xvfb with
+# scripts/screenshot_harness.py, checks the manifest, and uploads PNGs.
+# The pattern gates encode the part 2 visual rules (no gradients, no
+# em dash in product copy) so regressions fail loudly.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    name: Screenshot evidence (Xvfb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.97 (Tauri shell toolchain)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: screenshots
+
+      - name: Install Linux dependencies and capture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev pkg-config xvfb gnome-screenshot
+          pip install --break-system-packages python-xlib
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies (locked)
+        run: npm ci --prefix frontend
+
+      - name: Build frontend (shell embeds dist/)
+        run: npm run build --prefix frontend
+
+      - name: Build release shell binary
+        run: cargo build -p ravel-tauri-app --release --locked
+
+      - name: Pattern gates (no gradients, no em dash in product copy)
+        run: |
+          if grep -rn "linear-gradient\|radial-gradient" frontend/src frontend/index.html; then
+            echo "forbidden gradient found in frontend"
+            exit 1
+          fi
+          emdash=$(printf '\xe2\x80\x94')
+          if grep -rn "$emdash" frontend/src frontend/index.html; then
+            echo "em dash found in frontend copy"
+            exit 1
+          fi
+          echo "pattern gates passed"
+
+      - name: Capture screenshots under Xvfb
+        run: |
+          xvfb-run -s "-screen 0 1920x1080x24" \
+            python3 scripts/screenshot_harness.py \
+              --binary target/release/ravel \
+              --out screenshots
+
+      - name: Verify screenshot manifest
+        run: python3 scripts/screenshot_harness.py --check --out screenshots
+
+      - name: Upload screenshot artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ravel-screenshots
+          path: screenshots/
+          if-no-files-found: error

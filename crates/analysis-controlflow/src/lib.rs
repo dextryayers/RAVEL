@@ -95,6 +95,114 @@ impl ControlFlowGraph {
             .get(&node)
             .is_some_and(|set| set.contains(&dominator))
     }
+
+    /// Strongly connected groups of blocks (each group sorted by block
+    /// id; groups ordered by their smallest member). Computed by the
+    /// native Kosaraju kernel with a Rust fallback for oversized inputs.
+    pub fn scc_groups(&self) -> Vec<Vec<BlockId>> {
+        let index: HashMap<BlockId, usize> = self
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, block)| (block.id, i))
+            .collect();
+        let mut edges: Vec<(u32, u32)> = Vec::new();
+        for block in &self.blocks {
+            if let Some(&from) = index.get(&block.id) {
+                for succ in &block.succ {
+                    if let Some(&to) = index.get(succ) {
+                        edges.push((from as u32, to as u32));
+                    }
+                }
+            }
+        }
+        if let Ok((comp, _count)) =
+            native_probe::probe_scc(&edges, self.blocks.len() as u32)
+        {
+            let mut groups: Vec<Vec<BlockId>> = Vec::new();
+            let mut positions: HashMap<u32, usize> = HashMap::new();
+            for (i, block) in self.blocks.iter().enumerate() {
+                let id = comp.get(i).copied().unwrap_or(u32::MAX);
+                let pos = *positions.entry(id).or_insert_with(|| {
+                    groups.push(Vec::new());
+                    groups.len() - 1
+                });
+                groups[pos].push(block.id);
+            }
+            groups.sort_by_key(|group| group.first().copied().unwrap_or(BlockId(0)));
+            return groups;
+        }
+        scc_groups_rust(&self.blocks)
+    }
+}
+
+fn scc_groups_rust(blocks: &[CfgBlock]) -> Vec<Vec<BlockId>> {
+    let index: HashMap<BlockId, usize> = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, block)| (block.id, i))
+        .collect();
+    let n = blocks.len();
+    let succ_of = |i: usize| -> Vec<usize> {
+        blocks[i]
+            .succ
+            .iter()
+            .filter_map(|s| index.get(s).copied())
+            .collect()
+    };
+    let mut visited = vec![false; n];
+    let mut order: Vec<usize> = Vec::with_capacity(n);
+    for start in 0..n {
+        if visited[start] {
+            continue;
+        }
+        let mut stack: Vec<(usize, bool)> = vec![(start, false)];
+        while let Some((node, exiting)) = stack.pop() {
+            if exiting {
+                order.push(node);
+                continue;
+            }
+            if visited[node] {
+                continue;
+            }
+            visited[node] = true;
+            stack.push((node, true));
+            for succ in succ_of(node) {
+                stack.push((succ, false));
+            }
+        }
+    }
+    let mut rev: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, block) in blocks.iter().enumerate() {
+        for succ in succ_of(i) {
+            rev[succ].push(i);
+        }
+        let _ = block;
+    }
+    let mut comp = vec![usize::MAX; n];
+    let mut groups: Vec<Vec<BlockId>> = Vec::new();
+    for &root in order.iter().rev() {
+        if comp[root] != usize::MAX {
+            continue;
+        }
+        let id = groups.len();
+        let mut members = Vec::new();
+        let mut stack = vec![root];
+        comp[root] = id;
+        while let Some(node) = stack.pop() {
+            members.push(blocks[node].id);
+            for pred in &rev[node] {
+                if comp[*pred] == usize::MAX {
+                    comp[*pred] = id;
+                    stack.push(*pred);
+                }
+            }
+        }
+        members.sort();
+        groups.push(members);
+    }
+    groups.sort_by_key(|group| group.first().copied().unwrap_or(BlockId(0)));
+    groups
 }
 
 fn compute_dominators(
@@ -208,7 +316,71 @@ fn compute_dominators_rust(
     dom.into_iter().map(|(id, set)| (id, set.into_iter().collect())).collect()
 }
 
+fn find_loops_native(
+    blocks: &[CfgBlock],
+    dominators: &HashMap<BlockId, Vec<BlockId>>,
+) -> Option<Vec<NaturalLoop>> {
+    let index: HashMap<BlockId, usize> = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, block)| (block.id, i))
+        .collect();
+    // The entry is the unique block whose dominator set is itself alone.
+    let mut entry_idx: Option<usize> = None;
+    for (i, block) in blocks.iter().enumerate() {
+        if dominators.get(&block.id) == Some(&vec![block.id]) {
+            if entry_idx.is_some() {
+                return None;
+            }
+            entry_idx = Some(i);
+        }
+    }
+    let entry_idx = entry_idx?;
+    let mut edges: Vec<(u32, u32)> = Vec::new();
+    for block in blocks {
+        let from = index.get(&block.id)?;
+        for succ in &block.succ {
+            if let Some(to) = index.get(succ) {
+                edges.push((*from as u32, *to as u32));
+            }
+        }
+    }
+    let pairs = native_probe::probe_natural_loops(&edges, blocks.len() as u32, entry_idx as u32)
+        .ok()?;
+    // Group the kernel's (header, node) pairs (merged per header, sorted).
+    let mut grouped: Vec<(usize, Vec<BlockId>)> = Vec::new();
+    for (header, node) in pairs {
+        let node_id = blocks.get(node as usize)?.id;
+        match grouped.last_mut() {
+            Some((existing, body)) if *existing == header as usize => body.push(node_id),
+            _ => grouped.push((header as usize, vec![node_id])),
+        }
+    }
+    let mut loops = Vec::new();
+    for (header_idx, body) in grouped {
+        let header = blocks[header_idx].id;
+        let in_body: BTreeSet<BlockId> = body.iter().copied().collect();
+        // One loop per latch (a block in the body with an edge to header),
+        // preserving the historical per-back-edge shape of this API.
+        for block in blocks {
+            if in_body.contains(&block.id) && block.succ.contains(&header) {
+                loops.push(NaturalLoop {
+                    header,
+                    latch: block.id,
+                    body: body.clone(),
+                });
+            }
+        }
+    }
+    loops.sort_by_key(|l| (l.header, l.latch));
+    loops.dedup();
+    Some(loops)
+}
+
 fn find_loops(blocks: &[CfgBlock], dominators: &HashMap<BlockId, Vec<BlockId>>) -> Vec<NaturalLoop> {
+    if let Some(loops) = find_loops_native(blocks, dominators) {
+        return loops;
+    }
     let by_id: HashMap<BlockId, &CfgBlock> = blocks.iter().map(|b| (b.id, b)).collect();
     let mut loops = Vec::new();
     for latch in blocks {
@@ -369,6 +541,37 @@ mod tests {
         let cfg = ControlFlowGraph::from_function(&function);
         assert_eq!(cfg.entry, Some(BlockId(1)));
         assert!(cfg.dominates(BlockId(1), BlockId(0)));
+    }
+
+    #[test]
+    fn scc_groups_match_cycles() {
+        // sample(): block 1 self-loops; all SCCs are singletons.
+        let cfg = ControlFlowGraph::from_function(&sample());
+        assert_eq!(
+            cfg.scc_groups(),
+            vec![
+                vec![BlockId(0)],
+                vec![BlockId(1)],
+                vec![BlockId(2)]
+            ]
+        );
+        // Two-node mutual cycle plus a tail.
+        let mut function = sample();
+        function.blocks = vec![
+            IrBlock { id: BlockId(0), start_rva: Rva(0x1000), instrs: vec![], succ: vec![BlockId(1)], pred: vec![] },
+            IrBlock { id: BlockId(1), start_rva: Rva(0x1004), instrs: vec![], succ: vec![BlockId(0), BlockId(2)], pred: vec![] },
+            IrBlock { id: BlockId(2), start_rva: Rva(0x1008), instrs: vec![], succ: vec![], pred: vec![] },
+        ];
+        let cfg = ControlFlowGraph::from_function(&function);
+        assert_eq!(
+            cfg.scc_groups(),
+            vec![vec![BlockId(0), BlockId(1)], vec![BlockId(2)]]
+        );
+        // Rust fallback produces the same grouping on the sample graph.
+        assert_eq!(
+            scc_groups_rust(&cfg.blocks),
+            vec![vec![BlockId(0), BlockId(1)], vec![BlockId(2)]]
+        );
     }
 
     #[test]

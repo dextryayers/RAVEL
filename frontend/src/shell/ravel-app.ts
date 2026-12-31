@@ -109,6 +109,7 @@ export class RavelApp extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private uiState: UiState = uiStore.getState();
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
+  @state() private gotoText = "";
 
   private unsubscribes: Array<() => void> = [];
   private layoutSaveTimer: number | undefined;
@@ -356,6 +357,27 @@ export class RavelApp extends LitElement {
     dialog button:focus-visible {
       outline: var(--focus-ring);
       outline-offset: var(--focus-offset);
+    }
+    .goto-input {
+      width: 100%;
+      min-height: 34px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-3);
+      font-family: var(--font-mono);
+      font-size: var(--fs-sm);
+    }
+    .goto-input:focus {
+      border-color: var(--accent);
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-wash);
+    }
+    .goto-actions {
+      display: flex;
+      gap: var(--sp-2);
+      margin-top: var(--sp-3);
     }
   `;
 
@@ -640,6 +662,27 @@ export class RavelApp extends LitElement {
         return;
       }
     }
+    if (event.altKey && !mod) {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      const inField =
+        tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable;
+      if (!inField && event.key === "ArrowLeft") {
+        event.preventDefault();
+        workspaceStore.goBack();
+        return;
+      }
+      if (!inField && event.key === "ArrowRight") {
+        event.preventDefault();
+        workspaceStore.goForward();
+        return;
+      }
+    }
+    if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "g") {
+      event.preventDefault();
+      this.openGoto();
+      return;
+    }
     if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
       event.preventDefault();
       this.projectPanel()?.focusOpenDir();
@@ -655,6 +698,29 @@ export class RavelApp extends LitElement {
       this.openHelp();
     }
   };
+
+  private openGoto(): void {
+    const dialog = this.renderRoot.querySelector<HTMLDialogElement>("#goto");
+    if (dialog !== null && !dialog.open) {
+      dialog.showModal();
+      this.renderRoot
+        .querySelector<HTMLInputElement>("#goto-input")
+        ?.select();
+    }
+  }
+
+  private closeGoto(): void {
+    this.renderRoot.querySelector<HTMLDialogElement>("#goto")?.close();
+  }
+
+  private onGotoSubmit(event: Event): void {
+    event.preventDefault();
+    const parsed = Number.parseInt(this.gotoText.trim().replace(/^0x/i, ""), 16);
+    if (!Number.isFinite(parsed)) return;
+    workspaceStore.selectAddress(`0x${parsed.toString(16)}`);
+    workspaceStore.openView("assembly");
+    this.closeGoto();
+  }
 
   private openHelp(): void {
     const dialog = this.renderRoot.querySelector<HTMLDialogElement>("#help");
@@ -840,6 +906,14 @@ export class RavelApp extends LitElement {
             <td>Resize the adjacent panel. Double-click a divider to reset it.</td>
           </tr>
           <tr>
+            <td><kbd>Alt</kbd>+<kbd>Left</kbd>/<kbd>Right</kbd></td>
+            <td>Back or forward in selection history</td>
+          </tr>
+          <tr>
+            <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>G</kbd></td>
+            <td>Go to an RVA (hex) and open it in Assembly</td>
+          </tr>
+          <tr>
             <td><kbd>Esc</kbd></td>
             <td>Close this dialog (focus returns to the invoker)</td>
           </tr>
@@ -853,6 +927,26 @@ export class RavelApp extends LitElement {
           full shortcut map arrives with the workspace.
         </p>
         <button type="button" @click=${this.closeHelp}>Close</button>
+      </dialog>
+      <dialog id="goto" aria-label="Go to address">
+        <h2>Go to address</h2>
+        <form @submit=${this.onGotoSubmit}>
+          <input
+            id="goto-input"
+            class="goto-input"
+            type="text"
+            placeholder="0x401000"
+            aria-label="RVA in hex"
+            .value=${this.gotoText}
+            @input=${(e: Event) => {
+              this.gotoText = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <div class="goto-actions">
+            <button type="submit">Go</button>
+            <button type="button" @click=${this.closeGoto}>Cancel</button>
+          </div>
+        </form>
       </dialog>
     `;
   }

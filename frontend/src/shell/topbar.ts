@@ -50,6 +50,8 @@ const ICON_SUN = svgIcon(
 const ICON_MOON = svgIcon(
   '<path d="M20 13.4A8.1 8.1 0 1 1 10.6 4a6.6 6.6 0 0 0 9.4 9.4z"/>',
 );
+const ICON_BACK = svgIcon('<path d="M14.5 5 8 12l6.5 7"/>');
+const ICON_FORWARD = svgIcon('<path d="m9.5 5 6.5 7-6.5 7"/>');
 
 @customElement("ravel-topbar")
 export class RavelTopbar extends LitElement {
@@ -217,6 +219,26 @@ export class RavelTopbar extends LitElement {
         <span class="brand-name">RAVEL</span>
         ${ping !== null ? html`<span class="brand-ver">v${ping.app_version}</span>` : ""}
       </span>
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label="Go back in navigation history"
+        title="Back (Alt+Left)"
+        ?disabled=${!(this.workspaceState.navIndex > 0)}
+        @click=${() => workspaceStore.goBack()}
+      >
+        ${ICON_BACK}
+      </button>
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label="Go forward in navigation history"
+        title="Forward (Alt+Right)"
+        ?disabled=${!(this.workspaceState.navIndex >= 0 && this.workspaceState.navIndex < this.workspaceState.navHistory.length - 1)}
+        @click=${() => workspaceStore.goForward()}
+      >
+        ${ICON_FORWARD}
+      </button>
       <span class="project-title" title=${project?.dir ?? ""}>
         ${project === null
           ? "Reverse Engineering Workstation"

@@ -1,58 +1,57 @@
 /*
- * RAVEL design tokens: graphite workstation system.
+ * RAVEL design tokens: midnight workstation system.
  *
- * Flat neutral graphite surfaces with one restrained amber accent and a
- * muted steel-blue secondary for editor roles. No gradients anywhere in
- * the product. Components consume semantic tokens only; theme and
- * density swap values on <html data-theme data-density> and inherit
- * through Shadow DOM.
+ * Deep blue-ink surfaces with one signal-lime accent and a sky secondary
+ * for editor roles. Flat color only, no gradients anywhere in the product.
+ * Components consume semantic tokens only; theme and density swap values
+ * on <html data-theme data-density> and inherit through Shadow DOM.
  */
 
 :root {
   /* Surfaces: canvas, panel, raised, floating */
-  --bg-0: #0d0e10;
-  --bg-1: #131519;
-  --bg-2: #1a1e24;
-  --bg-3: #22272f;
-  --border: #262c36;
-  --border-strong: #343e4d;
+  --bg-0: #070b12;
+  --bg-1: #0c1220;
+  --bg-2: #111a2b;
+  --bg-3: #18263d;
+  --border: #1e2c47;
+  --border-strong: #2c3f63;
 
   /* Text */
-  --text-1: #e9ecf1;
-  --text-2: #a9b2c0;
-  --text-3: #6c7686;
+  --text-1: #e8eefc;
+  --text-2: #9fb0cc;
+  --text-3: #64769a;
 
-  /* Accent: amber on graphite. Secondary steel blue for editor roles. */
-  --accent: #d9a441;
-  --accent-dim: #3d3114;
-  --accent-strong: #edbe63;
-  --accent-wash: rgb(217 164 65 / 13%);
-  --accent-2: #7fa6c9;
-  --accent-2-wash: rgb(127 166 201 / 12%);
-  --on-accent: #191104;
+  /* Accent: signal lime on midnight ink. Secondary sky for editor roles. */
+  --accent: #a3e635;
+  --accent-dim: #3f6212;
+  --accent-strong: #d3f79b;
+  --accent-wash: rgb(163 230 53 / 14%);
+  --accent-2: #7dd3fc;
+  --accent-2-wash: rgb(125 211 252 / 12%);
+  --on-accent: #101604;
   --hover-bg: rgb(255 255 255 / 5%);
-  --active-bg: rgb(217 164 65 / 14%);
-  --shadow-dialog: 0 18px 48px rgb(0 0 0 / 50%), 0 2px 10px rgb(0 0 0 / 35%);
-  --shadow-card: 0 1px 3px rgb(0 0 0 / 30%);
-  --shadow-pop: 0 10px 30px rgb(0 0 0 / 40%);
-  --ok: #5fae7e;
-  --warn: #d9a441;
-  --err: #ce7070;
-  --info: #7fa6c9;
+  --active-bg: rgb(163 230 53 / 14%);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 55%), 0 4px 16px rgb(0 0 0 / 40%);
+  --shadow-card: 0 2px 8px rgb(0 0 0 / 35%);
+  --shadow-pop: 0 14px 36px rgb(0 0 0 / 45%);
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #fb7185;
+  --info: #7dd3fc;
 
   /* Editor roles (assembly) */
-  --ed-addr: #8a94a3;
-  --ed-bytes: #59616e;
-  --ed-instr: #e9ecf1;
-  --ed-reg: #8fb3d9;
-  --ed-imm: #9dbe7f;
-  --ed-comment: #5a6373;
+  --ed-addr: #7d8fb3;
+  --ed-bytes: #4c5d7d;
+  --ed-instr: #e8eefc;
+  --ed-reg: #7dd3fc;
+  --ed-imm: #bef264;
+  --ed-comment: #52668c;
 
   /* Editor roles (pseudocode) */
-  --pc-kw: #d3a960;
-  --pc-type: #8fb3d9;
-  --pc-var: #e9ecf1;
-  --pc-fn: #a9c6e4;
+  --pc-kw: #bef264;
+  --pc-type: #7dd3fc;
+  --pc-var: #e8eefc;
+  --pc-fn: #a5d8ff;
 
   /* Spacing (4px grid) */
   --sp-1: 4px;
@@ -63,10 +62,10 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  /* Radius: tight and functional */
-  --r-panel: 8px;
-  --r-dialog: 10px;
-  --r-control: 6px;
+  /* Radius: generous but still precise */
+  --r-panel: 12px;
+  --r-dialog: 16px;
+  --r-control: 9px;
 
   /* Typography: native platform stacks, zero webfont bytes (offline app) */
   --font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -75,7 +74,7 @@
   --fs-ui: calc(13.5px * var(--font-scale));
   --fs-sm: calc(12.5px * var(--font-scale));
   --fs-xs: calc(11.5px * var(--font-scale));
-  --fs-title: calc(17px * var(--font-scale));
+  --fs-title: calc(19px * var(--font-scale));
   --fs-editor: calc(12.5px * var(--font-scale));
   --lh-ui: 1.5;
 
@@ -83,68 +82,68 @@
   --focus-ring: 2px solid var(--accent);
   --focus-offset: 2px;
 
-  /* Motion: functional fades only, no spring or scale theatrics */
-  --dur-fast: 120ms;
-  --dur-normal: 180ms;
-  --dur-slow: 280ms;
+  /* Motion: expressive but functional, disabled under reduced motion */
+  --dur-fast: 140ms;
+  --dur-normal: 220ms;
+  --dur-slow: 360ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
   --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* Layout */
-  --topbar-h: 50px;
-  --tab-h: 38px;
-  --rail-w: 52px;
-  --left-w: 292px;
-  --right-w: 324px;
-  --bottom-h: 190px;
+  --topbar-h: 54px;
+  --tab-h: 42px;
+  --rail-w: 58px;
+  --left-w: 288px;
+  --right-w: 340px;
+  --bottom-h: 200px;
 
   /* Density */
-  --row-h: 29px;
-  --control-h: 30px;
+  --row-h: 30px;
+  --control-h: 32px;
   --pad-x: 12px;
 }
 
 :root[data-theme="light"] {
-  --bg-0: #f1efe9;
+  --bg-0: #edf1e6;
   --bg-1: #ffffff;
-  --bg-2: #e9e6dd;
-  --bg-3: #dfdacd;
-  --border: #d6d0c2;
-  --border-strong: #b4ac97;
+  --bg-2: #e7eddb;
+  --bg-3: #d9e3c8;
+  --border: #c3d2ab;
+  --border-strong: #9db483;
 
-  --text-1: #1b1e24;
-  --text-2: #4a5160;
-  --text-3: #7a8090;
+  --text-1: #14200c;
+  --text-2: #42513a;
+  --text-3: #74836a;
 
-  --accent: #9a6b14;
-  --accent-dim: #e9d9b0;
-  --accent-strong: #7c550e;
-  --accent-wash: rgb(154 107 20 / 10%);
-  --accent-2: #4e76a3;
-  --accent-2-wash: rgb(78 118 163 / 10%);
+  --accent: #4d7c0f;
+  --accent-dim: #d9f99d;
+  --accent-strong: #365314;
+  --accent-wash: rgb(77 124 15 / 10%);
+  --accent-2: #0369a1;
+  --accent-2-wash: rgb(3 105 161 / 10%);
   --on-accent: #ffffff;
-  --hover-bg: rgb(15 23 42 / 5%);
-  --active-bg: rgb(154 107 20 / 12%);
-  --shadow-dialog: 0 18px 48px rgb(15 23 42 / 20%), 0 2px 10px rgb(15 23 42 / 10%);
-  --shadow-card: 0 1px 3px rgb(15 23 42 / 10%);
-  --shadow-pop: 0 10px 30px rgb(15 23 42 / 14%);
-  --ok: #2e7d4f;
-  --warn: #9a6b14;
-  --err: #b33a3a;
-  --info: #4e76a3;
+  --hover-bg: rgb(20 32 12 / 5%);
+  --active-bg: rgb(77 124 15 / 12%);
+  --shadow-dialog: 0 24px 64px rgb(20 32 12 / 22%), 0 4px 16px rgb(20 32 12 / 12%);
+  --shadow-card: 0 2px 8px rgb(20 32 12 / 10%);
+  --shadow-pop: 0 14px 36px rgb(20 32 12 / 16%);
+  --ok: #047857;
+  --warn: #b45309;
+  --err: #be123c;
+  --info: #0369a1;
 
-  --ed-addr: #7a8090;
-  --ed-bytes: #a3a08f;
-  --ed-instr: #1b1e24;
-  --ed-reg: #4e76a3;
-  --ed-imm: #5c7a3a;
-  --ed-comment: #9aa0ae;
+  --ed-addr: #74836a;
+  --ed-bytes: #a3b18e;
+  --ed-instr: #14200c;
+  --ed-reg: #0369a1;
+  --ed-imm: #4d7c0f;
+  --ed-comment: #93a486;
 
-  --pc-kw: #8a5e10;
-  --pc-type: #4e76a3;
-  --pc-var: #1b1e24;
-  --pc-fn: #3d6a99;
+  --pc-kw: #4d7c0f;
+  --pc-type: #0369a1;
+  --pc-var: #14200c;
+  --pc-fn: #075985;
 }
 
 :root[data-font-scale="small"] {
@@ -156,8 +155,8 @@
 }
 
 :root[data-density="compact"] {
-  --row-h: 23px;
-  --control-h: 27px;
+  --row-h: 24px;
+  --control-h: 28px;
   --pad-x: 8px;
 }
 

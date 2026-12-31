@@ -24,6 +24,8 @@ export type WorkspaceViewId =
   | "evidence"
   | "settings";
 
+export type RightPanelTab = "inspector" | "live" | "ai";
+
 export interface WorkspaceTab {
   id: WorkspaceViewId;
   label: string;
@@ -41,6 +43,7 @@ export interface WorkspaceState {
   activeView: WorkspaceViewId;
   explorerOpen: boolean;
   inspectorOpen: boolean;
+  rightTab: RightPanelTab;
   consoleOpen: boolean;
   commandPaletteOpen: boolean;
   commandQuery: string;
@@ -58,6 +61,7 @@ export interface WorkspaceLayout {
   activeView: WorkspaceViewId;
   explorerOpen: boolean;
   inspectorOpen: boolean;
+  rightTab: RightPanelTab;
   consoleOpen: boolean;
   leftWidth: number;
   rightWidth: number;
@@ -73,7 +77,7 @@ const VIEW_META: Record<WorkspaceViewId, Omit<WorkspaceTab, "id">> = {
   pseudocode: { label: "Pseudocode", icon: "braces", closable: true },
   hex: { label: "Hex", icon: "hex", closable: true },
   graph: { label: "Graph", icon: "graph", closable: true },
-  ai: { label: "AI investigator", icon: "spark", closable: true },
+  ai: { label: "AI and MCP", icon: "spark", closable: true },
   mcp: { label: "MCP monitor", icon: "plug", closable: true },
   debugger: { label: "Debugger", icon: "debug", closable: true },
   diff: { label: "Binary diff", icon: "diff", closable: true },
@@ -91,6 +95,7 @@ const INITIAL: WorkspaceState = {
   activeView: "overview",
   explorerOpen: true,
   inspectorOpen: true,
+  rightTab: "inspector",
   consoleOpen: true,
   commandPaletteOpen: false,
   commandQuery: "",
@@ -99,9 +104,9 @@ const INITIAL: WorkspaceState = {
   navHistory: [],
   navIndex: -1,
   bookmarks: [],
-  leftWidth: 272,
-  rightWidth: 308,
-  bottomHeight: 190,
+  leftWidth: 288,
+  rightWidth: 340,
+  bottomHeight: 200,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -165,6 +170,11 @@ export class WorkspaceStore {
 
   setInspectorOpen(open: boolean): void {
     this.emit({ inspectorOpen: open });
+  }
+
+  /** Select a right-panel tab and make sure the panel is visible. */
+  setRightTab(rightTab: RightPanelTab): void {
+    this.emit({ rightTab, inspectorOpen: true });
   }
 
   setConsoleOpen(open: boolean): void {
@@ -246,13 +256,13 @@ export class WorkspaceStore {
 
   setPanelWidths(leftWidth: number, rightWidth: number): void {
     this.emit({
-      leftWidth: clamp(leftWidth, 220, 420),
-      rightWidth: clamp(rightWidth, 260, 460),
+      leftWidth: clamp(leftWidth, 200, 520),
+      rightWidth: clamp(rightWidth, 260, 560),
     });
   }
 
   setBottomHeight(bottomHeight: number): void {
-    this.emit({ bottomHeight: clamp(bottomHeight, 110, 420) });
+    this.emit({ bottomHeight: clamp(bottomHeight, 110, 520) });
   }
 
   toLayout(): WorkspaceLayout {
@@ -260,6 +270,7 @@ export class WorkspaceStore {
       activeView,
       explorerOpen,
       inspectorOpen,
+      rightTab,
       consoleOpen,
       leftWidth,
       rightWidth,
@@ -271,6 +282,7 @@ export class WorkspaceStore {
       activeView,
       explorerOpen,
       inspectorOpen,
+      rightTab,
       consoleOpen,
       leftWidth,
       rightWidth,
@@ -306,14 +318,20 @@ export class WorkspaceStore {
             : [];
         })
       : [];
+    const rightTabValue = record["rightTab"];
+    const rightTab: RightPanelTab =
+      rightTabValue === "live" || rightTabValue === "ai"
+        ? rightTabValue
+        : "inspector";
     this.emit({
       activeView: validView,
       explorerOpen: bool("explorerOpen", this.state.explorerOpen),
       inspectorOpen: bool("inspectorOpen", this.state.inspectorOpen),
+      rightTab,
       consoleOpen: bool("consoleOpen", this.state.consoleOpen),
-      leftWidth: clamp(number("leftWidth", this.state.leftWidth), 220, 420),
-      rightWidth: clamp(number("rightWidth", this.state.rightWidth), 260, 460),
-      bottomHeight: clamp(number("bottomHeight", this.state.bottomHeight), 110, 420),
+      leftWidth: clamp(number("leftWidth", this.state.leftWidth), 200, 520),
+      rightWidth: clamp(number("rightWidth", this.state.rightWidth), 260, 560),
+      bottomHeight: clamp(number("bottomHeight", this.state.bottomHeight), 110, 520),
       bookmarks,
     });
     this.openView(validView);

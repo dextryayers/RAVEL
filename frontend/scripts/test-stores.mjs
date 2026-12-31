@@ -76,8 +76,14 @@ try {
   assert.equal(ws.getState().selectedRva, "0x300");
 
   ws.setPanelWidths(1, 99999);
-  assert.equal(ws.getState().leftWidth, 220);
-  assert.equal(ws.getState().rightWidth, 460);
+  assert.equal(ws.getState().leftWidth, 200);
+  assert.equal(ws.getState().rightWidth, 560);
+
+  ws.setRightTab("ai");
+  assert.equal(ws.getState().rightTab, "ai");
+  assert.equal(ws.getState().inspectorOpen, true, "right tab selection opens the panel");
+  ws.setRightTab("live");
+  assert.equal(ws.getState().rightTab, "live");
 
   ws.openView("settings");
   assert.equal(ws.getState().activeView, "settings");
@@ -87,7 +93,7 @@ try {
   assert.equal(ws.getState().tabs.length, 1);
 
   ws.setBottomHeight(99999);
-  assert.equal(ws.getState().bottomHeight, 420);
+  assert.equal(ws.getState().bottomHeight, 520);
   ws.setBottomHeight(1);
   assert.equal(ws.getState().bottomHeight, 110);
   ws.setPanelWidths(300.6, 300.4);
@@ -113,7 +119,7 @@ try {
   );
   const restored = ws.getState();
   assert.equal(restored.activeView, "overview", "unknown view falls back to overview");
-  assert.equal(restored.leftWidth, 420, "left width clamped to max");
+  assert.equal(restored.leftWidth, 520, "left width clamped to max");
   assert.equal(restored.rightWidth, 260, "right width clamped to min");
   assert.equal(restored.bottomHeight, 250, "bottom height restored from layout");
   assert.deepEqual(restored.bookmarks, [{ rva: "0x2000", label: "valid" }]);

@@ -97,7 +97,13 @@ int32_t ravel_probe_fold_constants(const uint32_t* kinds, const uint64_t* values
                                    uint32_t* out_folded);
 /* Graph engine (stateless, implemented in ravel_graph.cpp): CSR build
  * (sorted, deduped), iterative bitset dominators (unreachable = empty
- * set; node_count <= 8192), BFS levels (0xFFFFFFFF = unreachable). */
+ * set; node_count <= 8192), BFS levels (0xFFFFFFFF = unreachable),
+ * strongly connected components (iterative Kosaraju; deterministic ids
+ * in reverse finish order), and natural loops from an immediate-
+ * dominator array (idom[root] == root, idom[node] == -1 unreachable;
+ * node_count <= 8192). Natural-loop output is flat (header, node) u64
+ * pairs sorted by header then node, merged per header; call with
+ * out_cap == 0 and out_pairs == NULL to count *out_total first. */
 int32_t ravel_probe_csr_build(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
                               uint64_t* out_row_ptr, uint32_t* out_cols, uint64_t out_col_cap,
                               uint64_t* out_col_count);
@@ -105,6 +111,11 @@ int32_t ravel_probe_dominators(const uint32_t* edges, uint64_t edge_count, uint3
                                uint32_t entry, uint64_t* out_bits, uint64_t words_per_node);
 int32_t ravel_probe_bfs_levels(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
                                uint32_t entry, uint32_t* out_levels);
+int32_t ravel_probe_scc(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
+                        uint32_t* out_component, uint32_t* out_count);
+int32_t ravel_probe_natural_loops(const uint32_t* edges, uint64_t edge_count, uint32_t node_count,
+                                  const int32_t* idom, uint64_t* out_pairs, uint64_t out_cap,
+                                  uint64_t* out_total, int32_t* out_truncated);
 
 /* Linux debug helper (implemented in ravel_debug_linux.cpp; Linux only).
  * Returns -6 on backend/ptrace failure. The caller must hold an approved

@@ -170,6 +170,23 @@ extern "C" {
         entry: u32,
         out_levels: *mut u32,
     ) -> i32;
+    fn ravel_probe_scc(
+        edges: *const u32,
+        edge_count: u64,
+        node_count: u32,
+        out_component: *mut u32,
+        out_count: *mut u32,
+    ) -> i32;
+    fn ravel_probe_natural_loops(
+        edges: *const u32,
+        edge_count: u64,
+        node_count: u32,
+        idom: *const i32,
+        out_pairs: *mut u64,
+        out_cap: u64,
+        out_total: *mut u64,
+        out_truncated: *mut i32,
+    ) -> i32;
     fn ravel_debug_attach(pid: i32) -> i32;
     fn ravel_debug_read_regs(
         pid: i32,
@@ -810,6 +827,106 @@ pub fn probe_bfs_levels(
         .collect())
 }
 
+/// Strongly connected component id per node plus the component count.
+/// Ids are deterministic for a given input (reverse finish order).
+pub fn probe_scc(
+    edges: &[(u32, u32)],
+    node_count: u32,
+) -> Result<(Vec<u32>, u32), ProbeError> {
+    validate_graph(node_count, MAX_GRAPH_NODES)?;
+    let flat = flatten_edges(edges);
+    let mut component = vec![0u32; node_count as usize];
+    let mut count: u32 = 0;
+    let edge_count = u64::try_from(edges.len()).unwrap_or(u64::MAX);
+    // SAFETY: component sized node_count; native side writes every entry
+    // and validates endpoints against node_count.
+    let code = unsafe {
+        ravel_probe_scc(
+            flat.as_ptr(),
+            edge_count,
+            node_count,
+            component.as_mut_ptr(),
+            &mut count,
+        )
+    };
+    map_code(code)?;
+    Ok((component, count))
+}
+
+/// Maximum (header, node) natural-loop pairs a caller may materialize
+/// through [`probe_natural_loops`]; bounds the two-pass allocation.
+pub const MAX_LOOP_PAIRS: u64 = 4_000_000;
+
+/// Natural-loop bodies as sorted (header, node) pairs merged per header.
+/// Immediate dominators are derived here from the native dominator sets
+/// (entry maps to itself, unreachable nodes to -1), so callers only pass
+/// the edge list and entry exactly like [`probe_dominators`].
+pub fn probe_natural_loops(
+    edges: &[(u32, u32)],
+    node_count: u32,
+    entry: u32,
+) -> Result<Vec<(u32, u32)>, ProbeError> {
+    validate_graph(node_count, MAX_DOMINATOR_NODES)?;
+    if entry >= node_count {
+        return Err(ProbeError::InvalidArgument);
+    }
+    let sets = probe_dominators(edges, node_count, entry)?;
+    let mut idom: Vec<i32> = Vec::with_capacity(node_count as usize);
+    for (node, set) in sets.iter().enumerate() {
+        if node as u32 == entry {
+            idom.push(entry as i32);
+        } else if set.is_empty() {
+            idom.push(-1);
+        } else {
+            // Closest strict dominator is the one with the largest set.
+            let strict = set.iter().copied().filter(|&dom| dom as usize != node);
+            let closest = strict.max_by_key(|&dom| (sets[dom as usize].len(), dom));
+            idom.push(closest.map_or(-1, |dom| dom as i32));
+        }
+    }
+    let flat = flatten_edges(edges);
+    let edge_count = u64::try_from(edges.len()).unwrap_or(u64::MAX);
+    let mut run = |pairs: *mut u64, cap: u64| -> Result<(u64, bool), ProbeError> {
+        let mut total: u64 = 0;
+        let mut truncated: i32 = 0;
+        // SAFETY: idom/flat outlive the call; pairs buffer (when cap > 0)
+        // is sized by the caller to cap entries.
+        let code = unsafe {
+            ravel_probe_natural_loops(
+                flat.as_ptr(),
+                edge_count,
+                node_count,
+                idom.as_ptr(),
+                pairs,
+                cap,
+                &mut total,
+                &mut truncated,
+            )
+        };
+        map_code(code)?;
+        Ok((total, truncated != 0))
+    };
+    let (total, _) = run(std::ptr::null_mut(), 0)?;
+    if total > MAX_LOOP_PAIRS {
+        return Err(ProbeError::Overflow);
+    }
+    let total_usize = usize::try_from(total).unwrap_or(usize::MAX);
+    let mut buffer = vec![0u64; total_usize.saturating_mul(2)];
+    let (total_after, _) = run(buffer.as_mut_ptr(), total)?;
+    if total_after != total {
+        return Err(ProbeError::Native(-6));
+    }
+    let mut out = Vec::with_capacity(total_usize);
+    for pair in buffer.chunks_exact(2) {
+        let header = u32::try_from(pair[0]).map_err(|_| ProbeError::Overflow)?;
+        let node = u32::try_from(pair[1]).map_err(|_| ProbeError::Overflow)?;
+        if header < node_count && node < node_count {
+            out.push((header, node));
+        }
+    }
+    Ok(out)
+}
+
 /// Attach to `pid` via the Linux ptrace helper (NCC-09.02).
 ///
 /// Consent gate: callers must hold an approved debugger consent record
@@ -1319,6 +1436,38 @@ mod tests {
         let edges = [(0, 1), (0, 2), (1, 3), (2, 3)];
         let levels = probe_bfs_levels(&edges, 5, 0).expect("levels");
         assert_eq!(levels, vec![Some(0), Some(1), Some(1), Some(2), None]);
+    }
+
+    #[test]
+    fn scc_groups_cycles_and_singletons() {
+        // 0<->1 cycle, 1->2 tail, 3 isolated with a self-loop.
+        let edges = [(0, 1), (1, 0), (1, 2), (3, 3)];
+        let (component, count) = probe_scc(&edges, 4).expect("scc");
+        assert_eq!(component[0], component[1], "cycle shares a component");
+        assert_ne!(component[2], component[0]);
+        assert_ne!(component[3], component[0]);
+        assert_eq!(count, 3);
+        // Acyclic diamond: every node is its own component.
+        let (comp, count) = probe_scc(&[(0, 1), (0, 2), (1, 3), (2, 3)], 4).expect("dag scc");
+        assert_eq!(count, 4);
+        assert_eq!(comp.iter().collect::<std::collections::HashSet<_>>().len(), 4);
+        assert!(probe_scc(&[(0, 9)], 4).is_err());
+    }
+
+    #[test]
+    fn natural_loops_match_hand_computed_bodies() {
+        // 0->1->2, 2->1 (loop over {1,2}), 2->3 exit; node 4 unreachable
+        // and self-looping, which must not become a loop fact.
+        let edges = [(0, 1), (1, 2), (2, 1), (2, 3), (4, 4)];
+        let loops = probe_natural_loops(&edges, 5, 0).expect("loops");
+        assert_eq!(loops, vec![(1, 1), (1, 2)]);
+        // Self-loop: body is exactly the header/latch node.
+        let loops = probe_natural_loops(&[(0, 1), (1, 1), (1, 2)], 3, 0).expect("self loop");
+        assert_eq!(loops, vec![(1, 1)]);
+        // Acyclic graph: no loops.
+        let loops = probe_natural_loops(&[(0, 1), (0, 2), (1, 3), (2, 3)], 4, 0).expect("dag");
+        assert!(loops.is_empty());
+        assert!(probe_natural_loops(&edges, 5, 9).is_err());
     }
 
     #[cfg(target_os = "linux")]

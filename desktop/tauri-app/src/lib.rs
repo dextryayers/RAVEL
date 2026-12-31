@@ -12,7 +12,8 @@ use app_services::{
     DisassembleRequest, DisassemblyDto, ImageBytesWindowDto, ImageBytesWindowRequest,
     ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
     ImportedImageDto, OnboardingStatusDto, OpenProjectRequest, PingResponse, ProjectDto,
-    ConvertedCodeDto, ConvertedProgramDto, PseudocodeDto,
+    AnnotationDto, CallGraphDto, ConvertedCodeDto, ConvertedProgramDto, FunctionCandidateDto,
+    PseudocodeDto, XrefListDto,
     ReleaseStatusDto, SetWorkspaceLayoutRequest,
 };
 use ai_agents::Investigation;
@@ -135,6 +136,56 @@ fn convert_all_code(
     max_functions: Option<u64>,
 ) -> Result<ConvertedProgramDto, ApiError> {
     lock(&state)?.backend_mut().image_convert_all(&image_id, &language, max_functions)
+}
+
+/// Stored function candidates for one image (PLAN-2 P2-02).
+#[tauri::command]
+fn image_functions(
+    state: State<'_, AppState>,
+    image_id: String,
+) -> Result<Vec<FunctionCandidateDto>, ApiError> {
+    lock(&state)?.backend_mut().image_functions(&image_id)
+}
+
+/// Cross-references pointing at one target RVA (PLAN-2 P2-02).
+#[tauri::command]
+fn image_xrefs(
+    state: State<'_, AppState>,
+    image_id: String,
+    target_rva: String,
+) -> Result<XrefListDto, ApiError> {
+    lock(&state)?.backend_mut().image_xrefs(&image_id, &target_rva)
+}
+
+/// Analyst annotations for one image, optionally filtered by RVA.
+#[tauri::command]
+fn image_annotations(
+    state: State<'_, AppState>,
+    image_id: String,
+    rva: Option<String>,
+) -> Result<Vec<AnnotationDto>, ApiError> {
+    lock(&state)?.backend_mut().image_annotations(&image_id, rva.as_deref())
+}
+
+/// Persist one analyst annotation (comment, note, or bookmark).
+#[tauri::command]
+fn add_annotation(
+    state: State<'_, AppState>,
+    image_id: String,
+    rva: String,
+    kind: String,
+    body: String,
+) -> Result<AnnotationDto, ApiError> {
+    lock(&state)?.backend_mut().add_annotation(&image_id, &rva, &kind, &body)
+}
+
+/// Call graph over stored function candidates (PLAN-2 P2-02).
+#[tauri::command]
+fn image_call_graph(
+    state: State<'_, AppState>,
+    image_id: String,
+) -> Result<CallGraphDto, ApiError> {
+    lock(&state)?.backend_mut().image_call_graph(&image_id)
 }
 
 /// Load and integrity-verify a saved case bundle by case id.
@@ -331,7 +382,12 @@ pub fn run_with_services(services: AppServices) {
             image_diff,
             image_pseudocode,
             convert_pseudocode,
-            convert_all_code
+            convert_all_code,
+            image_functions,
+            image_xrefs,
+            image_annotations,
+            add_annotation,
+            image_call_graph
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

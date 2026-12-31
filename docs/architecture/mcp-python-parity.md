@@ -16,6 +16,8 @@ tests instead of silently drifting.
 | `project.import_binary` | ProjectModify | `import_binary(path, ...)` | Project panel / onboarding | Approval-gated server-side; destructive flag set |
 | `binary.diff` | Analysis | `diff(left, right)` | Diff panel (via `image_diff` service) | MCP takes snapshots; UI builds them from images |
 | `binary.indicators` | Analysis | `indicators(input)` | Intelligence panel (via `image_intelligence` service) | Evidence-backed signals, never verdicts |
+| `image.convert_code` | Analysis | `convert_code(id, entry_rva, language)` | Live Code sidebar (via `convert_pseudocode` command) | Experimental structural rendering; client validates language set |
+| `image.convert_all` | Analysis | `convert_all(id, language, max_functions)` | Live Code sidebar convert-all (via `convert_all_code` command) | Cap 64 client- and server-side; callees-first, deduplicated, coverage footer |
 
 Resources (`ravel://project/current`, `ravel://project/images`) and the
 `reverse_engineering.explain_function` prompt are exposed through the

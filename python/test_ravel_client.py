@@ -111,6 +111,8 @@ class DomainHelperTests(unittest.TestCase):
             "project.import_binary",
             "binary.diff",
             "binary.indicators",
+            "image.convert_code",
+            "image.convert_all",
         ]
         incoming = []
         for index, _name in enumerate(names, start=2):
@@ -135,6 +137,8 @@ class DomainHelperTests(unittest.TestCase):
         client.import_binary("/tmp/sample")
         client.diff({"image_id": "a"}, {"image_id": "b"})
         client.indicators({"image_id": "im-1"})
+        client.convert_code("im-1", "0x1000", "rust")
+        client.convert_all("im-1", "python")
         called = [
             frame["params"]["name"]
             for frame in transport.sent
@@ -154,6 +158,8 @@ class DomainHelperTests(unittest.TestCase):
                 "project.import_binary",
                 "binary.diff",
                 "binary.indicators",
+                "image.convert_code",
+                "image.convert_all",
             },
         )
 
@@ -163,6 +169,15 @@ class DomainHelperTests(unittest.TestCase):
             client.image_bytes_window("im-1", "0x0", 4097)
         with self.assertRaises(ValueError):
             client.image_bytes_window("im-1", "0x0", 0)
+
+    def test_conversion_helpers_validate_language_and_cap(self):
+        client, _transport = initialized_client()
+        with self.assertRaises(ValueError):
+            client.convert_code("im-1", "0x1000", "java")
+        with self.assertRaises(ValueError):
+            client.convert_all("im-1", "rust", 65)
+        with self.assertRaises(ValueError):
+            client.convert_all("im-1", "rust", 0)
 
 
 @unittest.skipUnless(

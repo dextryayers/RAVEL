@@ -30,10 +30,14 @@ EXPECTED_TOOLS = frozenset(
         "project.import_binary",
         "binary.diff",
         "binary.indicators",
+        "image.convert_code",
+        "image.convert_all",
     }
 )
 
 MAX_BYTES_WINDOW = 4096
+CONVERSION_LANGUAGES = ("c", "cpp", "rust", "python", "go", "ruby")
+MAX_CONVERT_FUNCTIONS = 64
 
 
 class McpError(Exception):
@@ -213,6 +217,34 @@ class RavelMcpClient:
         return self.call_tool_json(
             "image.disassemble",
             {"image_id": image_id, "mode": mode, "thumb": thumb},
+        )
+
+    def convert_code(self, image_id, entry_rva, language="c"):
+        if not image_id or not entry_rva:
+            raise ValueError("image_id and entry_rva are required")
+        if language not in CONVERSION_LANGUAGES:
+            raise ValueError(f"language must be one of {CONVERSION_LANGUAGES}")
+        return self.call_tool_json(
+            "image.convert_code",
+            {"image_id": image_id, "entry_rva": entry_rva, "language": language},
+        )
+
+    def convert_all(self, image_id, language="c", max_functions=64):
+        if not image_id:
+            raise ValueError("image_id is required")
+        if language not in CONVERSION_LANGUAGES:
+            raise ValueError(f"language must be one of {CONVERSION_LANGUAGES}")
+        if not isinstance(max_functions, int) or not (
+            1 <= max_functions <= MAX_CONVERT_FUNCTIONS
+        ):
+            raise ValueError(f"max_functions must be 1..={MAX_CONVERT_FUNCTIONS}")
+        return self.call_tool_json(
+            "image.convert_all",
+            {
+                "image_id": image_id,
+                "language": language,
+                "max_functions": max_functions,
+            },
         )
 
     def import_binary(self, path, raw_base=None, raw_arch=None):

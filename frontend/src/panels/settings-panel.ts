@@ -24,12 +24,30 @@ import {
   type WorkspaceState,
 } from "../stores/workspace-store.js";
 
+const LIVE_LANGS = [
+  { id: "c", label: "C" },
+  { id: "cpp", label: "C++" },
+  { id: "rust", label: "Rust" },
+  { id: "python", label: "Python" },
+  { id: "go", label: "Go" },
+  { id: "ruby", label: "Ruby" },
+] as const;
+
+type LiveLang = (typeof LIVE_LANGS)[number]["id"];
+
 @customElement("ravel-settings-panel")
 export class RavelSettingsPanel extends LitElement {
   @state() private uiState: UiState = uiStore.getState();
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
+  @state() private liveLang: LiveLang = "c";
+  @state() private liveCode = "";
+  @state() private liveEntry: string | null = null;
+  @state() private liveLoading = false;
+  @state() private liveError: string | null = null;
 
+  private liveGeneration = 0;
+  private liveKey = "";
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -175,6 +193,43 @@ export class RavelSettingsPanel extends LitElement {
     tbody tr { transition: background var(--dur-fast) var(--ease-out); }
     tbody tr:hover { background: var(--hover-bg); }
 
+    .live-meta {
+      color: var(--text-3);
+      font-size: var(--fs-xs);
+      margin-bottom: var(--sp-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .live-langs {
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-2);
+    }
+    .live-code {
+      margin: 0;
+      max-height: 330px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+      line-height: 1.5;
+      padding: var(--sp-3);
+      white-space: pre;
+    }
+    .live-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sp-2);
+      margin-top: var(--sp-2);
+    }
+    .live-error {
+      color: var(--err);
+      font-size: var(--fs-sm);
+      margin: var(--sp-2) 0 0;
+    }
     /* Part 2 polish: scrollbars, selection, focus, card motion */
     @keyframes ravel-fade-in {
       from { opacity: 0; }
@@ -231,9 +286,11 @@ export class RavelSettingsPanel extends LitElement {
       }),
       projectStore.subscribe((s) => {
         this.projectState = s;
+        this.maybeLoadLive();
       }),
       workspaceStore.subscribe((s) => {
         this.workspaceState = s;
+        this.maybeLoadLive();
       }),
     );
   }
@@ -299,6 +356,148 @@ export class RavelSettingsPanel extends LitElement {
     `;
   }
 
+  private liveEntryRva(): string | null {
+    const parse = (value: string | undefined | null): number | null => {
+      if (value === undefined || value === null || value === "") return null;
+      const parsed = value.toLowerCase().startsWith("0x")
+        ? Number.parseInt(value, 16)
+        : Number.NaN;
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const candidates = this.projectState.disassembly?.candidates ?? [];
+    const selected = this.workspaceState.selectedRva;
+    if (selected !== null) {
+      const sel = parse(selected);
+      if (sel !== null) {
+        const hit = candidates.find((candidate) => {
+          const start = parse(candidate.entry_rva);
+          const end = parse(candidate.end_rva);
+          return start !== null && sel >= start && (end === null || sel < end);
+        });
+        if (hit !== undefined) return hit.entry_rva;
+      }
+    }
+    const first = candidates[0];
+    if (first !== undefined) return first.entry_rva;
+    return this.projectState.imageDetail?.image.entry_rva ?? null;
+  }
+
+  private maybeLoadLive(): void {
+    const imageId = this.projectState.selectedImageId;
+    const entry = imageId === null ? null : this.liveEntryRva();
+    const key = `${imageId ?? ""}|${entry ?? ""}|${this.liveLang}`;
+    if (imageId === null || entry === null) {
+      if (this.liveKey !== key) {
+        this.liveKey = key;
+        this.liveCode = "";
+        this.liveEntry = null;
+        this.liveError = null;
+      }
+      return;
+    }
+    if (key === this.liveKey || this.liveLoading) return;
+    this.liveKey = key;
+    const generation = ++this.liveGeneration;
+    this.liveLoading = true;
+    this.liveError = null;
+    this.liveEntry = entry;
+    void ipc
+      .convertPseudocode(imageId, entry, this.liveLang)
+      .then((dto) => {
+        if (generation !== this.liveGeneration) return;
+        this.liveCode = dto.code;
+        this.liveEntry = dto.entry_rva;
+        this.liveLoading = false;
+      })
+      .catch((error: unknown) => {
+        if (generation !== this.liveGeneration) return;
+        this.liveLoading = false;
+        this.liveCode = "";
+        this.liveError =
+          error instanceof Error ? error.message : "Live code conversion failed.";
+      });
+  }
+
+  private setLiveLang(language: LiveLang): void {
+    if (this.liveLang === language) return;
+    this.liveLang = language;
+    this.liveKey = "";
+    this.maybeLoadLive();
+  }
+
+  private async convertWhole(): Promise<void> {
+    const imageId = this.projectState.selectedImageId;
+    if (imageId === null || this.liveLoading) return;
+    const generation = ++this.liveGeneration;
+    this.liveLoading = true;
+    this.liveError = null;
+    try {
+      const dto = await ipc.convertAllCode(imageId, this.liveLang, 64);
+      if (generation !== this.liveGeneration) return;
+      this.liveCode = dto.code;
+      this.liveEntry = `${dto.functions.length} functions`;
+      this.liveKey = `${imageId}|all|${this.liveLang}`;
+    } catch (error) {
+      if (generation !== this.liveGeneration) return;
+      this.liveCode = "";
+      this.liveError =
+        error instanceof Error ? error.message : "Whole-program conversion failed.";
+    } finally {
+      if (generation === this.liveGeneration) {
+        this.liveLoading = false;
+      }
+    }
+  }
+
+  private copyLive(): void {
+    void navigator.clipboard
+      ?.writeText(this.liveCode)
+      .then(() => uiStore.log("livecode.copy", "ok", `${this.liveLang} code copied`))
+      .catch(() => uiStore.log("livecode.copy", "error", "Clipboard unavailable in this webview"));
+  }
+
+  private liveCodeSection(): TemplateResult {
+    const imageId = this.projectState.selectedImageId;
+    if (imageId === null) {
+      return html`
+        <section aria-label="Live code">
+          <h3>Live code</h3>
+          <p class="selection-empty">Import and select a binary to see its recovered code here, synchronized with the current selection.</p>
+        </section>
+      `;
+    }
+    const entry = this.liveEntry ?? this.liveEntryRva();
+    return html`
+      <section aria-label="Live code">
+        <h3>Live code</h3>
+        <div class="live-meta mono" title=${entry ?? ""}>
+          ${entry === null ? "no function candidate for this selection" : `sub_${entry.replace("0x", "")} · ${entry}`}
+        </div>
+        <div class="segmented live-langs" role="group" aria-label="Conversion language">
+          ${LIVE_LANGS.map(
+            (lang) => html`<button
+              type="button"
+              aria-pressed=${this.liveLang === lang.id ? "true" : "false"}
+              @click=${() => this.setLiveLang(lang.id)}
+            >
+              ${lang.label}
+            </button>`,
+          )}
+        </div>
+        ${this.liveLoading ? html`<p class="hint">Converting…</p>` : ""}
+        ${this.liveError !== null
+          ? html`<p class="live-error" role="alert">${this.liveError}</p>`
+          : ""}
+        ${this.liveCode !== "" ? html`<pre class="live-code">${this.liveCode}</pre>` : ""}
+        <div class="live-actions">
+          <button type="button" ?disabled=${this.liveCode === ""} @click=${this.copyLive}>Copy</button>
+          <button type="button" ?disabled=${this.liveLoading} @click=${() => void this.convertWhole()}>Convert whole binary</button>
+          <button type="button" @click=${() => workspaceStore.openView("pseudocode")}>Pseudocode tab</button>
+        </div>
+      </section>
+    `;
+  }
+
   private selectionInspector(): TemplateResult {
     const rva = this.workspaceState.selectedRva;
     const disassembly = this.projectState.disassembly;
@@ -330,7 +529,7 @@ export class RavelSettingsPanel extends LitElement {
             : ""}
           ${block !== undefined
             ? html`
-                <dt>Basic block</dt><dd class="mono">${block.start_rva} – ${block.end_rva}</dd>
+                <dt>Basic block</dt><dd class="mono">${block.start_rva} to ${block.end_rva}</dd>
                 <dt>Successors</dt><dd class="mono">${block.successors.length === 0 ? "none" : block.successors.join(", ")}</dd>
               `
             : ""}
@@ -347,7 +546,7 @@ export class RavelSettingsPanel extends LitElement {
                 <dt>Encoding / entropy</dt><dd>${string.encoding} · ${string.entropy.toFixed(2)}</dd>
               `
             : ""}
-          <dt>Types / annotations</dt><dd>not available from current selection contract</dd>
+          <dt>Types / annotations</dt><dd>No type hypothesis attached to this selection</dd>
         </dl>
         <button class="selection-action" type="button" @click=${() => workspaceStore.openView("assembly")}>Open synchronized assembly</button>
         <button
@@ -364,7 +563,8 @@ export class RavelSettingsPanel extends LitElement {
     const theme = this.uiState.theme;
     const density = this.uiState.density;
     return html`
-      <header>Settings</header>
+      <header>Inspector</header>
+      ${this.liveCodeSection()}
       ${this.selectionInspector()}
       <section aria-label="Appearance">
         <h3>Appearance</h3>

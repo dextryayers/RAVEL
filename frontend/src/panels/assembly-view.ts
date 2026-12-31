@@ -86,6 +86,10 @@ export class RavelAssemblyView extends LitElement {
     tbody tr { transition: background var(--dur-fast) var(--ease-out); }
     tbody tr:hover { background: var(--hover-bg); }
 
+    .entry-meta {
+      color: var(--text-3);
+      font-size: var(--fs-xs);
+    }
     /* Part 2 polish: scrollbars, selection, focus, card motion */
     @keyframes ravel-fade-in {
       from { opacity: 0; }
@@ -179,6 +183,18 @@ export class RavelAssemblyView extends LitElement {
     return html`
       <div class="toolbar">
         <div class="title">Assembly <small>${image?.arch ?? "no image"}</small></div>
+        ${image?.entry_rva !== undefined
+          ? html`<span class="entry-meta mono">entry ${image.entry_rva}</span>
+              <button
+                type="button"
+                @click=${() => workspaceStore.selectAddress(image.entry_rva as string)}
+              >
+                Go to entry
+              </button>`
+          : ""}
+        ${disassembly !== null
+          ? html`<span class="entry-meta mono">${disassembly.candidates.length} candidates</span>`
+          : ""}
         <span class="spacer"></span>
         <button type="button" ?disabled=${this.running || image === undefined} @click=${this.runAnalysis}>
           ${this.running ? "Analysing…" : "Run analysis"}

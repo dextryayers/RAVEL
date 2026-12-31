@@ -13,6 +13,7 @@ import {
   projectStore,
   type ProjectState,
 } from "../stores/project-store.js";
+import { ipc } from "../services/ipc-client.js";
 import { uiStore } from "../stores/ui-store.js";
 import { workspaceStore, type WorkspaceState } from "../stores/workspace-store.js";
 
@@ -23,6 +24,9 @@ export class RavelAssemblyView extends LitElement {
   @state() private running = false;
   @state() private analysisMode: "recursive" | "linear" = "recursive";
   @state() private gotoText = "";
+  @state() private jobId: string | null = null;
+  @state() private jobPercent = 0;
+  @state() private jobMessage = "";
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -122,6 +126,21 @@ export class RavelAssemblyView extends LitElement {
       outline: none;
       box-shadow: 0 0 0 3px var(--accent-wash);
     }
+    .job-bar {
+      width: 140px;
+      height: 6px;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      background: var(--bg-2);
+      overflow: hidden;
+      flex: none;
+    }
+    .job-bar span {
+      display: block;
+      height: 100%;
+      background: var(--accent);
+      transition: width var(--dur-normal) var(--ease-out);
+    }
     /* Part 2 polish: scrollbars, selection, focus, card motion */
     @keyframes ravel-fade-in {
       from { opacity: 0; }
@@ -193,16 +212,72 @@ export class RavelAssemblyView extends LitElement {
     workspaceStore.selectAddress(`0x${parsed.toString(16)}`);
   }
 
+  private async cancelJob(): Promise<void> {
+    if (this.jobId === null) return;
+    try {
+      await ipc.cancelDisassemblyJob(this.jobId);
+    } catch {
+      // Polling loop observes the final state and finishes the run.
+    }
+  }
+
   private async runAnalysis(): Promise<void> {
-    if (this.projectState.selectedImageId === null) return;
+    const imageId = this.projectState.selectedImageId;
+    if (imageId === null || this.running) return;
     this.running = true;
-    const result = await projectStore.disassemble(this.analysisMode, false);
+    let jobId: string | null = null;
+    try {
+      jobId = await ipc.startDisassemblyJob(imageId, this.analysisMode);
+    } catch {
+      jobId = null;
+    }
+    if (jobId === null) {
+      const result = await projectStore.disassemble(this.analysisMode, false);
+      this.running = false;
+      uiStore.log(
+        "workspace.assembly",
+        result.ok ? "ok" : "error",
+        result.ok ? `${result.value.instruction_total} instructions loaded` : result.error.message,
+      );
+      return;
+    }
+    this.jobId = jobId;
+    this.jobPercent = 0;
+    this.jobMessage = "queued";
+    for (let attempt = 0; attempt < 1200; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      let status;
+      try {
+        status = await ipc.disassemblyJobStatus(jobId);
+      } catch {
+        break;
+      }
+      this.jobPercent = status.percent;
+      this.jobMessage = status.message;
+      if (status.status === "done" || status.status === "cancelled" || status.status === "failed") {
+        const finishedJobId = jobId;
+        this.running = false;
+        this.jobId = null;
+        if (status.status === "failed") {
+          uiStore.log("workspace.assembly", "error", status.message);
+        } else {
+          const dto = await ipc.disassemblyJobResult(finishedJobId).catch(() => null);
+          if (dto !== null) {
+            projectStore.applyDisassembly(dto);
+          } else {
+            await projectStore.disassemble(this.analysisMode, false);
+          }
+          uiStore.log(
+            "workspace.assembly",
+            status.status === "done" ? "ok" : "info",
+            `${status.message} (${status.status})`,
+          );
+        }
+        return;
+      }
+    }
     this.running = false;
-    uiStore.log(
-      "workspace.assembly",
-      result.ok ? "ok" : "error",
-      result.ok ? `${result.value.instruction_total} instructions loaded` : result.error.message,
-    );
+    this.jobId = null;
   }
 
   private editorLines(instructions: NonNullable<ProjectState["disassembly"]>["instructions"]): CodeEditorLine[] {
@@ -309,8 +384,15 @@ export class RavelAssemblyView extends LitElement {
         </form>
         <span class="spacer"></span>
         <button type="button" ?disabled=${this.running || image === undefined} @click=${this.runAnalysis}>
-          ${this.running ? "Analysing…" : "Run analysis"}
+          ${this.running ? "Analysing..." : "Run analysis"}
         </button>
+        ${this.jobId !== null
+          ? html`<span class="entry-meta mono">${this.jobMessage} (${this.jobPercent}%)</span>
+              <div class="job-bar" role="progressbar" aria-valuenow=${this.jobPercent} aria-valuemin="0" aria-valuemax="100" aria-label="Analysis progress">
+                <span style=${`width:${this.jobPercent}%`}></span>
+              </div>
+              <button type="button" @click=${() => void this.cancelJob()}>Cancel</button>`
+          : ""}
       </div>
       ${disassembly?.truncated || disassembly?.instructions_truncated
         ? html`<div class="partial" role="status">Partial analysis: showing a bounded instruction window. Unresolved targets are kept explicit.</div>`

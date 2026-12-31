@@ -253,6 +253,11 @@ export class ProjectStore {
   }
 
   /** Disassemble the selected image; results persist via the run id. */
+  /** Apply a finished streaming-job DTO without re-running analysis. */
+  applyDisassembly(dto: DisassemblyDto): void {
+    this.emit({ disassembly: dto, disassembling: false, lastError: null });
+  }
+
   async disassemble(
     mode: "recursive" | "linear",
     thumb: boolean,

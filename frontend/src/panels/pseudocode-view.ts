@@ -191,9 +191,13 @@ export class RavelPseudocodeView extends LitElement {
       && typeof (inner as Record<string, unknown>)["name"] === "string"
       ? String((inner as Record<string, unknown>)["name"])
       : "not reported";
+    const displayText =
+      this.result.text.length > 200_000
+        ? `${this.result.text.slice(0, 200_000)}\n... truncated for display`
+        : this.result.text;
     return html`
       <article class="card">
-        <pre class="code" aria-label=${`Pseudocode for ${this.result.entry_rva}`}>${this.result.text}</pre>
+        <pre class="code" aria-label=${`Pseudocode for ${this.result.entry_rva}`}>${displayText}</pre>
         <dl class="provenance">
           <dt>Entry</dt><dd>${this.result.entry_rva}</dd>
           <dt>Backend</dt><dd>${source}</dd>

@@ -549,6 +549,10 @@ export class RavelSettingsPanel extends LitElement {
       `;
     }
     const entry = this.liveEntry ?? this.liveEntryRva();
+    const displayCode =
+      this.liveCode.length > 200_000
+        ? `${this.liveCode.slice(0, 200_000)}\n... truncated for display; Copy still copies the full text`
+        : this.liveCode;
     return html`
       <section aria-label="Live code">
         <h3>Live code</h3>
@@ -570,7 +574,7 @@ export class RavelSettingsPanel extends LitElement {
         ${this.liveError !== null
           ? html`<p class="live-error" role="alert">${this.liveError}</p>`
           : ""}
-        ${this.liveCode !== "" ? html`<pre class="live-code">${this.liveCode}</pre>` : ""}
+        ${this.liveCode !== "" ? html`<pre class="live-code">${displayCode}</pre>` : ""}
         <div class="live-actions">
           <button type="button" ?disabled=${this.liveCode === ""} @click=${this.copyLive}>Copy</button>
           <button type="button" ?disabled=${this.liveLoading} @click=${() => void this.convertWhole()}>Convert whole binary</button>

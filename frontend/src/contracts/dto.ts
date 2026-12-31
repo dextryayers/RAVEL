@@ -721,6 +721,9 @@ export interface PseudocodeDto {
   provenance: Record<string, unknown>;
   source_map: Array<Record<string, unknown>>;
   experimental: boolean;
+  variables: Array<Record<string, unknown>>;
+  types: Array<Record<string, unknown>>;
+  diagnostics: string[];
 }
 
 export function isPseudocodeDto(value: unknown): value is PseudocodeDto {
@@ -733,7 +736,12 @@ export function isPseudocodeDto(value: unknown): value is PseudocodeDto {
     value["source_map"].every(
       (item) => isRecord(item) && typeof item["line"] === "number",
     ) &&
-    typeof value["experimental"] === "boolean"
+    typeof value["experimental"] === "boolean" &&
+    Array.isArray(value["variables"]) &&
+    (value["variables"] as unknown[]).every(isRecord) &&
+    Array.isArray(value["types"]) &&
+    (value["types"] as unknown[]).every(isRecord) &&
+    isStringArray(value["diagnostics"])
   );
 }
 
@@ -742,6 +750,8 @@ export interface ConvertedCodeDto {
   language: string;
   code: string;
   experimental: boolean;
+  types_count: number;
+  variables_count: number;
 }
 
 export function isConvertedCodeDto(value: unknown): value is ConvertedCodeDto {
@@ -750,7 +760,9 @@ export function isConvertedCodeDto(value: unknown): value is ConvertedCodeDto {
     typeof value["entry_rva"] === "string" &&
     typeof value["language"] === "string" &&
     typeof value["code"] === "string" &&
-    typeof value["experimental"] === "boolean"
+    typeof value["experimental"] === "boolean" &&
+    typeof value["types_count"] === "number" &&
+    typeof value["variables_count"] === "number"
   );
 }
 
@@ -773,6 +785,115 @@ export function isConvertedProgramDto(value: unknown): value is ConvertedProgram
     typeof value["deduplicated"] === "number" &&
     typeof value["remaining"] === "number" &&
     typeof value["experimental"] === "boolean"
+  );
+}
+
+export interface XrefDto {
+  from_rva: string;
+  to_rva: string | null;
+  kind: string;
+  confidence: string;
+  rationale: string;
+}
+
+export interface XrefListDto {
+  target_rva: string;
+  xrefs: XrefDto[];
+  total: number;
+  truncated: boolean;
+}
+
+export interface AnnotationDto {
+  rva: string;
+  kind: string;
+  body: string;
+  actor: string;
+  created_at_ms: number;
+}
+
+export interface CallGraphNodeDto {
+  entry_rva: string;
+  name: string | null;
+  level: number | null;
+}
+
+export interface CallGraphEdgeDto {
+  from_rva: string;
+  to_rva: string;
+  kind: string;
+}
+
+export interface CallGraphDto {
+  nodes: CallGraphNodeDto[];
+  edges: CallGraphEdgeDto[];
+  unresolved_indirect_count: number;
+  truncated: boolean;
+}
+
+export function isXrefDto(value: unknown): value is XrefDto {
+  return (
+    isRecord(value) &&
+    typeof value["from_rva"] === "string" &&
+    (value["to_rva"] === null || typeof value["to_rva"] === "string") &&
+    typeof value["kind"] === "string" &&
+    typeof value["confidence"] === "string" &&
+    typeof value["rationale"] === "string"
+  );
+}
+
+export function isXrefListDto(value: unknown): value is XrefListDto {
+  return (
+    isRecord(value) &&
+    typeof value["target_rva"] === "string" &&
+    Array.isArray(value["xrefs"]) &&
+    (value["xrefs"] as unknown[]).every(isXrefDto) &&
+    typeof value["total"] === "number" &&
+    typeof value["truncated"] === "boolean"
+  );
+}
+
+export function isAnnotationDto(value: unknown): value is AnnotationDto {
+  return (
+    isRecord(value) &&
+    typeof value["rva"] === "string" &&
+    typeof value["kind"] === "string" &&
+    typeof value["body"] === "string" &&
+    typeof value["actor"] === "string" &&
+    typeof value["created_at_ms"] === "number"
+  );
+}
+
+export function isAnnotationList(value: unknown): value is AnnotationDto[] {
+  return Array.isArray(value) && value.every(isAnnotationDto);
+}
+
+export function isFunctionCandidateList(
+  value: unknown,
+): value is FunctionCandidateDto[] {
+  return Array.isArray(value) && value.every(isFunctionCandidateDto);
+}
+
+export function isCallGraphDto(value: unknown): value is CallGraphDto {
+  return (
+    isRecord(value) &&
+    Array.isArray(value["nodes"]) &&
+    (value["nodes"] as unknown[]).every(
+      (node) =>
+        isRecord(node) &&
+        typeof node["entry_rva"] === "string" &&
+        (node["name"] === null || typeof node["name"] === "string") &&
+        (node["level"] === null || typeof node["level"] === "number"),
+    ) &&
+    Array.isArray(value["edges"]) &&
+    (value["edges"] as unknown[]).every(
+      (edge) =>
+        isRecord(edge) &&
+        typeof edge["from_rva"] === "string" &&
+        typeof edge["to_rva"] === "string" &&
+        typeof edge["kind"] === "string",
+    ) &&
+    typeof value["unresolved_indirect_count"] === "number" &&
+    typeof value["truncated"] === "boolean"
   );
 }
 

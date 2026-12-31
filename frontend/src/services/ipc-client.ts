@@ -22,6 +22,11 @@ import {
   isPseudocodeDto,
   isConvertedCodeDto,
   isConvertedProgramDto,
+  isXrefListDto,
+  isAnnotationDto,
+  isAnnotationList,
+  isFunctionCandidateList,
+  isCallGraphDto,
   isProjectDto,
   isReleaseStatusDto,
   toApiError,
@@ -43,6 +48,10 @@ import {
   type PingResponse,
   type ProjectDto,
   type PseudocodeDto,
+  type FunctionCandidateDto,
+  type XrefListDto,
+  type AnnotationDto,
+  type CallGraphDto,
   type ConvertedCodeDto,
   type ConvertedProgramDto,
   type ReleaseStatusDto,
@@ -340,6 +349,43 @@ export class IpcClient {
       { imageId, language, maxFunctions },
       isConvertedProgramDto,
     );
+  }
+
+  /** Stored function candidates for one image (PLAN-2 P2-02). */
+  imageFunctions(imageId: string): Promise<FunctionCandidateDto[]> {
+    return this.call("image_functions", { imageId }, isFunctionCandidateList);
+  }
+
+  /** Cross-references pointing at one target RVA (bounded page). */
+  imageXrefs(imageId: string, targetRva: string): Promise<XrefListDto> {
+    return this.call("image_xrefs", { imageId, targetRva }, isXrefListDto);
+  }
+
+  /** Analyst annotations for one image, optionally filtered by RVA. */
+  imageAnnotations(
+    imageId: string,
+    rva: string | null,
+  ): Promise<AnnotationDto[]> {
+    return this.call("image_annotations", { imageId, rva }, isAnnotationList);
+  }
+
+  /** Persist one analyst annotation (comment, note, or bookmark). */
+  addAnnotation(
+    imageId: string,
+    rva: string,
+    kind: string,
+    body: string,
+  ): Promise<AnnotationDto> {
+    return this.call(
+      "add_annotation",
+      { imageId, rva, kind, body },
+      isAnnotationDto,
+    );
+  }
+
+  /** Call graph over stored function candidates with BFS levels. */
+  imageCallGraph(imageId: string): Promise<CallGraphDto> {
+    return this.call("image_call_graph", { imageId }, isCallGraphDto);
   }
 
   /** Prepare bounded evidence context without invoking an AI provider. */

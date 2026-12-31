@@ -6,9 +6,9 @@
 //! audit, and output caps identical across embedded and headless clients.
 
 use app_services::{
-    AppServices, DisassembleRequest, DisassemblyDto, ImageBytesWindowDto,
-    ImageBytesWindowRequest, ImageDetailDto, ImageSummaryDto, ImportedImageDto,
-    ImportBinaryRequest, PingResponse, ProjectDto,
+    AppServices, ConvertedCodeDto, ConvertedProgramDto, DisassembleRequest,
+    DisassemblyDto, ImageBytesWindowDto, ImageBytesWindowRequest, ImageDetailDto,
+    ImageSummaryDto, ImportedImageDto, ImportBinaryRequest, PingResponse, ProjectDto,
 };
 use binary_diff::{BinarySnapshot, DiffEngine};
 use binary_intelligence::{IndicatorEngine, IntelligenceInput};
@@ -47,6 +47,20 @@ pub trait McpBackend {
         &mut self,
         request: &ImageBytesWindowRequest,
     ) -> Result<ImageBytesWindowDto, ApiError>;
+    /// Convert one known function candidate to a target language.
+    fn image_convert_code(
+        &mut self,
+        image_id: &str,
+        entry_rva: &str,
+        language: &str,
+    ) -> Result<ConvertedCodeDto, ApiError>;
+    /// Convert all known function candidates up to a cap.
+    fn image_convert_all(
+        &mut self,
+        image_id: &str,
+        language: &str,
+        max_functions: Option<u64>,
+    ) -> Result<ConvertedProgramDto, ApiError>;
     /// Persist an adapter audit event when the backend has a project store.
     fn record_audit(&mut self, _event: &AuditEvent) -> Result<(), ApiError> {
         Ok(())
@@ -80,6 +94,22 @@ impl McpBackend for AppServices {
         request: &ImageBytesWindowRequest,
     ) -> Result<ImageBytesWindowDto, ApiError> {
         AppServices::image_bytes_window(self, request)
+    }
+    fn image_convert_code(
+        &mut self,
+        image_id: &str,
+        entry_rva: &str,
+        language: &str,
+    ) -> Result<ConvertedCodeDto, ApiError> {
+        AppServices::image_convert_code(self, image_id, entry_rva, language)
+    }
+    fn image_convert_all(
+        &mut self,
+        image_id: &str,
+        language: &str,
+        max_functions: Option<u64>,
+    ) -> Result<ConvertedProgramDto, ApiError> {
+        AppServices::image_convert_all(self, image_id, language, max_functions)
     }
     fn record_audit(&mut self, event: &AuditEvent) -> Result<(), ApiError> {
         AppServices::record_external_audit(self, event)
@@ -393,6 +423,22 @@ impl<B: McpBackend> McpServer<B> {
                     thumb: input.thumb,
                 }))
             }
+            "image.convert_code" => {
+                let input: ConvertCodeArgs = parse_params(Some(arguments))?;
+                to_value(&self.backend.image_convert_code(
+                    &input.image_id,
+                    &input.entry_rva,
+                    &input.language,
+                ))
+            }
+            "image.convert_all" => {
+                let input: ConvertAllArgs = parse_params(Some(arguments))?;
+                to_value(&self.backend.image_convert_all(
+                    &input.image_id,
+                    &input.language,
+                    input.max_functions,
+                ))
+            }
             "binary.diff" => {
                 let input: BinaryDiffArgs = parse_params(Some(arguments))?;
                 let report = DiffEngine
@@ -502,6 +548,21 @@ struct DisassembleArgs {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+struct ConvertCodeArgs {
+    image_id: String,
+    entry_rva: String,
+    language: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct ConvertAllArgs {
+    image_id: String,
+    language: String,
+    #[serde(default)]
+    max_functions: Option<u64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 struct BinaryDiffArgs {
     left: BinarySnapshot,
     right: BinarySnapshot,
@@ -596,6 +657,36 @@ pub fn tool_defs() -> Vec<ToolDef> {
                     "image_id": { "type": "string", "format": "uuid" },
                     "mode": { "type": "string", "enum": ["recursive", "linear"] },
                     "thumb": { "type": "boolean" }
+                }
+            }),
+        ),
+        tool(
+            "image.convert_code",
+            "Convert one known function candidate to c, cpp, rust, python, go, or ruby as an experimental structural rendering.",
+            PermissionTier::Analysis,
+            serde_json::json!({
+                "type": "object",
+                "required": ["image_id", "entry_rva", "language"],
+                "additionalProperties": false,
+                "properties": {
+                    "image_id": { "type": "string", "format": "uuid" },
+                    "entry_rva": { "type": "string" },
+                    "language": { "type": "string", "enum": ["c", "cpp", "rust", "python", "go", "ruby"] }
+                }
+            }),
+        ),
+        tool(
+            "image.convert_all",
+            "Convert all known function candidates up to a cap (max 64), callees first and deduplicated, with coverage counts.",
+            PermissionTier::Analysis,
+            serde_json::json!({
+                "type": "object",
+                "required": ["image_id", "language"],
+                "additionalProperties": false,
+                "properties": {
+                    "image_id": { "type": "string", "format": "uuid" },
+                    "language": { "type": "string", "enum": ["c", "cpp", "rust", "python", "go", "ruby"] },
+                    "max_functions": { "type": "integer", "minimum": 1, "maximum": 64 }
                 }
             }),
         ),

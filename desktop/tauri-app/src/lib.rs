@@ -12,7 +12,7 @@ use app_services::{
     DisassembleRequest, DisassemblyDto, ImageBytesWindowDto, ImageBytesWindowRequest,
     ImageDetailDto, ImageSummaryDto, ImportBinaryRequest,
     ImportedImageDto, OnboardingStatusDto, OpenProjectRequest, PingResponse, ProjectDto,
-    PseudocodeDto,
+    ConvertedCodeDto, ConvertedProgramDto, PseudocodeDto,
     ReleaseStatusDto, SetWorkspaceLayoutRequest,
 };
 use ai_agents::Investigation;
@@ -113,6 +113,28 @@ fn image_pseudocode(
     entry_rva: String,
 ) -> Result<PseudocodeDto, ApiError> {
     lock(&state)?.backend_mut().image_pseudocode(&image_id, &entry_rva)
+}
+
+/// Convert one known function candidate to a target language (experimental).
+#[tauri::command]
+fn convert_pseudocode(
+    state: State<'_, AppState>,
+    image_id: String,
+    entry_rva: String,
+    language: String,
+) -> Result<ConvertedCodeDto, ApiError> {
+    lock(&state)?.backend_mut().image_convert_code(&image_id, &entry_rva, &language)
+}
+
+/// Convert all known function candidates to a target language (experimental).
+#[tauri::command]
+fn convert_all_code(
+    state: State<'_, AppState>,
+    image_id: String,
+    language: String,
+    max_functions: Option<u64>,
+) -> Result<ConvertedProgramDto, ApiError> {
+    lock(&state)?.backend_mut().image_convert_all(&image_id, &language, max_functions)
 }
 
 /// Load and integrity-verify a saved case bundle by case id.
@@ -307,7 +329,9 @@ pub fn run_with_services(services: AppServices) {
             image_bytes_window,
             image_intelligence,
             image_diff,
-            image_pseudocode
+            image_pseudocode,
+            convert_pseudocode,
+            convert_all_code
         ])
         .run(tauri::generate_context!())
         .expect("error while running RAVEL desktop shell");

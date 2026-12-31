@@ -13,7 +13,7 @@ use architecture_core::{
     provider_id_for_arch, ArchMode, ArchitectureRegistry, Endianness, FlowKind,
 };
 use disassembler::{
-    function_candidates, linear_sweep, recursive_traversal, scan_pointer_tables,
+    function_candidates, scan_pointer_tables,
     BasicBlock, CandidateSeed, FunctionCandidate, ImageView, SeedKind, TraversalLimits,
 };
 use event_system::{DomainEvent, EventBus};

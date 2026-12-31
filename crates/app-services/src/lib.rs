@@ -2913,6 +2913,10 @@ mod tests {
         assert_eq!(dto.mode, "recursive");
         assert!(dto.instruction_total > 10);
         assert!(!dto.instructions.is_empty());
+        assert_eq!(
+            dto.instructions[0].rva, "0x1050",
+            "recursive window starts at the fixture entry point, not at RVA 0"
+        );
         assert!(
             dto.candidates.iter().any(|c| c.name.as_deref() == Some("main")),
             "main candidate: {:?}",

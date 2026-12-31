@@ -14,6 +14,7 @@
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
+import { join } from "lit/directives/join.js";
 import { customElement, state } from "lit/decorators.js";
 import { isRecord } from "../contracts/dto.js";
 import "../panels/centre-panel.js";
@@ -103,6 +104,21 @@ function parseLayoutFontScale(value: unknown): FontScale | null {
     ? value
     : null;
 }
+
+const SHORTCUT_ROWS: ReadonlyArray<{ keys: string[]; label: string }> = [
+  { keys: ["Ctrl/Cmd+K"], label: "Open the command palette" },
+  { keys: ["Ctrl/Cmd+1-4"], label: "Open assembly, pseudocode, hex, or graph" },
+  { keys: ["Ctrl/Cmd+G"], label: "Go to an RVA (hex) and open it in Assembly" },
+  { keys: ["Alt+Left", "Alt+Right"], label: "Back or forward in selection history" },
+  { keys: ["Ctrl/Cmd+J"], label: "Toggle the console panel" },
+  { keys: ["Ctrl/Cmd+B"], label: "Toggle the explorer panel" },
+  { keys: ["Ctrl/Cmd+Alt+B"], label: "Toggle the inspector panel" },
+  { keys: ["Ctrl/Cmd+Shift+O"], label: "Focus the Open-project directory field" },
+  { keys: ["Arrows on a focused divider"], label: "Resize the adjacent panel. Double-click a divider to reset it." },
+  { keys: ["?"], label: "Open this help" },
+  { keys: ["Esc"], label: "Close this dialog (focus returns to the invoker)" },
+  { keys: ["Tab", "Shift+Tab"], label: "Move through controls (visible focus ring)" },
+];
 
 @customElement("ravel-app")
 export class RavelApp extends LitElement {
@@ -683,6 +699,21 @@ export class RavelApp extends LitElement {
       this.openGoto();
       return;
     }
+    if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "j") {
+      event.preventDefault();
+      workspaceStore.setConsoleOpen(!this.workspaceState.consoleOpen);
+      return;
+    }
+    if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+      event.preventDefault();
+      workspaceStore.setExplorerOpen(!this.workspaceState.explorerOpen);
+      return;
+    }
+    if (mod && event.altKey && event.key.toLowerCase() === "b") {
+      event.preventDefault();
+      workspaceStore.setInspectorOpen(!this.workspaceState.inspectorOpen);
+      return;
+    }
     if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
       event.preventDefault();
       this.projectPanel()?.focusOpenDir();
@@ -885,46 +916,17 @@ export class RavelApp extends LitElement {
       <dialog id="help" aria-label="Keyboard shortcuts">
         <h2>Keyboard shortcuts</h2>
         <table>
-          <tr>
-            <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td>
-            <td>Focus the Open-project directory field</td>
-          </tr>
-          <tr>
-            <td><kbd>?</kbd></td>
-            <td>Open this help</td>
-          </tr>
-          <tr>
-            <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd></td>
-            <td>Open the command palette</td>
-          </tr>
-          <tr>
-            <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>1–4</kbd></td>
-            <td>Open assembly, pseudocode, hex, or graph</td>
-          </tr>
-          <tr>
-            <td><kbd>Arrows</kbd> on a focused divider</td>
-            <td>Resize the adjacent panel. Double-click a divider to reset it.</td>
-          </tr>
-          <tr>
-            <td><kbd>Alt</kbd>+<kbd>Left</kbd>/<kbd>Right</kbd></td>
-            <td>Back or forward in selection history</td>
-          </tr>
-          <tr>
-            <td><kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>G</kbd></td>
-            <td>Go to an RVA (hex) and open it in Assembly</td>
-          </tr>
-          <tr>
-            <td><kbd>Esc</kbd></td>
-            <td>Close this dialog (focus returns to the invoker)</td>
-          </tr>
-          <tr>
-            <td><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td>
-            <td>Move through controls (visible focus ring)</td>
-          </tr>
+          ${SHORTCUT_ROWS.map(
+            (row) => html`<tr>
+              <td>${join(row.keys.map((key) => html`<kbd>${key}</kbd>`), " / ")}</td>
+              <td>${row.label}</td>
+            </tr>`,
+          )}
         </table>
         <p style="color:var(--text-2);font-size:var(--fs-sm)">
-          Only shortcuts listed here are implemented in this build. The
-          full shortcut map arrives with the workspace.
+          This table is generated from SHORTCUT_ROWS in ravel-app.ts, the same
+          list the handlers follow. If a shortcut is not listed here, it is
+          not implemented.
         </p>
         <button type="button" @click=${this.closeHelp}>Close</button>
       </dialog>

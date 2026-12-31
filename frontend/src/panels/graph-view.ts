@@ -8,6 +8,8 @@
 
 import { LitElement, css, html, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { ipc } from "../services/ipc-client.js";
+import type { CallGraphDto } from "../contracts/dto.js";
 import { projectStore, type ProjectState } from "../stores/project-store.js";
 import { uiStore } from "../stores/ui-store.js";
 import { workspaceStore, type WorkspaceState } from "../stores/workspace-store.js";
@@ -38,6 +40,10 @@ export class RavelGraphView extends LitElement {
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
   @state() private query = "";
   @state() private zoom = 1;
+  @state() private graphMode: "cfg" | "call" = "cfg";
+  @state() private callGraph: CallGraphDto | null = null;
+  @state() private callLoading = false;
+  private callKey = "";
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -176,6 +182,25 @@ export class RavelGraphView extends LitElement {
     tbody tr { transition: background var(--dur-fast) var(--ease-out); }
     tbody tr:hover { background: var(--hover-bg); }
 
+    .mode-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      overflow: hidden;
+    }
+    .mode-group button {
+      border: 0;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      min-height: 28px;
+    }
+    .mode-group button:last-child {
+      border-right: 0;
+    }
+    .mode-group button[aria-pressed="true"] {
+      background: var(--active-bg);
+      color: var(--accent-strong);
+    }
     /* Part 2 polish: scrollbars, selection, focus, card motion */
     @keyframes ravel-fade-in {
       from { opacity: 0; }
@@ -227,7 +252,10 @@ export class RavelGraphView extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.unsubscribes.push(
-      projectStore.subscribe((state) => { this.projectState = state; }),
+      projectStore.subscribe((state) => {
+        this.projectState = state;
+        void this.maybeLoadCallGraph();
+      }),
       workspaceStore.subscribe((state) => { this.workspaceState = state; }),
     );
   }
@@ -236,6 +264,122 @@ export class RavelGraphView extends LitElement {
     super.disconnectedCallback();
     for (const unsubscribe of this.unsubscribes) unsubscribe();
     this.unsubscribes = [];
+  }
+
+  private setGraphMode(mode: "cfg" | "call"): void {
+    this.graphMode = mode;
+    if (mode === "call") {
+      void this.maybeLoadCallGraph();
+    }
+  }
+
+  private async maybeLoadCallGraph(): Promise<void> {
+    if (this.graphMode !== "call") return;
+    const imageId = this.projectState.selectedImageId;
+    if (imageId === null) {
+      this.callGraph = null;
+      this.callKey = "";
+      return;
+    }
+    if (imageId === this.callKey || this.callLoading) return;
+    this.callKey = imageId;
+    this.callLoading = true;
+    try {
+      this.callGraph = await ipc.imageCallGraph(imageId);
+    } catch {
+      this.callGraph = null;
+    } finally {
+      this.callLoading = false;
+    }
+  }
+
+  private renderCallGraph(): TemplateResult {
+    const cg = this.callGraph;
+    if (this.callLoading) {
+      return html`<section class="notice" role="status">
+        <strong>Loading call graph</strong>
+        <p>Reading stored functions and direct call cross-references.</p>
+      </section>`;
+    }
+    if (cg === null || cg.nodes.length === 0) {
+      return html`
+        <section class="notice" role="status">
+          <strong>Call graph is empty</strong>
+          <p>Run recursive analysis in Assembly first. The call graph is built from stored function candidates and direct call or jump cross-references.</p>
+          <button type="button" @click=${() => workspaceStore.openView("assembly")}>Open assembly</button>
+        </section>
+      `;
+    }
+    const levels = new Map<number, CallGraphDto["nodes"]>();
+    for (const node of cg.nodes) {
+      const level = node.level ?? -1;
+      const bucket = levels.get(level) ?? [];
+      bucket.push(node);
+      levels.set(level, bucket);
+    }
+    const cols = [...levels.keys()].sort((a, b) => a - b);
+    const pos = new Map<string, { x: number; y: number }>();
+    let maxRows = 1;
+    cols.forEach((level, col) => {
+      const bucket = levels.get(level) ?? [];
+      maxRows = Math.max(maxRows, bucket.length);
+      bucket.forEach((node, row) => {
+        pos.set(node.entry_rva, { x: 100 + col * 200, y: 46 + row * 64 });
+      });
+    });
+    const width = cols.length * 200 + 60;
+    const height = maxRows * 64 + 46;
+    const selected = this.workspaceState.selectedRva;
+    return html`
+      <div class="canvas">
+        <svg
+          viewBox=${`0 0 ${width} ${height}`}
+          width=${width * this.zoom}
+          height=${height * this.zoom}
+          role="img"
+          aria-label="Call graph"
+        >
+          <defs>
+            <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="var(--border-strong)"></path>
+            </marker>
+          </defs>
+          ${cg.edges.map((edge) => {
+            const a = pos.get(edge.from_rva);
+            const b = pos.get(edge.to_rva);
+            if (a === undefined || b === undefined) return "";
+            return html`<path class="edge" d=${`M ${a.x} ${a.y} C ${a.x + 40} ${a.y}, ${b.x - 40} ${b.y}, ${b.x} ${b.y}`}></path>`;
+          })}
+          ${cg.nodes.map((node) => {
+            const point = pos.get(node.entry_rva);
+            if (point === undefined) return "";
+            const label = node.name ?? node.entry_rva;
+            const short = label.length > 18 ? `${label.slice(0, 17)}...` : label;
+            return html`
+              <g
+                tabindex="0"
+                role="button"
+                aria-label=${`Function ${label} at ${node.entry_rva}`}
+                @click=${() => workspaceStore.selectAddress(node.entry_rva)}
+                @keydown=${(event: KeyboardEvent) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    workspaceStore.selectAddress(node.entry_rva);
+                  }
+                }}
+              >
+                <rect class="node ${selected === node.entry_rva ? "selected" : ""}" x=${point.x - 70} y=${point.y - 20} width=${140} height=${40} rx="8"></rect>
+                <text class="node-label" x=${point.x} y=${point.y - 1} text-anchor="middle">${short}</text>
+                <text class="node-count" x=${point.x} y=${point.y + 13} text-anchor="middle">${node.entry_rva}${node.level === null ? " unreachable" : ` L${node.level}`}</text>
+              </g>
+            `;
+          })}
+        </svg>
+        <p class="meta" style="margin-top:var(--sp-3)">
+          ${cg.nodes.length} functions · ${cg.edges.length} edges · ${cg.unresolved_indirect_count} unresolved indirect${cg.truncated ? " · truncated" : ""}
+        </p>
+      </div>
+    `;
   }
 
   private graph(): { nodes: GraphNode[]; edges: GraphEdge[]; decimated: boolean } | null {
@@ -254,7 +398,7 @@ export class RavelGraphView extends LitElement {
     }
     const nodes = blocks.map((block, index) => ({
       id: block.start_rva,
-      label: `${block.start_rva}–${block.end_rva}`,
+      label: `${block.start_rva} to ${block.end_rva}`,
       instructionCount: instructionCounts.get(block.start_rva) ?? 0,
       x: (index % COLS) * (NODE_W + GAP_X),
       y: Math.floor(index / COLS) * (NODE_H + GAP_Y),
@@ -306,7 +450,23 @@ export class RavelGraphView extends LitElement {
     const height = rows * NODE_H + (rows - 1) * GAP_Y;
     return html`
       <div class="toolbar">
-        <span class="title">Control-flow graph</span>
+        <span class="title">${this.graphMode === "call" ? "Call graph" : "Control-flow graph"}</span>
+        <div class="mode-group" role="group" aria-label="Graph mode">
+          <button
+            type="button"
+            aria-pressed=${this.graphMode === "cfg" ? "true" : "false"}
+            @click=${() => this.setGraphMode("cfg")}
+          >
+            CFG
+          </button>
+          <button
+            type="button"
+            aria-pressed=${this.graphMode === "call" ? "true" : "false"}
+            @click=${() => this.setGraphMode("call")}
+          >
+            Call graph
+          </button>
+        </div>
         <span class="meta">${image?.arch ?? "no image"}</span>
         <form
           class="search"
@@ -349,14 +509,18 @@ export class RavelGraphView extends LitElement {
         >
           +
         </button>
-        ${graph === null
-          ? html`<span class="badge">empty</span>`
+        ${this.graphMode === "call"
+          ? html`<span class="badge">${this.callGraph === null ? "call graph" : `${this.callGraph.nodes.length} functions`}</span>`
+          : graph === null
+            ? html`<span class="badge">empty</span>`
           : html`<span class="badge ${graph.decimated ? "decimated" : ""}">
               ${graph.nodes.length} nodes${graph.decimated ? " · decimated" : ""}
             </span>`}
       </div>
       <div class="surface">
-        ${graph === null
+        ${this.graphMode === "call"
+          ? this.renderCallGraph()
+          : graph === null
           ? html`
               <section class="notice" role="status">
                 <strong>CFG is empty</strong>

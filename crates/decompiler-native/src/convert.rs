@@ -101,6 +101,9 @@ enum Line {
     Other(String),
 }
 
+/// Maximum pseudocode input accepted by the converter (PLAN-2 MCV-9).
+pub const MAX_CONVERT_INPUT_BYTES: usize = 1_048_576;
+
 fn internal(err: std::fmt::Error) -> RavelError {
     RavelError::Internal {
         bug: err.to_string(),
@@ -320,6 +323,13 @@ pub fn convert_pseudocode(
             msg: "empty pseudocode text".to_string(),
         });
     }
+    if text.len() > MAX_CONVERT_INPUT_BYTES {
+        return Err(RavelError::Parse {
+            kind: "pseudocode".to_string(),
+            offset: None,
+            msg: format!("pseudocode input exceeds {MAX_CONVERT_INPUT_BYTES} bytes"),
+        });
+    }
     let mut function_name = "sub_unknown".to_string();
     let mut lines: Vec<Line> = Vec::new();
     for raw in text.lines() {
@@ -391,7 +401,83 @@ pub fn convert_pseudocode(
         TargetLanguage::Ruby => writeln!(out, "end").map_err(internal)?,
         TargetLanguage::Python => {}
     }
+    validate_rendered(&out, language)?;
     Ok(out)
+}
+
+/// MCV-9 sanity check: delimiters balance outside strings and comments,
+/// and no string or block comment is left unterminated. Iterative scan,
+/// so deeply nested expressions cannot overflow the call stack.
+fn validate_rendered(output: &str, language: TargetLanguage) -> Result<(), RavelError> {
+    #[derive(PartialEq)]
+    enum Mode {
+        Normal,
+        LineComment,
+        BlockComment,
+        Str(char),
+    }
+    let mut mode = Mode::Normal;
+    let mut stack: Vec<char> = Vec::new();
+    let mut chars = output.chars().peekable();
+    let fail = |msg: &str| RavelError::Parse {
+        kind: "converted".to_string(),
+        offset: None,
+        msg: format!("{msg} in {} output", language.label()),
+    };
+    while let Some(c) = chars.next() {
+        match mode {
+            Mode::LineComment => {
+                if c == '\n' {
+                    mode = Mode::Normal;
+                }
+            }
+            Mode::BlockComment => {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    mode = Mode::Normal;
+                }
+            }
+            Mode::Str(quote) => {
+                if c == '\\' {
+                    chars.next();
+                } else if c == quote {
+                    mode = Mode::Normal;
+                }
+            }
+            Mode::Normal => {
+                let next = chars.peek().copied();
+                if c == '/' && next == Some('/') {
+                    chars.next();
+                    mode = Mode::LineComment;
+                } else if c == '/' && next == Some('*') {
+                    chars.next();
+                    mode = Mode::BlockComment;
+                } else if c == '#' && language.script_style() {
+                    mode = Mode::LineComment;
+                } else if c == '"' || c == '\'' {
+                    mode = Mode::Str(c);
+                } else if matches!(c, '(' | '{' | '[') {
+                    stack.push(c);
+                } else if matches!(c, ')' | '}' | ']') {
+                    let expected = match c {
+                        ')' => '(',
+                        '}' => '{',
+                        _ => '[',
+                    };
+                    if stack.pop() != Some(expected) {
+                        return Err(fail("unbalanced delimiters"));
+                    }
+                }
+            }
+        }
+    }
+    if mode != Mode::Normal {
+        return Err(fail("unterminated string or comment"));
+    }
+    if !stack.is_empty() {
+        return Err(fail("unbalanced delimiters"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -486,6 +572,26 @@ mod tests {
         assert!(out.contains("def sub_401000"), "{out}");
         assert!(out.contains("v0 = deref(v1)"), "{out}");
         assert!(out.trim_end().ends_with("end"), "{out}");
+    }
+
+    #[test]
+    fn oversized_and_unbalanced_inputs_fail_typed() {
+        let huge = "function sub_1() {\n".to_string()
+            + &"  v0 = v1;\n".repeat(MAX_CONVERT_INPUT_BYTES / 8)
+            + "}\n";
+        assert!(convert_pseudocode(&huge, TargetLanguage::C).is_err());
+        let unbalanced = "function sub_1() {\n  v0 = (v1;\n  return v0;\n}\n";
+        assert!(convert_pseudocode(unbalanced, TargetLanguage::C).is_err());
+        assert!(convert_pseudocode(unbalanced, TargetLanguage::Python).is_err());
+    }
+
+    #[test]
+    fn deeply_nested_expression_converts_without_recursion() {
+        let depth = 5000;
+        let expr = format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+        let text = format!("function sub_1() {{\n  v0 = {expr};\n  return v0;\n}}\n");
+        let out = convert_pseudocode(&text, TargetLanguage::Python).expect("conversion");
+        assert!(out.contains("v0 = (((("), "{out}");
     }
 
     #[test]

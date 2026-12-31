@@ -1413,8 +1413,26 @@ impl AppServices {
                 bad_request("language must be one of c, cpp, rust, python, go, ruby")
             })?;
         let pseudo = self.image_pseudocode(image_id, entry_rva)?;
-        let code = decompiler_native::convert_pseudocode(&pseudo.text, target)
+        let mut code = decompiler_native::convert_pseudocode(&pseudo.text, target)
             .map_err(ApiError::from)?;
+        if !pseudo.diagnostics.is_empty() {
+            let prefix = match target {
+                decompiler_native::TargetLanguage::Python
+                | decompiler_native::TargetLanguage::Ruby => "#",
+                _ => "//",
+            };
+            code.push_str(&format!("\n{prefix} diagnostics:\n"));
+            for diagnostic in pseudo.diagnostics.iter().take(20) {
+                let text: String = diagnostic.chars().take(200).collect();
+                code.push_str(&format!("{prefix} - {text}\n"));
+            }
+            if pseudo.diagnostics.len() > 20 {
+                code.push_str(&format!(
+                    "{prefix} - +{} more\n",
+                    pseudo.diagnostics.len() - 20
+                ));
+            }
+        }
         Ok(ConvertedCodeDto {
             entry_rva: pseudo.entry_rva,
             language: target.id().to_string(),

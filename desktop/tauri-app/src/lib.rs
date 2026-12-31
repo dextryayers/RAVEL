@@ -21,7 +21,7 @@ use mcp_protocol::{JsonRpcRequest, JsonRpcResponse, PermissionTier};
 use mcp_server::McpServer;
 use shared_types::{ApiError, RavelError};
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Manager, State};
 
 /// Lock helper: a poisoned mutex means a previous command panicked while
 /// holding state — surface a typed INTERNAL error, never unwrap.
@@ -200,7 +200,8 @@ fn start_disassembly_job(
     let job_for_thread = job_id.clone();
     std::thread::spawn(move || {
         let app_state = app.state::<AppState>();
-        if let Ok(mut guard) = app_state.0.lock() {
+        let lock_result = app_state.0.lock();
+        if let Ok(mut guard) = lock_result {
             guard.backend_mut().run_disassembly_job(&job_for_thread);
         }
     });

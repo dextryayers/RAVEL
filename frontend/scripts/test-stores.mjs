@@ -61,6 +61,20 @@ try {
   ws.toggleBookmark("0x1000");
   assert.equal(ws.isBookmarked("0x1000"), false);
 
+  ws.selectAddress("0x100");
+  ws.selectAddress("0x200");
+  assert.equal(ws.getState().selectedRva, "0x200");
+  assert.equal(ws.canGoBack(), true);
+  ws.goBack();
+  assert.equal(ws.getState().selectedRva, "0x100");
+  assert.equal(ws.canGoForward(), true);
+  ws.goForward();
+  assert.equal(ws.getState().selectedRva, "0x200");
+  ws.goBack();
+  ws.selectAddress("0x300");
+  assert.equal(ws.canGoForward(), false, "new selection truncates forward history");
+  assert.equal(ws.getState().selectedRva, "0x300");
+
   ws.setPanelWidths(1, 99999);
   assert.equal(ws.getState().leftWidth, 220);
   assert.equal(ws.getState().rightWidth, 460);

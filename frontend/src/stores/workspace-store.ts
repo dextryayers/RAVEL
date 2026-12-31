@@ -46,6 +46,8 @@ export interface WorkspaceState {
   commandQuery: string;
   selectedRva: string | null;
   selectedBlock: string | null;
+  navHistory: readonly string[];
+  navIndex: number;
   bookmarks: readonly WorkspaceBookmark[];
   leftWidth: number;
   rightWidth: number;
@@ -94,6 +96,8 @@ const INITIAL: WorkspaceState = {
   commandQuery: "",
   selectedRva: null,
   selectedBlock: null,
+  navHistory: [],
+  navIndex: -1,
   bookmarks: [],
   leftWidth: 272,
   rightWidth: 308,
@@ -176,7 +180,56 @@ export class WorkspaceStore {
   }
 
   selectAddress(rva: string | null, block: string | null = null): void {
-    this.emit({ selectedRva: rva, selectedBlock: block });
+    if (rva === null) {
+      this.emit({ selectedRva: null, selectedBlock: block });
+      return;
+    }
+    const current =
+      this.state.navIndex >= 0 ? this.state.navHistory[this.state.navIndex] : undefined;
+    if (current === rva) {
+      this.emit({ selectedRva: rva, selectedBlock: block });
+      return;
+    }
+    const trimmed = this.state.navHistory.slice(0, this.state.navIndex + 1);
+    trimmed.push(rva);
+    const capped = trimmed.slice(-100);
+    this.emit({
+      selectedRva: rva,
+      selectedBlock: block,
+      navHistory: capped,
+      navIndex: capped.length - 1,
+    });
+  }
+
+  canGoBack(): boolean {
+    return this.state.navIndex > 0;
+  }
+
+  canGoForward(): boolean {
+    return (
+      this.state.navIndex >= 0 &&
+      this.state.navIndex < this.state.navHistory.length - 1
+    );
+  }
+
+  goBack(): void {
+    if (!this.canGoBack()) return;
+    const navIndex = this.state.navIndex - 1;
+    this.emit({
+      selectedRva: this.state.navHistory[navIndex] ?? null,
+      selectedBlock: null,
+      navIndex,
+    });
+  }
+
+  goForward(): void {
+    if (!this.canGoForward()) return;
+    const navIndex = this.state.navIndex + 1;
+    this.emit({
+      selectedRva: this.state.navHistory[navIndex] ?? null,
+      selectedBlock: null,
+      navIndex,
+    });
   }
 
   toggleBookmark(rva: string, label = "Analyst bookmark"): void {

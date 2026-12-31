@@ -135,6 +135,13 @@ class X11:
         win = self.ravel_window()
         if win is None:
             return False
+        try:
+            win.set_input_focus(self.X.RevertToParent, self.X.CurrentTime)
+            win.configure(stack_mode=self.X.Above)
+            self.d.sync()
+            time.sleep(0.3)
+        except Exception:
+            pass
         geom = win.get_geometry()
         x = int(geom.x + fx * geom.width)
         y = int(geom.y + fy * geom.height)
@@ -231,7 +238,11 @@ def main() -> int:
 
     def snap(name: str) -> None:
         path = out_dir / name
-        if capture(path):
+        ok = capture(path)
+        if not ok:
+            time.sleep(1)
+            ok = capture(path)
+        if ok:
             files.append({"name": name, "bytes": path.stat().st_size, "sha256": sha256(path)})
             steps.append(f"captured {name}")
         else:
@@ -245,9 +256,6 @@ def main() -> int:
         snap("01-main.png")
 
         if x11.ok and focused:
-            if x11.click_rel(0.5, 0.5, "ctrlk", "Settings"):
-                time.sleep(2)
-                snap("02-settings.png")
             if args.project:
                 x11.click_rel(0.107, 0.455, "type", args.project)
                 x11.click_rel(0.130, 0.489, "click")
@@ -260,6 +268,9 @@ def main() -> int:
                 x11.click_rel(0.805, 0.122, "click")
                 time.sleep(7)
                 snap("04-assembly-live.png")
+            if x11.click_rel(0.5, 0.5, "ctrlk", "Settings"):
+                time.sleep(2)
+                snap("02-settings.png")
     finally:
         proc.terminate()
         try:

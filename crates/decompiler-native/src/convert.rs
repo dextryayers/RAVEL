@@ -595,6 +595,21 @@ mod tests {
     }
 
     #[test]
+    fn converter_throughput_smoke() {
+        let mut text = String::from("function sub_401000() {\n");
+        for i in 0..2000 {
+            text.push_str(&format!("  v{i} = v{} + {i};\n", i + 1));
+        }
+        text.push_str("  return v0;\n}\n");
+        let started = std::time::Instant::now();
+        let out = convert_pseudocode(&text, TargetLanguage::Rust).expect("conversion");
+        let elapsed = started.elapsed();
+        println!("convert_ms={}", elapsed.as_millis());
+        assert!(out.len() > 1000);
+        assert!(elapsed.as_secs() < 10, "conversion too slow: {elapsed:?}");
+    }
+
+    #[test]
     fn unknown_lines_survive_as_comments_and_empty_input_errors() {
         let text = "function sub_1() {\n  mystery op;\n  return;\n}\n";
         let python = convert_pseudocode(text, TargetLanguage::Python).expect("conversion");

@@ -445,10 +445,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn differential_vs_capstone_on_fixture_text() {
+    fn assert_elf_text_agreement(elf: &[u8]) {
         use capstone::prelude::*;
-        let elf = include_bytes!("../../../fixtures/bin/hello-elf");
         // Minimal ELF64 section scan to locate .text (test-only parsing with
         // checked bounds; production parsing lives in the loader crates).
         let u16le = |off: usize| -> u16 {
@@ -522,6 +520,18 @@ mod tests {
             rate >= 0.90,
             "iced vs capstone prefix agreement {rate:.3} ({agreed}/{compared}) below floor"
         );
+    }
+
+    #[test]
+    fn differential_vs_capstone_on_fixture_text() {
+        assert_elf_text_agreement(include_bytes!("../../../fixtures/bin/hello-elf"));
+    }
+
+    #[test]
+    fn differential_vs_capstone_on_stripped_fixture_text() {
+        assert_elf_text_agreement(include_bytes!(
+            "../../../fixtures/bin/hello-elf-stripped"
+        ));
     }
 
     #[test]

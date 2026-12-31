@@ -610,6 +610,40 @@ mod tests {
     }
 
     #[test]
+    fn converter_never_panics_on_random_bytes() {
+        struct Lcg(u64);
+        impl Lcg {
+            fn next(&mut self) -> u64 {
+                self.0 = self
+                    .0
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                self.0 >> 33
+            }
+        }
+        let alphabet: &[u8] = b"(){}[]\"'\\nabcxyz0123;=+*/#<>- \t";
+        let mut rng = Lcg(0xC0FF_EE12_3456);
+        for _ in 0..2000 {
+            let len = (rng.next() % 300) as usize;
+            let mut text = String::from("function sub_1() {\n");
+            for _ in 0..len {
+                text.push(alphabet[(rng.next() as usize) % alphabet.len()] as char);
+            }
+            text.push_str("\n}\n");
+            for language in [
+                TargetLanguage::C,
+                TargetLanguage::Cpp,
+                TargetLanguage::Rust,
+                TargetLanguage::Python,
+                TargetLanguage::Go,
+                TargetLanguage::Ruby,
+            ] {
+                let _ = convert_pseudocode(&text, language);
+            }
+        }
+    }
+
+    #[test]
     fn unknown_lines_survive_as_comments_and_empty_input_errors() {
         let text = "function sub_1() {\n  mystery op;\n  return;\n}\n";
         let python = convert_pseudocode(text, TargetLanguage::Python).expect("conversion");

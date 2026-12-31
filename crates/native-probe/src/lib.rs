@@ -999,6 +999,40 @@ pub fn probe_has_avx2() -> bool {
     (unsafe { ravel_probe_has_avx2() }) != 0
 }
 
+/// WGSL compute shader sources shipped with the native probe crate.
+/// These are audited spike artifacts: reviewed as real files on disk and
+/// exposed so a future wgpu adoption has a reviewed starting point, but
+/// they are not executed by this build (see [`wgsl_capability`]).
+pub const WGSL_ENTROPY_HISTOGRAM_SOURCE: &str =
+    include_str!("../native/shaders/entropy_histogram.wgsl");
+
+/// Parallel exact-pattern-scan WGSL design (see the shader header).
+pub const WGSL_PATTERN_SCAN_SOURCE: &str =
+    include_str!("../native/shaders/pattern_scan.wgsl");
+
+/// Honest WGSL capability for the current build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WgslCapability {
+    /// WGSL sources are present and structurally validated by tests.
+    pub shaders_available: bool,
+    /// True only when shaders actually execute on a GPU in this build.
+    pub gpu_execution: bool,
+    /// The path that executes today for the same workloads.
+    pub production_path: &'static str,
+}
+
+/// Report WGSL availability without claiming GPU execution: shaders are
+/// available as audited sources, execution stays on the CPU kernels
+/// (AVX2-dispatched substring search, native entropy windows) until a
+/// wgpu adoption clears the workspace MSRV gate (ADR-0019).
+pub fn wgsl_capability() -> WgslCapability {
+    WgslCapability {
+        shaders_available: true,
+        gpu_execution: false,
+        production_path: "cpu-simd (ravel_probe.cpp AVX2 + scalar fallback)",
+    }
+}
+
 /// One acceleration backend's honest availability (PLAN-C-CPP NCC-15.01).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AccelerationBackend {
@@ -1607,6 +1641,29 @@ mod tests {
             probe_entropy_windows(b"abcd", 4, 4, 0),
             Err(ProbeError::InvalidArgument)
         );
+    }
+
+    #[test]
+    fn wgsl_sources_are_structurally_sound_and_unexecuted() {
+        for (source, entry) in [
+            (WGSL_ENTROPY_HISTOGRAM_SOURCE, "histogram_window"),
+            (WGSL_PATTERN_SCAN_SOURCE, "pattern_scan"),
+        ] {
+            assert!(source.contains("@compute"), "entry point missing");
+            assert!(source.contains(entry), "named entry {entry} missing");
+            assert!(source.contains("@workgroup_size"), "workgroup size missing");
+            let opens = source.matches('{').count();
+            let closes = source.matches('}').count();
+            assert_eq!(opens, closes, "unbalanced braces in shader");
+        }
+        assert!(WGSL_PATTERN_SCAN_SOURCE.contains("atomicAdd"));
+        let capability = wgsl_capability();
+        assert!(capability.shaders_available);
+        assert!(
+            !capability.gpu_execution,
+            "no GPU execution is claimed in this build"
+        );
+        assert!(capability.production_path.contains("cpu-simd"));
     }
 
     #[test]

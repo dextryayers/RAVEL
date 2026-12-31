@@ -87,6 +87,10 @@ export class RavelOnboardingPanel extends LitElement {
       border-radius: 16px;
       border: 1px solid var(--border-strong);
       box-shadow: var(--shadow-card);
+      transition: transform var(--dur-normal) var(--ease-spring);
+    }
+    .brand-lockup:hover .brand-logo {
+      transform: rotate(-3deg) scale(1.04);
     }
     .brand-sub {
       color: var(--text-3);
@@ -128,6 +132,14 @@ export class RavelOnboardingPanel extends LitElement {
       transform: translateY(-2px);
       border-color: var(--border-strong);
       box-shadow: var(--shadow-card);
+    }
+    .paths { perspective: 900px; }
+    .path-card:hover {
+      transform: translateY(-3px) rotateX(1deg);
+    }
+    .path-card:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-wash);
     }
     .card + .card { margin-top: var(--sp-4); }
     .paths .card + .card { margin-top: 0; }

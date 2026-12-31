@@ -118,6 +118,9 @@ const SHORTCUT_ROWS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: ["Ctrl/Cmd+J"], label: "Toggle the console panel" },
   { keys: ["Ctrl/Cmd+B"], label: "Toggle the explorer panel" },
   { keys: ["Ctrl/Cmd+Alt+B"], label: "Toggle the inspector panel" },
+  { keys: ["Ctrl/Cmd+Alt+I"], label: "Open the Inspector right panel tab" },
+  { keys: ["Ctrl/Cmd+Alt+L"], label: "Open the Live Code right panel tab" },
+  { keys: ["Ctrl/Cmd+Alt+A"], label: "Open the AI and MCP right panel tab" },
   { keys: ["Ctrl/Cmd+Shift+O"], label: "Focus the launch page Open-project field (or binary import while a project is open)" },
   { keys: ["Arrows on a focused divider"], label: "Resize the adjacent panel. Double-click a divider to reset it." },
   { keys: ["?"], label: "Open this help" },
@@ -758,6 +761,24 @@ export class RavelApp extends LitElement {
       event.preventDefault();
       workspaceStore.setInspectorOpen(!this.workspaceState.inspectorOpen);
       return;
+    }
+    if (mod && event.altKey && !event.shiftKey) {
+      const lowered = event.key.toLowerCase();
+      if (lowered === "a") {
+        event.preventDefault();
+        workspaceStore.setRightTab("ai");
+        return;
+      }
+      if (lowered === "l") {
+        event.preventDefault();
+        workspaceStore.setRightTab("live");
+        return;
+      }
+      if (lowered === "i") {
+        event.preventDefault();
+        workspaceStore.setRightTab("inspector");
+        return;
+      }
     }
     if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
       event.preventDefault();

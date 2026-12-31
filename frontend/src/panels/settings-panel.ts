@@ -1,8 +1,10 @@
 /**
- * `ravel-settings-panel` - right inspector host (PLAN §33) for PHASE-01:
- * appearance (real theme/density token swaps), live diagnostics from the
- * backend ping, and the About/authorised-use card. Function/type/symbol
- * inspectors arrive with the workspace in PHASE-07.
+ * `ravel-settings-panel` - tabbed right panel for the live workspace.
+ *
+ * Tabs: selection Inspector (evidence, xrefs, annotations, diagnostics),
+ * Live Code (selection-synced conversion in six languages), and AI & MCP
+ * (the investigator embedded at panel width). Appearance and layout live
+ * in the central Settings view, not here.
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
@@ -13,13 +15,8 @@ import {
   projectStore,
   type ProjectState,
 } from "../stores/project-store.js";
-import {
-  uiStore,
-  type Density,
-  type FontScale,
-  type Theme,
-  type UiState,
-} from "../stores/ui-store.js";
+import { uiStore } from "../stores/ui-store.js";
+import "./ai-panel.js";
 import {
   workspaceStore,
   type WorkspaceState,
@@ -38,7 +35,6 @@ type LiveLang = (typeof LIVE_LANGS)[number]["id"];
 
 @customElement("ravel-settings-panel")
 export class RavelSettingsPanel extends LitElement {
-  @state() private uiState: UiState = uiStore.getState();
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
   @state() private liveLang: LiveLang = "c";
@@ -79,6 +75,58 @@ export class RavelSettingsPanel extends LitElement {
       color: var(--text-2);
       border-bottom: 1px solid var(--border);
     }
+    .right-tabs {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      gap: 4px;
+      padding: 8px 10px;
+      background: var(--bg-1);
+      border-bottom: 1px solid var(--border);
+    }
+    .right-tab {
+      flex: 1;
+      position: relative;
+      min-height: 32px;
+      padding: 0 var(--sp-2);
+      border: 1px solid transparent;
+      border-radius: var(--r-control);
+      background: transparent;
+      color: var(--text-2);
+      font-weight: 650;
+      cursor: pointer;
+      transition:
+        background var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        color var(--dur-fast) var(--ease-out);
+    }
+    .right-tab::after {
+      content: "";
+      position: absolute;
+      left: var(--sp-2);
+      right: var(--sp-2);
+      bottom: 3px;
+      height: 2px;
+      border-radius: 1px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform var(--dur-normal) var(--ease-spring);
+    }
+    .right-tab:hover { background: var(--hover-bg); color: var(--text-1); }
+    .right-tab[aria-selected="true"] {
+      background: var(--active-bg);
+      border-color: var(--accent-dim);
+      color: var(--accent-strong);
+    }
+    .right-tab[aria-selected="true"]::after { transform: scaleX(1); }
+    .right-tab:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-offset);
+    }
+    .ai-section { padding: 0; border-bottom: 0; }
+    ravel-ai-panel { display: block; }
     section {
       padding: var(--sp-3);
       border-bottom: 1px solid var(--border);
@@ -217,8 +265,11 @@ export class RavelSettingsPanel extends LitElement {
     }
     .live-code {
       margin: 0;
-      max-height: 330px;
+      height: 270px;
+      min-height: 120px;
+      max-height: 640px;
       overflow: auto;
+      resize: vertical;
       border: 1px solid var(--border);
       border-radius: var(--r-control);
       background: var(--bg-2);
@@ -334,9 +385,6 @@ export class RavelSettingsPanel extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this.unsubscribes.push(
-      uiStore.subscribe((s) => {
-        this.uiState = s;
-      }),
       projectStore.subscribe((s) => {
         this.projectState = s;
         this.maybeLoadLive();
@@ -360,30 +408,6 @@ export class RavelSettingsPanel extends LitElement {
       u();
     }
     this.unsubscribes = [];
-  }
-
-  private setTheme(theme: Theme): void {
-    if (this.uiState.theme === theme) {
-      return;
-    }
-    uiStore.setTheme(theme);
-    uiStore.log("ui.theme", "ok", `theme=${theme}`);
-  }
-
-  private setDensity(density: Density): void {
-    if (this.uiState.density === density) {
-      return;
-    }
-    uiStore.setDensity(density);
-    uiStore.log("ui.density", "ok", `density=${density}`);
-  }
-
-  private setFontScale(fontScale: FontScale): void {
-    if (this.uiState.fontScale === fontScale) {
-      return;
-    }
-    uiStore.setFontScale(fontScale);
-    uiStore.log("ui.font_scale", "ok", `fontScale=${fontScale}`);
   }
 
   private diagnostics(): TemplateResult {
@@ -765,83 +789,67 @@ export class RavelSettingsPanel extends LitElement {
     `;
   }
 
+  private onRightTabKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const tabs = ["inspector", "live", "ai"] as const;
+    const current = tabs.indexOf(this.workspaceState.rightTab);
+    const offset = event.key === "ArrowRight" ? 1 : -1;
+    const next = tabs[(current + offset + tabs.length) % tabs.length] ?? "inspector";
+    event.preventDefault();
+    workspaceStore.setRightTab(next);
+    queueMicrotask(() => {
+      this.renderRoot.querySelector<HTMLButtonElement>(`.right-tab[data-tab="${next}"]`)?.focus();
+    });
+  };
+
   override render(): TemplateResult {
-    const theme = this.uiState.theme;
-    const density = this.uiState.density;
+    const tab = this.workspaceState.rightTab;
+    const tabButton = (id: "inspector" | "live" | "ai", label: string) => html`
+      <button
+        type="button"
+        class="right-tab"
+        role="tab"
+        data-tab=${id}
+        aria-selected=${tab === id ? "true" : "false"}
+        @click=${() => workspaceStore.setRightTab(id)}
+      >
+        ${label}
+      </button>
+    `;
     return html`
-      <header>Inspector</header>
-      ${this.liveCodeSection()}
-      ${this.selectionInspector()}
-      <section aria-label="Appearance">
-        <h3>Appearance</h3>
-        <p class="hint">Theme and density apply instantly and persist into the open project's workspace layout.</p>
-        <div class="segmented" role="group" aria-label="Theme">
-          <button
-            type="button"
-            aria-pressed=${theme === "dark" ? "true" : "false"}
-            @click=${() => this.setTheme("dark")}
-          >
-            Dark
-          </button>
-          <button
-            type="button"
-            aria-pressed=${theme === "light" ? "true" : "false"}
-            @click=${() => this.setTheme("light")}
-          >
-            Light
-          </button>
-        </div>
-        <h3 style="margin-top:var(--sp-4)">Density</h3>
-        <div class="segmented" role="group" aria-label="Density">
-          <button
-            type="button"
-            aria-pressed=${density === "comfortable" ? "true" : "false"}
-            @click=${() => this.setDensity("comfortable")}
-          >
-            Comfortable
-          </button>
-          <button
-            type="button"
-            aria-pressed=${density === "compact" ? "true" : "false"}
-            @click=${() => this.setDensity("compact")}
-          >
-            Compact
-          </button>
-        </div>
-        <h3 style="margin-top:var(--sp-4)">Font scale</h3>
-        <div class="segmented" role="group" aria-label="Font scale">
-          <button
-            type="button"
-            aria-pressed=${this.uiState.fontScale === "small" ? "true" : "false"}
-            @click=${() => this.setFontScale("small")}
-          >Small</button>
-          <button
-            type="button"
-            aria-pressed=${this.uiState.fontScale === "medium" ? "true" : "false"}
-            @click=${() => this.setFontScale("medium")}
-          >Medium</button>
-          <button
-            type="button"
-            aria-pressed=${this.uiState.fontScale === "large" ? "true" : "false"}
-            @click=${() => this.setFontScale("large")}
-          >Large</button>
-        </div>
-      </section>
-      ${this.diagnostics()}
-      <section class="about" aria-label="About RAVEL">
-        <h3>About RAVEL</h3>
-        <p>
-          AI-native reverse-engineering workstation (Rust core, Tauri shell,
-          Lit frontend). Imported binaries are never executed automatically;
-          every derived fact carries provenance and confidence.
-        </p>
-        <p>
-          For authorised analysis only: interoperability, security research,
-          education, and defence. RAVEL is not affiliated with Ghidra, IDA,
-          Binary Ninja, radare2/Rizin/Cutter, Hopper, or JEB.
-        </p>
-           <p>Workstation build (PHASE-06/07): persisted shell, analysis views, and evidence-linked navigation.</p>
-      </section>
+      <div class="right-tabs" role="tablist" aria-label="Right panel" @keydown=${this.onRightTabKeyDown}>
+        ${tabButton("inspector", "Inspector")}
+        ${tabButton("live", "Live Code")}
+        ${tabButton("ai", "AI & MCP")}
+      </div>
+      ${tab === "inspector"
+        ? html`
+            ${this.selectionInspector()}
+            ${this.diagnostics()}
+            <section class="about" aria-label="About RAVEL">
+              <h3>About RAVEL</h3>
+              <p>
+                AI-native reverse-engineering workstation (Rust core, Tauri shell,
+                Lit frontend). Imported binaries are never executed automatically;
+                every derived fact carries provenance and confidence.
+              </p>
+              <p>
+                For authorised analysis only: interoperability, security research,
+                education, and defence. RAVEL is not affiliated with Ghidra, IDA,
+                Binary Ninja, radare2/Rizin/Cutter, Hopper, or JEB.
+              </p>
+              <button class="selection-action" type="button" @click=${() => workspaceStore.openView("settings")}>
+                Open central Settings
+              </button>
+            </section>
+          `
+        : tab === "live"
+          ? html`${this.liveCodeSection()}`
+          : html`
+              <section class="ai-section" aria-label="AI and MCP">
+                <ravel-ai-panel></ravel-ai-panel>
+              </section>
+            `}
     `;
   }
 }

@@ -21,6 +21,8 @@ import "../panels/centre-panel.js";
 import "../panels/console-panel.js";
 import "../panels/project-panel.js";
 import type { RavelProjectPanel } from "../panels/project-panel.js";
+import "../panels/onboarding-panel.js";
+import type { RavelOnboardingPanel } from "../panels/onboarding-panel.js";
 import "../panels/settings-panel.js";
 import {
   projectStore,
@@ -80,6 +82,9 @@ const ICON_SLIDERS = svgIcon(
 const ICON_ARCHIVE = svgIcon(
   '<rect x="3.5" y="4" width="17" height="4.5" rx="1"/><path d="M5.5 8.5v9A1.5 1.5 0 0 0 7 19h10a1.5 1.5 0 0 0 1.5-1.5v-9"/><path d="M10 12.5h4"/>',
 );
+const ICON_SPARK = svgIcon(
+  '<path d="M12 3.5 13.8 10l6.5 2-6.5 2L12 20.5 10.2 14l-6.5-2 6.5-2z"/>',
+);
 const ICON_SEAL = svgIcon(
   '<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.5 2.5 4.9-5.1"/>',
 );
@@ -113,7 +118,7 @@ const SHORTCUT_ROWS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: ["Ctrl/Cmd+J"], label: "Toggle the console panel" },
   { keys: ["Ctrl/Cmd+B"], label: "Toggle the explorer panel" },
   { keys: ["Ctrl/Cmd+Alt+B"], label: "Toggle the inspector panel" },
-  { keys: ["Ctrl/Cmd+Shift+O"], label: "Focus the Open-project directory field" },
+  { keys: ["Ctrl/Cmd+Shift+O"], label: "Focus the launch page Open-project field (or binary import while a project is open)" },
   { keys: ["Arrows on a focused divider"], label: "Resize the adjacent panel. Double-click a divider to reset it." },
   { keys: ["?"], label: "Open this help" },
   { keys: ["Esc"], label: "Close this dialog (focus returns to the invoker)" },
@@ -168,6 +173,19 @@ export class RavelApp extends LitElement {
       flex: 1;
       min-height: 0;
     }
+    .launch {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      animation: panel-in var(--dur-slow) var(--ease-out) both;
+    }
+    .launch > * {
+      flex: 1;
+      min-width: 0;
+    }
+    .hidden-mode {
+      display: none !important;
+    }
     .rail {
       width: var(--rail-w);
       flex: none;
@@ -182,27 +200,31 @@ export class RavelApp extends LitElement {
     .rail-btn {
       display: inline-grid;
       place-items: center;
-      width: 40px;
-      height: 40px;
+      width: 42px;
+      height: 42px;
       padding: 0;
       border: 1px solid transparent;
-      border-radius: 10px;
+      border-radius: 11px;
       background: transparent;
       color: var(--text-2);
       cursor: pointer;
       transition:
+        transform var(--dur-fast) var(--ease-out),
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
         color var(--dur-fast) var(--ease-out);
     }
     .rail-btn:hover {
+      transform: translateX(2px);
       background: var(--bg-2);
       color: var(--text-1);
     }
+    .rail-btn:active { transform: translateX(0); }
     .rail-btn[aria-pressed="true"],
     .rail-btn.active-view {
       background: var(--accent-wash);
       border-color: var(--accent-dim);
+      box-shadow: inset 3px 0 0 var(--accent);
       color: var(--accent-strong);
     }
     .rail-btn .rail-hex {
@@ -225,13 +247,13 @@ export class RavelApp extends LitElement {
       z-index: 3;
     }
     .splitter-v {
-      width: 7px;
-      margin: 0 -3px;
+      width: 11px;
+      margin: 0 -5px;
       cursor: col-resize;
     }
     .splitter-h {
-      height: 7px;
-      margin: -3px 0;
+      height: 11px;
+      margin: -5px 0;
       cursor: row-resize;
     }
     .splitter-v::after,
@@ -247,13 +269,13 @@ export class RavelApp extends LitElement {
     .splitter-v::after {
       top: 0;
       bottom: 0;
-      left: 3px;
+      left: 5px;
       width: 1px;
     }
     .splitter-h::after {
       left: 0;
       right: 0;
-      top: 3px;
+      top: 5px;
       height: 1px;
     }
     .splitter-v:hover::after,
@@ -516,11 +538,11 @@ export class RavelApp extends LitElement {
   private resetSplitter(kind: "left" | "right" | "bottom"): void {
     const ws = this.workspaceState;
     if (kind === "left") {
-      workspaceStore.setPanelWidths(272, ws.rightWidth);
+      workspaceStore.setPanelWidths(288, ws.rightWidth);
     } else if (kind === "right") {
-      workspaceStore.setPanelWidths(ws.leftWidth, 308);
+      workspaceStore.setPanelWidths(ws.leftWidth, 340);
     } else {
-      workspaceStore.setBottomHeight(190);
+      workspaceStore.setBottomHeight(200);
     }
   }
 
@@ -649,17 +671,40 @@ export class RavelApp extends LitElement {
     );
   }
 
+  private findOnboardingPanel(
+    root: ParentNode,
+    depth = 0,
+  ): RavelOnboardingPanel | null {
+    if (depth > 6) return null;
+    const direct = root.querySelector<RavelOnboardingPanel>(
+      "ravel-onboarding-panel",
+    );
+    if (direct !== null) return direct;
+    for (const el of Array.from(root.querySelectorAll("*"))) {
+      const shadow = (el as HTMLElement).shadowRoot;
+      if (shadow !== null) {
+        const hit = this.findOnboardingPanel(shadow, depth + 1);
+        if (hit !== null) return hit;
+      }
+    }
+    return null;
+  }
+
   private onFocusProjectForm = (event: Event): void => {
     const detail = (event as CustomEvent<FocusFormDetail>).detail;
-    const panel = this.projectPanel();
-    if (panel === null) {
+    if (this.projectState.project !== null) {
+      this.projectPanel()?.focusImportPath();
       return;
     }
-    if (detail?.mode === "create") {
-      panel.focusCreateDir();
-    } else {
-      panel.focusOpenDir();
-    }
+    workspaceStore.openView("onboarding");
+    window.setTimeout(() => {
+      const panel = this.findOnboardingPanel(this.renderRoot);
+      if (detail?.mode === "create") {
+        panel?.focusCreateDir();
+      } else {
+        panel?.focusOpenDir();
+      }
+    }, 0);
   };
 
   private onHelpEvent = (): void => {
@@ -716,7 +761,13 @@ export class RavelApp extends LitElement {
     }
     if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
       event.preventDefault();
-      this.projectPanel()?.focusOpenDir();
+      this.dispatchEvent(
+        new CustomEvent("ravel:focus-project-form", {
+          bubbles: true,
+          composed: true,
+          detail: { mode: "open" },
+        }),
+      );
       return;
     }
     if (event.key === "?" && !mod && !event.altKey) {
@@ -767,13 +818,19 @@ export class RavelApp extends LitElement {
 
   override render(): TemplateResult {
     const workspaceStyle = `--left-w:${this.workspaceState.leftWidth}px;--right-w:${this.workspaceState.rightWidth}px`;
+    const launchMode =
+      this.projectState.project === null &&
+      this.workspaceState.activeView !== "settings";
     return html`
       <ravel-topbar
         .projectState=${this.projectState}
         .uiState=${this.uiState}
         .workspaceState=${this.workspaceState}
       ></ravel-topbar>
-      <div class="main" style=${workspaceStyle}>
+      ${launchMode
+        ? html`<div class="launch"><ravel-onboarding-panel></ravel-onboarding-panel></div>`
+        : ""}
+      <div class="main ${launchMode ? "hidden-mode" : ""}" style=${workspaceStyle}>
         <div class="rail" role="toolbar" aria-label="Workspace panels" aria-orientation="vertical">
           <button
             type="button"
@@ -812,6 +869,13 @@ export class RavelApp extends LitElement {
             title="Graph (Ctrl+4)"
             @click=${() => workspaceStore.openView("graph")}
           >${ICON_GRAPH}</button>
+          <button
+            type="button"
+            class="rail-btn ${this.workspaceState.rightTab === "ai" && this.workspaceState.inspectorOpen ? "active-view" : ""}"
+            aria-label="Open AI and MCP right panel tab"
+            title="AI and MCP panel"
+            @click=${() => workspaceStore.setRightTab("ai")}
+          >${ICON_SPARK}</button>
           <span class="rail-spacer"></span>
           <button
             type="button"
@@ -834,7 +898,13 @@ export class RavelApp extends LitElement {
             aria-pressed=${this.workspaceState.inspectorOpen ? "true" : "false"}
             aria-label="Toggle inspector panel"
             title="Inspector"
-            @click=${this.toggleInspector}
+            @click=${() => {
+              if (this.workspaceState.inspectorOpen && this.workspaceState.rightTab !== "inspector") {
+                workspaceStore.setRightTab("inspector");
+              } else {
+                this.toggleInspector();
+              }
+            }}
           >${ICON_SLIDERS}</button>
           <button
             type="button"
@@ -893,7 +963,7 @@ export class RavelApp extends LitElement {
           ? html`<div class="right"><ravel-settings-panel></ravel-settings-panel></div>`
           : ""}
       </div>
-      ${this.workspaceState.consoleOpen
+      ${!launchMode && this.workspaceState.consoleOpen
         ? html`<div
             class="splitter-h"
             role="separator"
@@ -909,7 +979,7 @@ export class RavelApp extends LitElement {
             @dblclick=${() => this.resetSplitter("bottom")}
           ></div>`
         : ""}
-      ${this.workspaceState.consoleOpen
+      ${!launchMode && this.workspaceState.consoleOpen
         ? html`<div class="bottom" style=${`height:${this.workspaceState.bottomHeight}px`}><ravel-console-panel></ravel-console-panel></div>`
         : ""}
       <ravel-command-palette></ravel-command-palette>

@@ -59,6 +59,7 @@ export class RavelAiPanel extends LitElement {
       overflow: auto;
       background: var(--bg-0);
       color: var(--text-1);
+      container-type: inline-size;
     }
     .wrap {
       padding: var(--sp-3);
@@ -179,6 +180,11 @@ export class RavelAiPanel extends LitElement {
     }
     @media (max-width: 760px) {
       .wrap { padding: var(--sp-4); }
+      .grid { grid-template-columns: 1fr; }
+      header { display: block; }
+      .status { margin-top: var(--sp-3); }
+    }
+    @container (max-width: 760px) {
       .grid { grid-template-columns: 1fr; }
       header { display: block; }
       .status { margin-top: var(--sp-3); }

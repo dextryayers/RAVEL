@@ -180,6 +180,34 @@ export class RavelAssemblyView extends LitElement {
   override render(): TemplateResult {
     const disassembly = this.projectState.disassembly;
     const image = this.projectState.imageDetail?.image;
+    const parseRva = (value: string | undefined | null): number | null => {
+      if (value === undefined || value === null || value === "") return null;
+      const parsed = value.toLowerCase().startsWith("0x")
+        ? Number.parseInt(value, 16)
+        : Number.NaN;
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    let visible = disassembly?.instructions ?? [];
+    let windowNote = "";
+    if (disassembly !== null && visible.length > 0) {
+      const selectedNum = parseRva(this.workspaceState.selectedRva);
+      const entryNum = parseRva(image?.entry_rva);
+      const anchor = selectedNum ?? entryNum;
+      let start = 0;
+      if (anchor !== null) {
+        const idx = visible.findIndex((instruction) => {
+          const value = parseRva(instruction.rva);
+          return value !== null && value >= anchor;
+        });
+        if (idx > 0) {
+          start = selectedNum !== null ? Math.max(0, idx - 8) : idx;
+        }
+      }
+      visible = visible.slice(start, start + 400);
+      if (start > 0) {
+        windowNote = `window from ${visible[0]?.rva ?? ""} · ${visible.length} of ${disassembly.instructions.length} decoded`;
+      }
+    }
     return html`
       <div class="toolbar">
         <div class="title">Assembly <small>${image?.arch ?? "no image"}</small></div>
@@ -194,6 +222,9 @@ export class RavelAssemblyView extends LitElement {
           : ""}
         ${disassembly !== null
           ? html`<span class="entry-meta mono">${disassembly.candidates.length} candidates</span>`
+          : ""}
+        ${windowNote !== ""
+          ? html`<span class="entry-meta mono">${windowNote}</span>`
           : ""}
         <span class="spacer"></span>
         <button type="button" ?disabled=${this.running || image === undefined} @click=${this.runAnalysis}>
@@ -211,7 +242,7 @@ export class RavelAssemblyView extends LitElement {
             ? html`<div class="notice"><strong>No instructions decoded</strong>The selected image has no reachable instruction rows in this run.</div>`
             : html`<div class="editor-host">
                 <ravel-code-editor
-                  .lines=${this.editorLines(disassembly.instructions)}
+                  .lines=${this.editorLines(visible)}
                   .selectedRva=${this.workspaceState.selectedRva}
                   @ravel:code-select=${(event: CustomEvent<{ rva: string }>) => workspaceStore.selectAddress(event.detail.rva)}
                 ></ravel-code-editor>

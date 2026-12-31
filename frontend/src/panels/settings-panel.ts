@@ -377,6 +377,17 @@ export class RavelSettingsPanel extends LitElement {
         if (hit !== undefined) return hit.entry_rva;
       }
     }
+    const imageEntry = parse(this.projectState.imageDetail?.image.entry_rva);
+    if (imageEntry !== null) {
+      const exact = candidates.find((c) => parse(c.entry_rva) === imageEntry);
+      if (exact !== undefined) return exact.entry_rva;
+      const containing = candidates.find((candidate) => {
+        const start = parse(candidate.entry_rva);
+        const end = parse(candidate.end_rva);
+        return start !== null && imageEntry >= start && (end === null || imageEntry < end);
+      });
+      if (containing !== undefined) return containing.entry_rva;
+    }
     const first = candidates[0];
     if (first !== undefined) return first.entry_rva;
     return this.projectState.imageDetail?.image.entry_rva ?? null;

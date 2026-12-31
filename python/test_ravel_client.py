@@ -170,6 +170,83 @@ class DomainHelperTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.image_bytes_window("im-1", "0x0", 0)
 
+    def test_image_indicators_composes_detail_and_disassembly(self):
+        def tool_result(request_id, data):
+            return json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": {
+                        "content": [{"type": "json", "data": data}],
+                        "isError": False,
+                    },
+                }
+            )
+
+        detail = {
+            "image": {"id": "im-1"},
+            "symbols": [{"name": "_start", "demangled": "_start()"}],
+            "strings": [{"text": "hello"}, {"text": ""}, {"no_text": 1}],
+            "sections": [
+                {"name": ".text", "entropy": 6.1, "executable": True},
+                {"name": ".packed", "entropy": 7.9, "executable": False},
+                {"name": ".unknown", "entropy": None, "executable": False},
+            ],
+        }
+        disassembly = {
+            "instructions": [{"mnemonic": "push"}, {"mnemonic": "call"}, {"bad": 1}]
+        }
+        report = {"signals": [], "limitations": []}
+        client, transport = initialized_client(
+            [
+                tool_result(2, detail),
+                tool_result(3, disassembly),
+                tool_result(4, report),
+            ]
+        )
+        self.assertEqual(client.image_indicators("im-1"), report)
+        called = [
+            frame["params"]["name"]
+            for frame in transport.sent
+            if frame.get("method") == "tools/call"
+        ]
+        self.assertEqual(
+            called, ["image.detail", "image.disassemble", "binary.indicators"]
+        )
+        indicator_call = [
+            frame
+            for frame in transport.sent
+            if frame.get("method") == "tools/call"
+            and frame["params"]["name"] == "binary.indicators"
+        ][0]
+        engine_input = indicator_call["params"]["arguments"]["input"]
+        self.assertEqual(engine_input["image_id"], "im-1")
+        self.assertEqual(engine_input["names"], ["_start", "_start()"])
+        self.assertEqual(engine_input["strings"], ["hello"])
+        self.assertEqual(engine_input["mnemonics"], ["push", "call"])
+        self.assertEqual(engine_input["sections"][1]["name"], ".packed")
+        with self.assertRaises(ValueError):
+            client.image_indicators("")
+
+    def test_high_entropy_sections_filters_unmeasured(self):
+        sections = [
+            {"name": ".text", "entropy": 6.0},
+            {"name": ".packed", "entropy": 7.9},
+            {"name": ".edge", "entropy": 7.2},
+            {"name": ".unknown", "entropy": None},
+            {"name": ".missing"},
+            "not-a-dict",
+        ]
+        filtered = RavelMcpClient.high_entropy_sections(sections)
+        self.assertEqual(
+            [section["name"] for section in filtered], [".packed", ".edge"]
+        )
+        self.assertEqual(
+            RavelMcpClient.high_entropy_sections(sections, threshold=7.95), []
+        )
+        with self.assertRaises(ValueError):
+            RavelMcpClient.high_entropy_sections(sections, threshold=9.0)
+
     def test_conversion_helpers_validate_language_and_cap(self):
         client, _transport = initialized_client()
         with self.assertRaises(ValueError):

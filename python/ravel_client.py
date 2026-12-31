@@ -38,6 +38,9 @@ EXPECTED_TOOLS = frozenset(
 MAX_BYTES_WINDOW = 4096
 CONVERSION_LANGUAGES = ("c", "cpp", "rust", "python", "go", "ruby")
 MAX_CONVERT_FUNCTIONS = 64
+# Mirrors the Rust intelligence engine threshold (binary-intelligence):
+# a measured section entropy at or above this is a high-entropy signal.
+HIGH_ENTROPY_THRESHOLD = 7.2
 
 
 class McpError(Exception):
@@ -260,3 +263,74 @@ class RavelMcpClient:
 
     def indicators(self, intelligence_input):
         return self.call_tool_json("binary.indicators", {"input": intelligence_input})
+
+    def image_indicators(self, image_id):
+        """Compose an intelligence input from live image facts and scan it.
+
+        Fetches image detail (symbols, strings, sections) and a recursive
+        disassembly (mnemonics) through the same MCP tools, then calls
+        binary.indicators. Section entropy values, when the detail DTO
+        carries them, are passed through unchanged; the server-side scan
+        measures its own sampled entropy when they are absent. If
+        disassembly is unavailable the scan still runs on names, strings,
+        and sections, and the engine reports that limitation.
+        """
+        if not image_id:
+            raise ValueError("image_id is required")
+        detail = self.image_detail(image_id) or {}
+        try:
+            disassembly = self.disassemble(image_id) or {}
+        except McpError:
+            disassembly = {}
+        names = []
+        for symbol in detail.get("symbols") or []:
+            if isinstance(symbol, dict):
+                if symbol.get("name"):
+                    names.append(symbol["name"])
+                if symbol.get("demangled"):
+                    names.append(symbol["demangled"])
+        strings = [
+            item["text"]
+            for item in detail.get("strings") or []
+            if isinstance(item, dict) and item.get("text")
+        ]
+        mnemonics = [
+            item["mnemonic"]
+            for item in disassembly.get("instructions") or []
+            if isinstance(item, dict) and item.get("mnemonic")
+        ]
+        sections = [
+            {
+                "name": section.get("name"),
+                "entropy": section.get("entropy"),
+                "executable": bool(section.get("executable", False)),
+            }
+            for section in detail.get("sections") or []
+            if isinstance(section, dict)
+        ]
+        return self.indicators(
+            {
+                "image_id": image_id,
+                "names": names,
+                "mnemonics": mnemonics,
+                "strings": strings,
+                "sections": sections,
+            }
+        )
+
+    @staticmethod
+    def high_entropy_sections(sections, threshold=HIGH_ENTROPY_THRESHOLD):
+        """Filter section dicts to those with measured entropy >= threshold.
+
+        Sections without a numeric entropy measurement never pass: an
+        absent measurement is not evidence of packing or encryption.
+        """
+        if not isinstance(threshold, (int, float)) or not (0.0 <= threshold <= 8.0):
+            raise ValueError("threshold must be a number in 0..8")
+        return [
+            section
+            for section in sections
+            if isinstance(section, dict)
+            and isinstance(section.get("entropy"), (int, float))
+            and section["entropy"] >= threshold
+        ]

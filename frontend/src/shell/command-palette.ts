@@ -1,5 +1,5 @@
 /**
- * Keyboard-first command palette (TASK-06.03.004).
+ * Keyboard-first command palette (TASK-06.03.004, UI part 5 polish).
  */
 
 import { LitElement, css, html, type TemplateResult } from "lit";
@@ -31,16 +31,16 @@ export class RavelCommandPalette extends LitElement {
     @keyframes palette-in {
       from {
         opacity: 0;
-        transform: translateY(6px);
+        transform: translateY(10px) scale(0.98);
       }
       to {
         opacity: 1;
-        transform: translateY(0);
+        transform: translateY(0) scale(1);
       }
     }
     :host { display: contents; }
     dialog {
-      width: min(560px, calc(100vw - 32px));
+      width: min(620px, calc(100vw - 32px));
       padding: 0;
       overflow: hidden;
       border: 1px solid var(--border-strong);
@@ -49,16 +49,17 @@ export class RavelCommandPalette extends LitElement {
       color: var(--text-1);
       box-shadow: var(--shadow-dialog);
     }
-    dialog[open] { animation: palette-in var(--dur-normal) var(--ease-out) both; }
+    dialog[open] { animation: palette-in var(--dur-normal) var(--ease-spring) both; }
     dialog::backdrop { background: rgb(2 4 10 / 55%); backdrop-filter: blur(2px); }
     .search {
       display: flex;
       align-items: center;
       gap: var(--sp-2);
-      padding: var(--sp-3);
+      padding: var(--sp-4);
       border-bottom: 1px solid var(--border);
+      background: var(--bg-2);
     }
-    .search-icon { color: var(--accent); font-family: var(--font-mono); }
+    .search-icon { color: var(--accent); font: 700 18px var(--font-mono); }
     input {
       min-width: 0;
       flex: 1;
@@ -91,6 +92,7 @@ export class RavelCommandPalette extends LitElement {
         transform var(--dur-fast) var(--ease-out);
     }
     button:hover, button:focus-visible, button.selected {
+      transform: translateX(2px);
       border-color: var(--accent-dim);
       background: var(--bg-2);
       outline: none;
@@ -144,17 +146,21 @@ export class RavelCommandPalette extends LitElement {
 
   private commands(): PaletteCommand[] {
     return [
-      { id: "overview", label: "Open project overview", hint: "Home", view: "overview", run: () => workspaceStore.openView("overview") },
+      { id: "overview", label: "Open project live home", hint: "Home", view: "overview", run: () => workspaceStore.openView("overview") },
       { id: "assembly", label: "Open assembly view", hint: "Ctrl+1", view: "assembly", run: () => workspaceStore.openView("assembly") },
       { id: "pseudocode", label: "Open pseudocode view", hint: "Ctrl+2", view: "pseudocode", run: () => workspaceStore.openView("pseudocode") },
       { id: "hex", label: "Open hex view", hint: "Ctrl+3", view: "hex", run: () => workspaceStore.openView("hex") },
       { id: "graph", label: "Open graph view", hint: "Ctrl+4", view: "graph", run: () => workspaceStore.openView("graph") },
       { id: "ai", label: "Open AI investigator", hint: "Evidence", view: "ai", run: () => workspaceStore.openView("ai") },
+      { id: "ai-tab", label: "Open AI and MCP panel tab", hint: "Ctrl+Alt+A", run: () => workspaceStore.setRightTab("ai") },
+      { id: "live-tab", label: "Open Live Code panel tab", hint: "Ctrl+Alt+L", run: () => workspaceStore.setRightTab("live") },
+      { id: "inspector-tab", label: "Open inspector panel tab", hint: "Ctrl+Alt+I", run: () => workspaceStore.setRightTab("inspector") },
+      { id: "reset-sizes", label: "Reset panel sizes", hint: "Layout", run: () => { workspaceStore.setPanelWidths(288, 340); workspaceStore.setBottomHeight(200); } },
       { id: "mcp", label: "Open MCP monitor", hint: "Protocol", view: "mcp", run: () => workspaceStore.openView("mcp") },
       { id: "plugins", label: "Open plugin manager", hint: "Trust", view: "plugins", run: () => workspaceStore.openView("plugins") },
       { id: "health", label: "Open engineering health", hint: "Perf + security", view: "health", run: () => workspaceStore.openView("health") },
       { id: "release", label: "Open release center", hint: "Signed gates", view: "release", run: () => workspaceStore.openView("release") },
-      { id: "onboarding", label: "Open first-run setup", hint: "Setup", view: "onboarding", run: () => workspaceStore.openView("onboarding") },
+      { id: "onboarding", label: "Open launch page", hint: "Setup", view: "onboarding", run: () => workspaceStore.openView("onboarding") },
       { id: "evidence", label: "Open evidence cabinet", hint: "Cases", view: "evidence", run: () => workspaceStore.openView("evidence") },
       { id: "settings", label: "Open settings", hint: "Preferences", view: "settings", run: () => workspaceStore.openView("settings") },
       { id: "debugger", label: "Open debugger centre", hint: "Consent", view: "debugger", run: () => workspaceStore.openView("debugger") },

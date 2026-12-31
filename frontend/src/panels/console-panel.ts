@@ -15,6 +15,7 @@ export class RavelConsolePanel extends LitElement {
   @state() private uiState: UiState = uiStore.getState();
 
   private unsubscribe: (() => void) | null = null;
+  private lastLineCount = -1;
 
   static override styles = css`
     :host {
@@ -46,11 +47,18 @@ export class RavelConsolePanel extends LitElement {
       text-transform: none;
       color: var(--text-3);
     }
+    .header-mark {
+      width: 8px;
+      height: 8px;
+      flex: none;
+      border-radius: 2px;
+      background: var(--accent);
+    }
     header .spacer {
       flex: 1;
     }
     button {
-      height: 22px;
+      height: 24px;
       padding: 0 var(--sp-2);
       border: 1px solid var(--border);
       border-radius: var(--r-control);
@@ -58,10 +66,17 @@ export class RavelConsolePanel extends LitElement {
       color: var(--text-1);
       font-size: var(--fs-xs);
       cursor: pointer;
+      transition:
+        transform var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        background var(--dur-fast) var(--ease-out);
     }
     button:hover:not(:disabled) {
+      transform: translateY(-1px);
       border-color: var(--border-strong);
+      background: var(--bg-3);
     }
+    button:active:not(:disabled) { transform: translateY(0); }
     button:focus-visible {
       outline: var(--focus-ring);
       outline-offset: var(--focus-offset);
@@ -76,13 +91,21 @@ export class RavelConsolePanel extends LitElement {
       overflow-y: auto;
       padding: var(--sp-2) var(--sp-3);
       font-size: var(--fs-sm);
+      scroll-behavior: smooth;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .log { scroll-behavior: auto; }
     }
     .line {
       display: flex;
       gap: var(--sp-3);
       align-items: baseline;
-      padding: 1px 0;
+      padding: 2px 6px;
+      margin: 0 -6px;
+      border-radius: 6px;
+      transition: background var(--dur-fast) var(--ease-out);
     }
+    .line:hover { background: var(--hover-bg); }
     .time {
       font-family: var(--font-mono);
       font-variant-numeric: tabular-nums;
@@ -213,6 +236,16 @@ export class RavelConsolePanel extends LitElement {
     this.unsubscribe = null;
   }
 
+  override updated(): void {
+    const count = this.uiState.logLines.length;
+    if (count === this.lastLineCount) return;
+    this.lastLineCount = count;
+    const logEl = this.renderRoot.querySelector<HTMLElement>(".log");
+    if (logEl !== null) {
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  }
+
   private lineView(line: LogLine): TemplateResult {
     const time = new Date(line.atMs).toLocaleTimeString([], {
       hour12: false,
@@ -229,6 +262,7 @@ export class RavelConsolePanel extends LitElement {
     const lines = this.uiState.logLines;
     return html`
       <header>
+        <span class="header-mark" aria-hidden="true"></span>
         <span>Session log</span>
         <span class="count">${lines.length} event${lines.length === 1 ? "" : "s"}</span>
         <span class="spacer"></span>

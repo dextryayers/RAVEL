@@ -589,6 +589,21 @@ impl AppCore {
         mode: DisassemblyMode,
         thumb: bool,
     ) -> Result<DisassemblyOutcome, RavelError> {
+        self.disassemble_with_control(image_id, mode, thumb, &|| false, &|_, _| {})
+    }
+
+    /// Disassemble with cooperative cancellation and progress reporting.
+    /// `cancelled` is polled during traversal; cancellation returns the
+    /// partial outcome with `truncated = true` and records the run as
+    /// cancelled instead of done.
+    pub fn disassemble_with_control(
+        &self,
+        image_id: ImageId,
+        mode: DisassemblyMode,
+        thumb: bool,
+        cancelled: &dyn Fn() -> bool,
+        progress: &dyn Fn(u8, &str),
+    ) -> Result<DisassemblyOutcome, RavelError> {
         let image = self
             .store
             .image(image_id)?
@@ -716,10 +731,12 @@ impl AppCore {
             arch_mode,
             &limits,
             alignment,
+            cancelled,
+            progress,
         );
         match &outcome {
             Ok(o) => {
-                run.status = "done".into();
+                run.status = if cancelled() { "cancelled".into() } else { "done".into() };
                 run.finished_at_ms = Some(now_ms());
                 run.stats_json = Some(
                     serde_json::json!({
@@ -800,12 +817,14 @@ impl AppCore {
         arch_mode: ArchMode,
         limits: &TraversalLimits,
         alignment: u64,
+        cancelled: &dyn Fn() -> bool,
+        progress: &dyn Fn(u8, &str),
     ) -> Result<DisassemblyOutcome, RavelError> {
         let (instructions, blocks, unresolved, truncated) = match mode {
             DisassemblyMode::Linear => {
                 let mut all = Vec::new();
                 for sec in view.executable_ranges() {
-                    let part = linear_sweep(
+                    let part = disassembler::linear_sweep_controlled(
                         view,
                         provider,
                         template,
@@ -813,23 +832,31 @@ impl AppCore {
                         Rva(sec.1),
                         arch_mode,
                         limits,
+                        cancelled,
                     )?;
                     all.extend(part);
                 }
                 let seed_set: std::collections::HashSet<u64> =
                     seeds.iter().map(|s| s.rva.as_u64()).collect();
                 let blocks = disassembler::build_blocks(&all, &seed_set);
-                (all, blocks, Vec::new(), false)
+                (all, blocks, Vec::new(), cancelled())
             }
             DisassemblyMode::Recursive => {
                 let seed_rvas: Vec<Rva> = seeds.iter().map(|s| s.rva).collect();
-                let result = recursive_traversal(
+                let result = disassembler::recursive_traversal_controlled(
                     view,
                     provider,
                     template,
                     &seed_rvas,
                     arch_mode,
                     limits,
+                    cancelled,
+                    &|visited| {
+                        progress(
+                            10,
+                            &format!("traversing ({visited} instructions decoded)"),
+                        )
+                    },
                 );
                 (
                     result.instructions,
@@ -879,6 +906,7 @@ impl AppCore {
                 }
             }
         }
+        progress(80, "persisting candidates and xrefs");
         self.store.insert_functions(&fn_records)?;
         self.store.insert_blocks(&block_inserts)?;
         let mut xref_records: Vec<XrefRecord> = Vec::new();

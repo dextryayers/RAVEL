@@ -184,10 +184,29 @@ pub fn linear_sweep(
     mode: ArchMode,
     limits: &TraversalLimits,
 ) -> Result<Vec<Instruction>, RavelError> {
+    linear_sweep_controlled(view, provider, template, start, end, mode, limits, &|| false)
+}
+
+/// Linear sweep with cooperative cancellation: stops at the next
+/// instructions boundary once `cancelled` returns true and returns the
+/// partial prefix (callers mark the run truncated or cancelled).
+pub fn linear_sweep_controlled(
+    view: &ImageView<'_>,
+    provider: &dyn ArchitectureProvider,
+    template: &AddrRef,
+    start: Rva,
+    end: Rva,
+    mode: ArchMode,
+    limits: &TraversalLimits,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<Instruction>, RavelError> {
     let mut out: Vec<Instruction> = Vec::new();
     let mut cursor = start.as_u64();
     let end = end.as_u64();
     while cursor < end {
+        if cancelled() {
+            break;
+        }
         if out.len() >= limits.max_instructions {
             return Err(RavelError::Limit {
                 resource: "instructions",
@@ -234,6 +253,23 @@ pub fn recursive_traversal(
     mode: ArchMode,
     limits: &TraversalLimits,
 ) -> TraversalResult {
+    recursive_traversal_controlled(view, provider, template, seeds, mode, limits, &|| false, &|_| {})
+}
+
+/// Recursive traversal with cooperative cancellation and progress.
+/// `cancelled` is polled per pop; on true the partial visited set is
+/// returned with `truncated = true`. `progress` receives the visited
+/// count every 256 decoded instructions.
+pub fn recursive_traversal_controlled(
+    view: &ImageView<'_>,
+    provider: &dyn ArchitectureProvider,
+    template: &AddrRef,
+    seeds: &[Rva],
+    mode: ArchMode,
+    limits: &TraversalLimits,
+    cancelled: &dyn Fn() -> bool,
+    progress: &dyn Fn(usize),
+) -> TraversalResult {
     let mut visited: HashMap<u64, Instruction> = HashMap::new();
     let mut queue: VecDeque<u64> = VecDeque::new();
     let mut queued: HashSet<u64> = HashSet::new();
@@ -254,6 +290,10 @@ pub fn recursive_traversal(
             truncated = true;
             break;
         }
+        if cancelled() {
+            truncated = true;
+            break;
+        }
         let Some(insn) = decode_here(view, provider, template, rva, mode) else {
             continue;
         };
@@ -262,6 +302,9 @@ pub fn recursive_traversal(
         let flow = insn.flow;
         let target = insn.branch_target;
         visited.insert(rva, insn);
+        if visited.len() % 256 == 0 {
+            progress(visited.len());
+        }
 
         let enqueue = |t: u64, visited: &HashMap<u64, Instruction>, queued: &mut HashSet<u64>, queue: &mut VecDeque<u64>| {
             if !visited.contains_key(&t) && queued.insert(t) {

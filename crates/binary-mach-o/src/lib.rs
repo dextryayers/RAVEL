@@ -122,9 +122,6 @@ impl BinaryFormat for MachOFormat {
         let mut lowest: Option<u64> = None;
         for seg in file.segments() {
             let addr = seg.address();
-            if addr == 0 {
-                continue;
-            }
             lowest = Some(lowest.map_or(addr, |m: u64| m.min(addr)));
             if seg.name().ok().flatten() == Some("__TEXT") {
                 text_base = Some(addr);

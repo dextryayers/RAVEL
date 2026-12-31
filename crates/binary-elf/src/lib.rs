@@ -150,7 +150,6 @@ impl BinaryFormat for ElfFormat {
         let base = file
             .segments()
             .map(|s| s.address())
-            .filter(|a| *a != 0)
             .min()
             .map(|a| a & !0xfff)
             .unwrap_or(0);
@@ -312,6 +311,27 @@ mod tests {
         assert_eq!(f.sniff(&ok), None);
         ok[4] = 2;
         assert_eq!(f.sniff(b"MZ........"), None);
+    }
+
+    #[test]
+    fn pie_preferred_base_is_zero_and_section_rvas_unshifted() {
+        let bytes = include_bytes!("../../../fixtures/bin/hello-elf");
+        let parsed = ElfFormat
+            .parse(
+                ImageId::new(),
+                AddressSpaceId::new(),
+                bytes,
+                &Limits::default(),
+            )
+            .expect("fixture parses");
+        assert_eq!(parsed.preferred_base, 0);
+        assert_eq!(parsed.entry_rva, Some(Rva(0x1050)));
+        let text = parsed
+            .sections
+            .iter()
+            .find(|s| s.name == ".text")
+            .expect(".text section present");
+        assert_eq!(text.rva, Rva(0x1050));
     }
 
     #[test]

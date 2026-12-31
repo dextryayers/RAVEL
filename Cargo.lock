@@ -87,6 +87,7 @@ name = "analysis-controlflow"
 version = "0.1.0"
 dependencies = [
  "intermediate-representation",
+ "native-probe",
  "serde",
  "shared-types",
 ]

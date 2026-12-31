@@ -101,6 +101,51 @@ fn compute_dominators(
     blocks: &[CfgBlock],
     entry: Option<BlockId>,
 ) -> HashMap<BlockId, Vec<BlockId>> {
+    if let Some(entry_id) = entry {
+        let index: HashMap<BlockId, usize> = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, block)| (block.id, i))
+            .collect();
+        if let Some(&entry_index) = index.get(&entry_id) {
+            let mut edges: Vec<(u32, u32)> = Vec::new();
+            for block in blocks {
+                if let Some(&from) = index.get(&block.id) {
+                    for succ in &block.succ {
+                        if let Some(&to) = index.get(succ) {
+                            edges.push((from as u32, to as u32));
+                        }
+                    }
+                }
+            }
+            if let Ok(sets) =
+                native_probe::probe_dominators(&edges, blocks.len() as u32, entry_index as u32)
+            {
+                let mut out: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+                for (i, set) in sets.iter().enumerate() {
+                    if set.is_empty() {
+                        continue;
+                    }
+                    if let Some(block) = blocks.get(i) {
+                        let ids: Vec<BlockId> = set
+                            .iter()
+                            .filter_map(|&idx| blocks.get(idx as usize))
+                            .map(|b| b.id)
+                            .collect();
+                        out.insert(block.id, ids);
+                    }
+                }
+                return out;
+            }
+        }
+    }
+    compute_dominators_rust(blocks, entry)
+}
+
+fn compute_dominators_rust(
+    blocks: &[CfgBlock],
+    entry: Option<BlockId>,
+) -> HashMap<BlockId, Vec<BlockId>> {
     let all: BTreeSet<BlockId> = blocks.iter().map(|b| b.id).collect();
     let Some(entry) = entry else {
         return HashMap::new();

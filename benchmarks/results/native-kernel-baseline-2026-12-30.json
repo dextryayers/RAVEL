@@ -21,7 +21,9 @@
     {"kernel": "entropy_windows", "input": "1 MiB, 4 KiB windows", "iterations": 50, "native_ms": 41.89, "rust_ms": 38.48, "verdict": "parity (native ~1.1x slower)"},
     {"kernel": "structural_fingerprint", "input": "512 tokens, 511 edges, 128 strings", "iterations": 2000, "native_ms": 38.64, "rust_ms": 32.11, "verdict": "native slower incl. wrapper concat/sort per call"},
     {"kernel": "fold_constants", "input": "10k ops", "iterations": 200, "native_ms": 37.83, "rust_ms": 4.95, "verdict": "native loses ~7.6x at per-call granularity (wrapper transpose); adoption gated on zero-copy columnar input"},
-    {"kernel": "dominators", "input": "chain graph, 2000 nodes", "iterations": 20, "native_ms": 124.68, "rust_ms": 2435.55, "verdict": "native wins ~19.5x vs naive Rust set reference"}
+    {"kernel": "dominators", "input": "chain graph, 2000 nodes", "iterations": 20, "native_ms": 124.68, "rust_ms": 2435.55, "verdict": "native wins ~19.5x vs naive Rust set reference; adopted in analysis-controlflow with Rust fallback (PLAN-2 P2-07)"},
+    {"kernel": "bfs_levels_convert_ordering", "input": "whole-program conversion call graphs (integration)", "iterations": null, "native_ms": null, "rust_ms": null, "verdict": "adopted for callees-first ordering in whole-program conversion; same graph kernel family as the dominators entry above; correctness covered by app-services tests, no new micro-benchmark claimed"},
+    {"kernel": "fnv1a64_convert_dedupe", "input": "converted function bodies (integration)", "iterations": null, "native_ms": null, "rust_ms": null, "verdict": "adopted for body deduplication in whole-program conversion; same checksum family as the fnv1a32 parity entry; correctness covered by app-services tests, no new micro-benchmark claimed"}
   ],
   "notes": [
     "Release-profile numbers supersede earlier debug-profile comparisons for ratification purposes; debug builds made the Rust references artificially slow.",

@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 intermediate-representation = { path = "../intermediate-representation" }
+native-probe = { path = "../native-probe" }
 serde.workspace = true
 shared-types = { path = "../shared-types" }
 

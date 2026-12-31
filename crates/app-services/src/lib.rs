@@ -334,6 +334,19 @@ pub struct SectionDto {
     pub executable: bool,
 }
 
+/// Region classification over the section map (PLAN-2 P2-01).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionDto {
+    /// Region start RVA as hex.
+    pub start_rva: String,
+    /// Region end RVA (exclusive) as hex.
+    pub end_rva: String,
+    /// Classification: `code`, `data`, or `unknown`.
+    pub kind: String,
+    /// Classification source: `section` or `entry` carve-out.
+    pub source: String,
+}
+
 /// Symbol row for the metadata inspector.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SymbolDto {
@@ -390,6 +403,8 @@ pub struct ImageDetailDto {
     pub strings_total: u64,
     /// True when `strings` is a page, not the whole set.
     pub strings_truncated: bool,
+    /// Region classification over the section map (PLAN-2 P2-01).
+    pub regions: Vec<RegionDto>,
 }
 
 /// Maximum bytes returned by one hex-window request.
@@ -875,6 +890,21 @@ impl AppServices {
         let (sections, symbols, strings) =
             core.image_counts(id).map_err(ApiError::from)?;
         let img = &detail.image;
+        let section_dtos: Vec<SectionDto> = detail
+            .sections
+            .iter()
+            .map(|s| SectionDto {
+                name: s.name.clone(),
+                rva: hex_addr(s.rva.as_u64()),
+                vsize: s.vsize,
+                file_off: s.file_off,
+                file_size: s.file_size,
+                perms: s.perms,
+                kind: s.kind.clone(),
+                executable: s.is_executable(),
+            })
+            .collect();
+        let regions = build_regions(&section_dtos, img.entry_rva.map(|r| r.as_u64()));
         Ok(ImageDetailDto {
             image: ImageSummaryDto {
                 id: img.id.to_string(),
@@ -889,20 +919,8 @@ impl AppServices {
                 symbols_count: symbols,
                 strings_count: strings,
             },
-            sections: detail
-                .sections
-                .iter()
-                .map(|s| SectionDto {
-                    name: s.name.clone(),
-                    rva: hex_addr(s.rva.as_u64()),
-                    vsize: s.vsize,
-                    file_off: s.file_off,
-                    file_size: s.file_size,
-                    perms: s.perms,
-                    kind: s.kind.clone(),
-                    executable: s.is_executable(),
-                })
-                .collect(),
+            sections: section_dtos,
+            regions,
             symbols_truncated: detail.symbols.len() as u64 > 0
                 && (detail.symbols.len() as u64) < detail.symbols_total,
             symbols: detail
@@ -1844,6 +1862,68 @@ fn confidence_label(c: Confidence) -> &'static str {
     }
 }
 
+/// Classify sections into regions for the views (PLAN-2 P2-01.01).
+/// Executable sections are code; known data kinds are data; everything
+/// else stays unknown. An entry point inside a non-code region carves a
+/// bounded code region of 4096 bytes from the entry (source `entry`), so
+/// entry-first windows never depend on section naming alone.
+fn build_regions(sections: &[SectionDto], entry_rva: Option<u64>) -> Vec<RegionDto> {
+    let mut numeric: Vec<(u64, u64, String, String)> = Vec::new();
+    for section in sections {
+        let start = parse_rva_value(&section.rva).unwrap_or(0);
+        let size = if section.vsize > 0 {
+            section.vsize
+        } else {
+            section.file_size
+        };
+        if size == 0 {
+            continue;
+        }
+        let kind = if section.executable {
+            "code"
+        } else {
+            match section.kind.to_ascii_lowercase().as_str() {
+                "data" | "rodata" | "bss" | "rdata" => "data",
+                _ => "unknown",
+            }
+        };
+        numeric.push((
+            start,
+            start.saturating_add(size),
+            kind.to_string(),
+            "section".to_string(),
+        ));
+    }
+    numeric.sort_by_key(|(start, _, _, _)| *start);
+    if let Some(entry) = entry_rva {
+        let mut carved: Vec<(u64, u64, String, String)> = Vec::new();
+        for (start, end, kind, source) in numeric {
+            if entry > start && entry < end && kind != "code" {
+                if entry > start {
+                    carved.push((start, entry, kind.clone(), source.clone()));
+                }
+                let code_end = entry.saturating_add(4096).min(end);
+                carved.push((entry, code_end, "code".to_string(), "entry".to_string()));
+                if code_end < end {
+                    carved.push((code_end, end, kind, source));
+                }
+            } else {
+                carved.push((start, end, kind, source));
+            }
+        }
+        numeric = carved;
+    }
+    numeric
+        .into_iter()
+        .map(|(start, end, kind, source)| RegionDto {
+            start_rva: hex_addr(start),
+            end_rva: hex_addr(end),
+            kind,
+            source,
+        })
+        .collect()
+}
+
 fn parse_rva_value(s: &str) -> Result<u64, ApiError> {
     let t = s.trim();
     let value = if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
@@ -2215,6 +2295,43 @@ mod tests {
         assert!(dto.experimental);
 
         assert!(svc.image_pseudocode(&image_id, "0x9999").is_err());
+    }
+
+    #[test]
+    #[test]
+    fn build_regions_classifies_sections_and_carves_entry() {
+        let section = |name: &str, rva: &str, vsize: u64, kind: &str, executable: bool| SectionDto {
+            name: name.to_string(),
+            rva: rva.to_string(),
+            vsize,
+            file_off: 0,
+            file_size: vsize,
+            perms: 0,
+            kind: kind.to_string(),
+            executable,
+        };
+        let regions = build_regions(
+            &[
+                section(".text", "0x1000", 0x8000, "text", true),
+                section(".data", "0x9000", 0x4000, "data", false),
+                section(".rsrc", "0xd000", 0x1000, "rsrc", false),
+            ],
+            Some(0xa000),
+        );
+        assert_eq!(regions.len(), 5, "{regions:?}");
+        assert_eq!(regions[0].kind, "code");
+        assert_eq!(regions[0].source, "section");
+        assert_eq!(regions[1].kind, "data");
+        assert_eq!(regions[1].end_rva, "0xa000");
+        assert_eq!(regions[2].kind, "code");
+        assert_eq!(regions[2].source, "entry");
+        assert_eq!(regions[2].start_rva, "0xa000");
+        assert_eq!(regions[2].end_rva, "0xb000");
+        assert_eq!(regions[3].kind, "data");
+        assert_eq!(regions[3].start_rva, "0xb000");
+        assert_eq!(regions[3].end_rva, "0xd000");
+        assert_eq!(regions[4].kind, "unknown");
+        assert_eq!(regions[4].start_rva, "0xd000");
     }
 
     #[test]

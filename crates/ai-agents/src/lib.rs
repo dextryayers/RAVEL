@@ -27,6 +27,16 @@ pub trait AnalysisSource {
     fn image_detail(&mut self, image_id: &str) -> Result<ImageDetailDto, String>;
     /// Run bounded disassembly.
     fn disassemble(&mut self, request: DisassembleRequest) -> Result<DisassemblyDto, String>;
+    /// Convert one known function candidate to a target language.
+    /// Default: unavailable (sources without a converter say so honestly).
+    fn converted_code(
+        &mut self,
+        _image_id: &str,
+        _entry_rva: &str,
+        _language: &str,
+    ) -> Result<String, String> {
+        Err("conversion unavailable from this source".to_string())
+    }
 }
 
 impl AnalysisSource for AppServices {
@@ -38,6 +48,16 @@ impl AnalysisSource for AppServices {
     }
     fn disassemble(&mut self, request: DisassembleRequest) -> Result<DisassemblyDto, String> {
         AppServices::disassemble(self, request).map_err(|error| error.message)
+    }
+    fn converted_code(
+        &mut self,
+        image_id: &str,
+        entry_rva: &str,
+        language: &str,
+    ) -> Result<String, String> {
+        AppServices::image_convert_code(self, image_id, entry_rva, language)
+            .map(|dto| dto.code)
+            .map_err(|error| error.message)
     }
 }
 
@@ -126,8 +146,29 @@ pub fn investigate_binary<S: AnalysisSource>(
         .map_err(|message| AiError::Provider(format!("disassembly unavailable: {message}")))?;
     let mut evidence = detail_evidence(&detail);
     evidence.extend(disassembly_evidence(&disassembly));
+    let mut limitations = disassembly_limitations(&disassembly);
+    if let Some(entry_rva) = detail.image.entry_rva.as_deref() {
+        match source.converted_code(image_id, entry_rva, "c") {
+            Ok(code) => evidence.push(EvidenceItem {
+                id: format!("converted-code:{image_id}:{entry_rva}"),
+                kind: "converted-code".into(),
+                locator: EvidenceLocator::Address {
+                    image_id: image_id.into(),
+                    rva: entry_rva.to_string(),
+                },
+                content: code,
+                meta: fact_meta(
+                    Confidence::Low,
+                    "experimental structural conversion of recovered pseudocode for the entry function".into(),
+                ),
+                trust: EvidenceTrust::FirstParty,
+            }),
+            Err(message) => limitations.push(format!(
+                "Converted code for entry {entry_rva} unavailable: {message}"
+            )),
+        }
+    }
     let context = ContextPack::build(evidence, DEFAULT_CONTEXT_BYTES)?;
-    let limitations = disassembly_limitations(&disassembly);
     Ok(Investigation {
         kind: WorkflowKind::BinaryOverview,
         image_id: image_id.into(),
@@ -191,6 +232,25 @@ pub fn investigate_function<S: AnalysisSource>(
         limitations.push(format!(
             "The bounded disassembly page did not contain entry RVA {entry_rva}."
         ));
+    }
+    match source.converted_code(image_id, entry_rva, "c") {
+        Ok(code) => evidence.push(EvidenceItem {
+            id: format!("converted-code:{image_id}:{entry_rva}"),
+            kind: "converted-code".into(),
+            locator: EvidenceLocator::Address {
+                image_id: image_id.into(),
+                rva: entry_rva.to_string(),
+            },
+            content: code,
+            meta: fact_meta(
+                Confidence::Low,
+                "experimental structural conversion of recovered pseudocode for this function".into(),
+            ),
+            trust: EvidenceTrust::FirstParty,
+        }),
+        Err(message) => limitations.push(format!(
+            "Converted code for entry {entry_rva} unavailable: {message}"
+        )),
     }
     let context = ContextPack::build(evidence, DEFAULT_CONTEXT_BYTES)?;
     let question = if context.items.is_empty() {
@@ -445,6 +505,7 @@ mod tests {
                 strings: vec![],
                 strings_total: 0,
                 strings_truncated: false,
+                regions: vec![],
             },
             disassembly: DisassemblyDto {
                 image_id: "image-1".into(),

@@ -190,6 +190,14 @@ export interface StringDto {
 }
 
 /** Bounded image detail with mandatory truncation flags. */
+/** Region classification over the section map (PLAN-2 P2-01). */
+export interface RegionDto {
+  start_rva: string;
+  end_rva: string;
+  kind: string;
+  source: string;
+}
+
 export interface ImageDetailDto {
   image: ImageSummaryDto;
   sections: SectionDto[];
@@ -199,6 +207,7 @@ export interface ImageDetailDto {
   strings: StringDto[];
   strings_total: number;
   strings_truncated: boolean;
+  regions: RegionDto[];
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -290,6 +299,16 @@ export function isStringDto(value: unknown): value is StringDto {
   );
 }
 
+export function isRegionDto(value: unknown): value is RegionDto {
+  return (
+    isRecord(value) &&
+    typeof value["start_rva"] === "string" &&
+    typeof value["end_rva"] === "string" &&
+    typeof value["kind"] === "string" &&
+    typeof value["source"] === "string"
+  );
+}
+
 export function isImageDetailDto(value: unknown): value is ImageDetailDto {
   return (
     isRecord(value) &&
@@ -303,7 +322,9 @@ export function isImageDetailDto(value: unknown): value is ImageDetailDto {
     Array.isArray(value["strings"]) &&
     value["strings"].every(isStringDto) &&
     typeof value["strings_total"] === "number" &&
-    typeof value["strings_truncated"] === "boolean"
+    typeof value["strings_truncated"] === "boolean" &&
+    Array.isArray(value["regions"]) &&
+    (value["regions"] as unknown[]).every(isRegionDto)
   );
 }
 

@@ -21,6 +21,8 @@ export class RavelAssemblyView extends LitElement {
   @state() private projectState: ProjectState = projectStore.getState();
   @state() private workspaceState: WorkspaceState = workspaceStore.getState();
   @state() private running = false;
+  @state() private analysisMode: "recursive" | "linear" = "recursive";
+  @state() private gotoText = "";
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
@@ -90,6 +92,36 @@ export class RavelAssemblyView extends LitElement {
       color: var(--text-3);
       font-size: var(--fs-xs);
     }
+    .mode-select {
+      height: 28px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-2);
+      font-size: var(--fs-sm);
+    }
+    .goto-form {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .goto-form input {
+      width: 118px;
+      height: 28px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-control);
+      background: var(--bg-2);
+      color: var(--text-1);
+      padding: 0 var(--sp-2);
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+    }
+    .goto-form input:focus {
+      border-color: var(--accent);
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-wash);
+    }
     /* Part 2 polish: scrollbars, selection, focus, card motion */
     @keyframes ravel-fade-in {
       from { opacity: 0; }
@@ -152,10 +184,19 @@ export class RavelAssemblyView extends LitElement {
     this.unsubscribes = [];
   }
 
+  private onGoTo(event: Event): void {
+    event.preventDefault();
+    const text = this.gotoText.trim();
+    if (text === "") return;
+    const parsed = Number.parseInt(text.replace(/^0x/i, ""), 16);
+    if (!Number.isFinite(parsed)) return;
+    workspaceStore.selectAddress(`0x${parsed.toString(16)}`);
+  }
+
   private async runAnalysis(): Promise<void> {
     if (this.projectState.selectedImageId === null) return;
     this.running = true;
-    const result = await projectStore.disassemble("recursive", false);
+    const result = await projectStore.disassemble(this.analysisMode, false);
     this.running = false;
     uiStore.log(
       "workspace.assembly",
@@ -208,6 +249,17 @@ export class RavelAssemblyView extends LitElement {
         windowNote = `window from ${visible[0]?.rva ?? ""} · ${visible.length} of ${disassembly.instructions.length} decoded`;
       }
     }
+    const firstVisible = parseRva(visible[0]?.rva);
+    const region =
+      firstVisible === null
+        ? undefined
+        : (this.projectState.imageDetail?.regions ?? []).find((r) => {
+            const start = parseRva(r.start_rva);
+            const end = parseRva(r.end_rva);
+            return start !== null && end !== null && firstVisible >= start && firstVisible < end;
+          });
+    const regionLabel =
+      region !== undefined ? `region ${region.kind} (${region.source})` : "";
     return html`
       <div class="toolbar">
         <div class="title">Assembly <small>${image?.arch ?? "no image"}</small></div>
@@ -226,6 +278,35 @@ export class RavelAssemblyView extends LitElement {
         ${windowNote !== ""
           ? html`<span class="entry-meta mono">${windowNote}</span>`
           : ""}
+        ${regionLabel !== ""
+          ? html`<span class="entry-meta mono">${regionLabel}</span>`
+          : ""}
+        <select
+          class="mode-select"
+          aria-label="Analysis mode"
+          .value=${this.analysisMode}
+          @change=${(e: Event) => {
+            this.analysisMode = (e.target as HTMLSelectElement).value as
+              | "recursive"
+              | "linear";
+          }}
+        >
+          <option value="recursive" ?selected=${this.analysisMode === "recursive"}>Recursive</option>
+          <option value="linear" ?selected=${this.analysisMode === "linear"}>Linear sweep</option>
+        </select>
+        <form class="goto-form" @submit=${this.onGoTo}>
+          <input
+            type="text"
+            placeholder="Go to RVA 0x..."
+            aria-label="Go to RVA (hex)"
+            .value=${this.gotoText}
+            ?disabled=${image === undefined}
+            @input=${(e: Event) => {
+              this.gotoText = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <button type="submit" ?disabled=${image === undefined}>Go</button>
+        </form>
         <span class="spacer"></span>
         <button type="button" ?disabled=${this.running || image === undefined} @click=${this.runAnalysis}>
           ${this.running ? "Analysing…" : "Run analysis"}

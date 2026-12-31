@@ -348,6 +348,17 @@ export class RavelHexView extends LitElement {
     const win = this.window;
     const atStart = win === null || (parseRva(win.rva) ?? 0) <= 0;
     const atEnd = win === null || (win.truncated && win.bytes.length < WINDOW_BYTES);
+    const winStart = win === null ? null : parseRva(win.rva);
+    const region =
+      winStart === null
+        ? undefined
+        : (this.projectState.imageDetail?.regions ?? []).find((r) => {
+            const start = parseRva(r.start_rva);
+            const end = parseRva(r.end_rva);
+            return start !== null && end !== null && winStart >= start && winStart < end;
+          });
+    const regionText =
+      region !== undefined ? ` · region ${region.kind} (${region.source})` : "";
     return html`
       <div class="toolbar">
         <span class="title">Hex view</span>
@@ -376,7 +387,7 @@ export class RavelHexView extends LitElement {
         </button>
         <span class="spacer"></span>
         <span class="meta">
-          ${image?.size_bytes ?? 0} bytes
+          ${image?.size_bytes ?? 0} bytes${regionText}
           ${win !== null
             ? ` · window ${win.rva} +${win.bytes.length}B${win.truncated ? " (truncated)" : ""}`
             : this.loading

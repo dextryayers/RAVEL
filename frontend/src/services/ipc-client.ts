@@ -20,6 +20,8 @@ import {
   isOnboardingStatusDto,
   isPingResponse,
   isPseudocodeDto,
+  isConvertedCodeDto,
+  isConvertedProgramDto,
   isProjectDto,
   isReleaseStatusDto,
   toApiError,
@@ -41,6 +43,8 @@ import {
   type PingResponse,
   type ProjectDto,
   type PseudocodeDto,
+  type ConvertedCodeDto,
+  type ConvertedProgramDto,
   type ReleaseStatusDto,
 } from "../contracts/dto.js";
 
@@ -309,6 +313,32 @@ export class IpcClient {
       "image_pseudocode",
       { imageId, entryRva },
       isPseudocodeDto,
+    );
+  }
+
+  /** Convert one known function candidate to a target language (experimental). */
+  convertPseudocode(
+    imageId: string,
+    entryRva: string,
+    language: string,
+  ): Promise<ConvertedCodeDto> {
+    return this.call(
+      "convert_pseudocode",
+      { imageId, entryRva, language },
+      isConvertedCodeDto,
+    );
+  }
+
+  /** Convert all known function candidates up to a cap (experimental). */
+  convertAllCode(
+    imageId: string,
+    language: string,
+    maxFunctions = 64,
+  ): Promise<ConvertedProgramDto> {
+    return this.call(
+      "convert_all_code",
+      { imageId, language, maxFunctions },
+      isConvertedProgramDto,
     );
   }
 

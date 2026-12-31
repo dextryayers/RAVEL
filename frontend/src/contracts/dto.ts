@@ -716,6 +716,45 @@ export function isPseudocodeDto(value: unknown): value is PseudocodeDto {
   );
 }
 
+export interface ConvertedCodeDto {
+  entry_rva: string;
+  language: string;
+  code: string;
+  experimental: boolean;
+}
+
+export function isConvertedCodeDto(value: unknown): value is ConvertedCodeDto {
+  return (
+    isRecord(value) &&
+    typeof value["entry_rva"] === "string" &&
+    typeof value["language"] === "string" &&
+    typeof value["code"] === "string" &&
+    typeof value["experimental"] === "boolean"
+  );
+}
+
+export interface ConvertedProgramDto {
+  language: string;
+  code: string;
+  functions: string[];
+  deduplicated: number;
+  remaining: number;
+  experimental: boolean;
+}
+
+export function isConvertedProgramDto(value: unknown): value is ConvertedProgramDto {
+  return (
+    isRecord(value) &&
+    typeof value["language"] === "string" &&
+    typeof value["code"] === "string" &&
+    Array.isArray(value["functions"]) &&
+    (value["functions"] as unknown[]).every((item) => typeof item === "string") &&
+    typeof value["deduplicated"] === "number" &&
+    typeof value["remaining"] === "number" &&
+    typeof value["experimental"] === "boolean"
+  );
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

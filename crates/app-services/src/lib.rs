@@ -1031,9 +1031,28 @@ impl AppServices {
         let outcome = core
             .disassemble(id, mode, req.thumb)
             .map_err(ApiError::from)?;
+        // Recursive windows start at the image entry point, not at RVA 0:
+        // header and section-alignment bytes decode as noise and must not
+        // consume the bounded instruction window (PLAN-2 P2-01).
+        let entry_rva = if mode_label == "recursive" {
+            self.image_detail(&req.image_id)
+                .ok()
+                .and_then(|detail| detail.image.entry_rva.as_deref().and_then(|v| parse_rva_value(v).ok()))
+        } else {
+            None
+        };
+        let start_index = match entry_rva {
+            Some(entry) => outcome
+                .instructions
+                .iter()
+                .position(|instruction| instruction.address.rva.as_u64() >= entry)
+                .unwrap_or(0),
+            None => 0,
+        };
         let instructions: Vec<InstructionDto> = outcome
             .instructions
             .iter()
+            .skip(start_index)
             .take(MAX_DISASM_INSTRUCTIONS)
             .map(|i| InstructionDto {
                 rva: hex_addr(i.address.rva.as_u64()),

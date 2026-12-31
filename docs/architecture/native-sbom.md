@@ -13,7 +13,7 @@ blocks release promotion per ADR-0019.
 | Probe kernels (C++) | `ravel_probe.cpp`, `ravel_graph.cpp`, `ravel_debug_linux.cpp` (Linux-only) | Repository licence — **not yet declared at root; release blocker to resolve** | Static archives via `cc` (ADR-0015) |
 | Checksums & strings (C) | `ravel_crc32.c`, `ravel_checksums.c`, `ravel_strings.c` | Repository licence — **not yet declared at root; release blocker to resolve** | Pure C11, no runtime deps beyond libc |
 | Shared header | `ravel_probe.h` | Repository licence — see above | ABI v1 surface |
-| WGSL spike shader | `shaders/entropy_histogram.wgsl` | Repository licence — see above | **Not compiled/executed by any target today** (ADR-0019) |
+| WGSL spike shaders | `shaders/entropy_histogram.wgsl`, `shaders/pattern_scan.wgsl` | Repository licence — see above | **Not compiled/executed by any target today** (ADR-0019); sources exposed via `wgsl_capability()` with `gpu_execution: false`, CPU kernels remain the production path |
 
 ## Third-party / system components
 

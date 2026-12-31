@@ -185,7 +185,9 @@ export class RavelCentrePanel extends LitElement {
         box-shadow var(--dur-fast) var(--ease-out);
     }
     .stat:hover {
+      transform: translateY(-2px);
       border-color: var(--border-strong);
+      box-shadow: var(--shadow-card);
     }
     .stat-label {
       color: var(--text-3);
@@ -247,6 +249,11 @@ export class RavelCentrePanel extends LitElement {
     .card.feature:hover {
       border-color: var(--accent-dim);
     }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-card);
+    }
+    .card.error:hover { transform: none; box-shadow: none; }
     .card.error {
       border-color: var(--err);
       border-left-width: 3px;
@@ -322,13 +329,16 @@ export class RavelCentrePanel extends LitElement {
       cursor: pointer;
       font-weight: 600;
       transition:
+        transform var(--dur-fast) var(--ease-out),
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out);
     }
     button:hover:not(:disabled) {
+      transform: translateY(-1px);
       background: var(--bg-3);
       border-color: var(--border-strong);
     }
+    button:active:not(:disabled) { transform: translateY(0); }
     button:focus-visible {
       outline: var(--focus-ring);
       outline-offset: var(--focus-offset);
@@ -709,14 +719,9 @@ export class RavelCentrePanel extends LitElement {
     }
   }
 
-  private focusForm(mode: "create" | "open"): void {
-    this.dispatchEvent(
-      new CustomEvent("ravel:focus-project-form", {
-        bubbles: true,
-        composed: true,
-        detail: { mode },
-      }),
-    );
+  private openLaunchPage(): void {
+    workspaceStore.openView("onboarding");
+    uiStore.log("centre.launch", "info", "Opened launch page from overview");
   }
 
   private brandMark(downed: boolean): TemplateResult {
@@ -798,11 +803,11 @@ export class RavelCentrePanel extends LitElement {
             place and are referenced by SHA-256.
           </p>
           <div class="row" style="margin-top:var(--sp-2)">
-            <button type="button" class="primary" @click=${() => this.focusForm("create")}>
-              Create a project
+            <button type="button" class="primary" @click=${this.openLaunchPage}>
+              Go to launch page
             </button>
-            <button type="button" @click=${() => this.focusForm("open")}>
-              Open existing <kbd>Ctrl+Shift+O</kbd>
+            <button type="button" @click=${() => workspaceStore.openView("settings")}>
+              Central Settings
             </button>
           </div>
         </div>
@@ -838,6 +843,7 @@ export class RavelCentrePanel extends LitElement {
     return html`
       <div class="wrap">
         <div class="hero rise" style="margin-bottom:var(--sp-5)">
+          <span class="subtitle">Project live</span>
           <div class="head-row">
             <h1>${p.name}</h1>
             ${p.integrity_ok
@@ -962,6 +968,12 @@ export class RavelCentrePanel extends LitElement {
             </button>
             <button type="button" @click=${() => workspaceStore.openView("graph")}>
               Graph <kbd>Ctrl+4</kbd>
+            </button>
+            <button type="button" @click=${() => workspaceStore.setRightTab("ai")}>
+              AI and MCP panel
+            </button>
+            <button type="button" @click=${() => workspaceStore.openView("settings")}>
+              Central Settings
             </button>
           </div>
         </div>

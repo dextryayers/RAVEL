@@ -58,11 +58,11 @@ export class RavelWorkspaceView extends LitElement {
     @keyframes view-in {
       from {
         opacity: 0;
-        transform: translateY(6px);
+        transform: translateY(8px) scale(0.997);
       }
       to {
         opacity: 1;
-        transform: translateY(0);
+        transform: translateY(0) scale(1);
       }
     }
     :host {
@@ -116,6 +116,7 @@ export class RavelWorkspaceView extends LitElement {
       position: relative;
       font-weight: 550;
       transition:
+        transform var(--dur-fast) var(--ease-out),
         color var(--dur-fast) var(--ease-out),
         background var(--dur-fast) var(--ease-out);
     }
@@ -132,7 +133,8 @@ export class RavelWorkspaceView extends LitElement {
       transform-origin: left center;
       transition: transform var(--dur-normal) var(--ease-spring);
     }
-    .tab:hover { color: var(--text-1); }
+    .tab:hover { transform: translateY(-1px); color: var(--text-1); }
+    .tab:active { transform: translateY(0); }
     .tab.active {
       color: var(--accent-strong);
     }
@@ -201,7 +203,7 @@ export class RavelWorkspaceView extends LitElement {
   }
 
   private tabLabel(tab: WorkspaceTab): string {
-    return tab.id === "overview" ? "Project overview" : tab.label;
+    return tab.id === "overview" ? "Project live" : tab.label;
   }
 
   private iconFor(tab: WorkspaceTab): TemplateResult {

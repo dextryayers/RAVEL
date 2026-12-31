@@ -50,6 +50,9 @@ const ICON_SUN = svgIcon(
 const ICON_MOON = svgIcon(
   '<path d="M20 13.4A8.1 8.1 0 1 1 10.6 4a6.6 6.6 0 0 0 9.4 9.4z"/>',
 );
+const ICON_GEAR = svgIcon(
+  '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+);
 const ICON_BACK = svgIcon('<path d="M14.5 5 8 12l6.5 7"/>');
 const ICON_FORWARD = svgIcon('<path d="m9.5 5 6.5 7-6.5 7"/>');
 
@@ -79,9 +82,9 @@ export class RavelTopbar extends LitElement {
       user-select: none;
     }
     .brand-logo {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
       border: 1px solid var(--border-strong);
       box-shadow: var(--shadow-card);
     }
@@ -122,11 +125,13 @@ export class RavelTopbar extends LitElement {
       font-size: var(--fs-sm);
       cursor: pointer;
       transition:
+        transform var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
         background var(--dur-fast) var(--ease-out),
         color var(--dur-fast) var(--ease-out);
     }
     .search-btn:hover {
+      transform: translateY(-1px);
       border-color: var(--border-strong);
       background: var(--bg-3);
       color: var(--text-2);
@@ -150,15 +155,19 @@ export class RavelTopbar extends LitElement {
       color: var(--text-2);
       cursor: pointer;
       transition:
+        transform var(--dur-fast) var(--ease-out),
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
         color var(--dur-fast) var(--ease-out);
     }
-    .icon-btn:hover {
+    .icon-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
       background: var(--bg-2);
       border-color: var(--border);
       color: var(--text-1);
     }
+    .icon-btn:active:not(:disabled) { transform: translateY(0); }
+    .icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .icon-btn[aria-pressed="true"] {
       background: var(--accent-wash);
       border-color: var(--accent-dim);
@@ -241,7 +250,7 @@ export class RavelTopbar extends LitElement {
       </button>
       <span class="project-title" title=${project?.dir ?? ""}>
         ${project === null
-          ? "Reverse Engineering Workstation"
+          ? "Launch page · no project open"
           : `${project.name} · ${project.dir}`}
       </span>
       <span class="spacer"></span>
@@ -254,36 +263,40 @@ export class RavelTopbar extends LitElement {
       >
         ${ICON_SEARCH}<span class="grow">Search or run command</span><span class="kbd">Ctrl K</span>
       </button>
-      <button
-        type="button"
-        class="icon-btn"
-        aria-pressed=${this.workspaceState.explorerOpen ? "true" : "false"}
-        aria-label="Toggle explorer panel"
-        title="Explorer panel"
-        @click=${this.toggleExplorer}
-      >
-        ${ICON_FOLDER}
-      </button>
-      <button
-        type="button"
-        class="icon-btn"
-        aria-pressed=${this.workspaceState.inspectorOpen ? "true" : "false"}
-        aria-label="Toggle inspector panel"
-        title="Inspector panel"
-        @click=${this.toggleInspector}
-      >
-        ${ICON_SLIDERS}
-      </button>
-      <button
-        type="button"
-        class="icon-btn"
-        aria-pressed=${this.workspaceState.consoleOpen ? "true" : "false"}
-        aria-label="Toggle console panel"
-        title="Console panel"
-        @click=${this.toggleConsole}
-      >
-        ${ICON_TERMINAL}
-      </button>
+      ${project !== null
+        ? html`
+            <button
+              type="button"
+              class="icon-btn"
+              aria-pressed=${this.workspaceState.explorerOpen ? "true" : "false"}
+              aria-label="Toggle explorer panel"
+              title="Explorer panel"
+              @click=${this.toggleExplorer}
+            >
+              ${ICON_FOLDER}
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              aria-pressed=${this.workspaceState.inspectorOpen ? "true" : "false"}
+              aria-label="Toggle inspector panel"
+              title="Inspector panel"
+              @click=${this.toggleInspector}
+            >
+              ${ICON_SLIDERS}
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              aria-pressed=${this.workspaceState.consoleOpen ? "true" : "false"}
+              aria-label="Toggle console panel"
+              title="Console panel"
+              @click=${this.toggleConsole}
+            >
+              ${ICON_TERMINAL}
+            </button>
+          `
+        : ""}
       <button
         type="button"
         class="icon-btn"
@@ -292,6 +305,16 @@ export class RavelTopbar extends LitElement {
         @click=${this.toggleTheme}
       >
         ${this.uiState.theme === "dark" ? ICON_SUN : ICON_MOON}
+      </button>
+      <button
+        type="button"
+        class="icon-btn ${this.workspaceState.activeView === "settings" ? "active" : ""}"
+        aria-label="Open central Settings"
+        title="Central Settings"
+        aria-pressed=${this.workspaceState.activeView === "settings" ? "true" : "false"}
+        @click=${() => workspaceStore.openView("settings")}
+      >
+        ${ICON_GEAR}
       </button>
       <button
         type="button"

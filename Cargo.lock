@@ -172,6 +172,7 @@ dependencies = [
  "decompiler-native",
  "event-system",
  "intermediate-representation",
+ "native-probe",
  "release-engineering",
  "serde",
  "serde_json",

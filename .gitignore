@@ -31,3 +31,4 @@ crash-*
 # Local installer artifacts + tauri-build generated schemas (rebuildable)
 installers/
 desktop/tauri-app/gen/
+screenshots/

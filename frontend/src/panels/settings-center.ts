@@ -46,6 +46,16 @@ export class RavelSettingsCenter extends LitElement {
   private unsubscribes: Array<() => void> = [];
 
   static override styles = css`
+    @keyframes rise {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
     :host {
       display: block;
       height: 100%;
@@ -62,11 +72,12 @@ export class RavelSettingsCenter extends LitElement {
     }
     header {
       margin-bottom: var(--sp-6);
+      animation: rise var(--dur-slow) var(--ease-out) both;
     }
     h2 {
       margin: 0;
-      font-size: 22px;
-      font-weight: 750;
+      font-size: 26px;
+      font-weight: 800;
       letter-spacing: -0.01em;
     }
     .sub {
@@ -90,10 +101,16 @@ export class RavelSettingsCenter extends LitElement {
       border-radius: var(--r-panel);
       background: var(--bg-1);
       padding: var(--sp-5);
-      transition: border-color var(--dur-fast) var(--ease-out);
+      animation: rise var(--dur-slow) var(--ease-out) both;
+      transition:
+        transform var(--dur-normal) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out),
+        box-shadow var(--dur-fast) var(--ease-out);
     }
     .card:hover {
+      transform: translateY(-2px);
       border-color: var(--border-strong);
+      box-shadow: var(--shadow-card);
     }
     .card + .card {
       margin-top: var(--sp-4);
@@ -187,14 +204,17 @@ export class RavelSettingsCenter extends LitElement {
       cursor: pointer;
       font-weight: 600;
       transition:
+        transform var(--dur-fast) var(--ease-out),
         background var(--dur-fast) var(--ease-out),
         border-color var(--dur-fast) var(--ease-out),
         color var(--dur-fast) var(--ease-out);
     }
     button:hover:not(:disabled) {
+      transform: translateY(-1px);
       background: var(--bg-3);
       border-color: var(--border-strong);
     }
+    button:active:not(:disabled) { transform: translateY(0); }
     button:focus-visible {
       outline: var(--focus-ring);
       outline-offset: var(--focus-offset);
@@ -533,7 +553,7 @@ export class RavelSettingsCenter extends LitElement {
 
             <section class="card" aria-labelledby="sc-panels">
               <h3 id="sc-panels">Panels and layout</h3>
-              <p>Drag any panel divider to resize it, or focus a divider and use the arrow keys. Sizes persist with the project.</p>
+              <p>Drag any panel divider to resize the explorer, right panel, or console, or focus a divider and use the arrow keys. Double-click a divider to reset only that panel. The right panel tab (Inspector, Live Code, or AI and MCP) and all sizes persist with the project.</p>
               <div class="toggle-list">
                 ${this.panelToggle(`Explorer · ${ws.leftWidth}px`, ws.explorerOpen, (next) => workspaceStore.setExplorerOpen(next))}
                 ${this.panelToggle(`Inspector · ${ws.rightWidth}px`, ws.inspectorOpen, (next) => workspaceStore.setInspectorOpen(next))}
@@ -562,8 +582,11 @@ export class RavelSettingsCenter extends LitElement {
                 trusted after it cites evidence.
               </p>
               <div class="actions">
-                <button type="button" class="primary" @click=${() => workspaceStore.openView("ai")}>
-                  Open AI Investigator
+                <button type="button" class="primary" @click=${() => workspaceStore.setRightTab("ai")}>
+                  Open AI and MCP panel tab
+                </button>
+                <button type="button" @click=${() => workspaceStore.openView("ai")}>
+                  Open AI Investigator view
                 </button>
                 <button type="button" @click=${() => workspaceStore.openView("mcp")}>
                   Open MCP monitor

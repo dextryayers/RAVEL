@@ -1,9 +1,12 @@
-//! String extraction (TASK-02.05.003): ASCII + UTF-16LE runs of ≥4
-//! characters from file-backed sections, with Shannon entropy. Count is
-//! LIMIT-checked — exceeding `max_strings` is a typed error, never a
-//! silent truncation. Strings are *data about the file*, never executed
-//! and never trusted as instructions (prompt-injection fencing is the
-//! AI layer's job, App. H.2).
+//! String extraction (TASK-02.05.003, engine round 3): ASCII + UTF-16LE
+//! runs of ≥4 characters from file-backed sections, with Shannon entropy.
+//! Runs are located by the native pure-C scan kernels from
+//! `native-probe` (`ravel_strings.c`) with the original Rust scan kept as
+//! a fallback when the native call is unavailable or out of its bounded
+//! envelope; both paths share the same LIMIT-checked push semantics.
+//! Exceeding `max_strings` is a typed error, never a silent truncation.
+//! Strings are *data about the file*, never executed and never trusted as
+//! instructions (prompt-injection fencing is the AI layer's job, App. H.2).
 
 use app_domain::{SectionRecord, StringRecord};
 use shared_types::{ImageId, Limits, RavelError, Rva};
@@ -11,6 +14,16 @@ use shared_types::{ImageId, Limits, RavelError, Rva};
 const MIN_CHARS: usize = 4;
 
 fn entropy(bytes: &[u8]) -> f32 {
+    if bytes.is_empty() {
+        return 0.0;
+    }
+    if let Ok(milli) = native_probe::probe_entropy_milli(bytes) {
+        return milli as f32 / 1000.0;
+    }
+    entropy_rust(bytes)
+}
+
+fn entropy_rust(bytes: &[u8]) -> f32 {
     if bytes.is_empty() {
         return 0.0;
     }
@@ -76,6 +89,29 @@ fn push_check(
     Ok(())
 }
 
+/// Native scan capacity: remaining slots plus one probe entry so an
+/// overflow past `max_strings` is detectable as a typed LIMIT error
+/// instead of a silent truncation. Returns None when the remaining
+/// budget exceeds the native wrapper envelope (caller falls back).
+fn scan_cap(limits: &Limits, out: &[StringRecord]) -> Option<usize> {
+    let cap = (limits.max_strings as usize)
+        .saturating_sub(out.len())
+        .saturating_add(1);
+    if cap <= native_probe::MAX_STRING_SCAN_RESULTS {
+        Some(cap)
+    } else {
+        None
+    }
+}
+
+fn limit_error(limits: &Limits) -> RavelError {
+    RavelError::Limit {
+        resource: "strings",
+        limit: limits.max_strings,
+        observed: limits.max_strings + 1,
+    }
+}
+
 fn extract_ascii(
     buf: &[u8],
     sec: &SectionRecord,
@@ -83,6 +119,32 @@ fn extract_ascii(
     limits: &Limits,
     out: &mut Vec<StringRecord>,
 ) -> Result<(), RavelError> {
+    if let Some(cap) = scan_cap(limits, out) {
+        if let Ok((runs, _truncated)) =
+            native_probe::probe_ascii_strings(buf, MIN_CHARS as u64, cap)
+        {
+            if runs.len() >= cap {
+                return Err(limit_error(limits));
+            }
+            for (offset, len) in runs {
+                let start = offset as usize;
+                let slice = &buf[start..start + len as usize];
+                push_check(
+                    out,
+                    limits,
+                    StringRecord {
+                        image_id,
+                        rva: Rva(sec.rva.as_u64() + offset),
+                        len,
+                        encoding: "ascii".into(),
+                        text: String::from_utf8_lossy(slice).into_owned(),
+                        entropy: entropy(slice),
+                    },
+                )?;
+            }
+            return Ok(());
+        }
+    }
     let mut i = 0usize;
     while i < buf.len() {
         if !is_printable(buf[i]) {
@@ -120,6 +182,34 @@ fn extract_utf16le(
     limits: &Limits,
     out: &mut Vec<StringRecord>,
 ) -> Result<(), RavelError> {
+    if let Some(cap) = scan_cap(limits, out) {
+        if let Ok((runs, _truncated)) =
+            native_probe::probe_utf16le_strings(buf, MIN_CHARS as u64, cap)
+        {
+            if runs.len() >= cap {
+                return Err(limit_error(limits));
+            }
+            for (offset, units) in runs {
+                let start = offset as usize;
+                let byte_len = (units as usize) * 2;
+                let slice = &buf[start..start + byte_len];
+                let text: String = slice.iter().step_by(2).map(|b| *b as char).collect();
+                push_check(
+                    out,
+                    limits,
+                    StringRecord {
+                        image_id,
+                        rva: Rva(sec.rva.as_u64() + offset),
+                        len: units * 2,
+                        encoding: "utf-16le".into(),
+                        text,
+                        entropy: entropy(slice),
+                    },
+                )?;
+            }
+            return Ok(());
+        }
+    }
     let mut i = 0usize;
     while i + 1 < buf.len() {
         if !is_printable(buf[i]) || buf[i + 1] != 0 {

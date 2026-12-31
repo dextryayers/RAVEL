@@ -16,6 +16,7 @@ binary-elf = { path = "../binary-elf" }
 binary-pe = { path = "../binary-pe" }
 binary-mach-o = { path = "../binary-mach-o" }
 binary-firmware = { path = "../binary-firmware" }
+native-probe = { path = "../native-probe" }
 sha2 = "0.10"
 serde.workspace = true
 

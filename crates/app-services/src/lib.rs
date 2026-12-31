@@ -2513,6 +2513,18 @@ fn shannon_entropy(bytes: &[u8]) -> f32 {
     if bytes.is_empty() {
         return 0.0;
     }
+    // Engine round 3: the native C++ entropy kernel is the production
+    // path; the histogram math below remains as an exact fallback.
+    if let Ok(milli) = native_probe::probe_entropy_milli(bytes) {
+        return milli as f32 / 1000.0;
+    }
+    shannon_entropy_rust(bytes)
+}
+
+fn shannon_entropy_rust(bytes: &[u8]) -> f32 {
+    if bytes.is_empty() {
+        return 0.0;
+    }
     let mut counts = [0u64; 256];
     for byte in bytes {
         counts[usize::from(*byte)] += 1;
@@ -2577,7 +2589,7 @@ mod tests {
             })
             .expect("create");
         assert_eq!(dto.name, "svc-demo");
-        assert_eq!(dto.schema_version, 2);
+        assert_eq!(dto.schema_version, 3);
         assert!(dto.integrity_ok);
         assert!(svc.has_project());
         assert_eq!(svc.current_project().expect("current").id, dto.id);
@@ -2596,7 +2608,7 @@ mod tests {
         assert_eq!(dto2.id, dto.id);
         let ping = svc.ping();
         assert!(ping.project_open);
-        assert_eq!(ping.schema_version, Some(2));
+        assert_eq!(ping.schema_version, Some(3));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3025,7 +3037,7 @@ mod tests {
         let after = svc.onboarding_status();
         assert!(after.project_open);
         assert_eq!(after.project_name.as_deref(), Some("onboarding-demo"));
-        assert_eq!(after.schema_version, Some(2));
+        assert_eq!(after.schema_version, Some(3));
         assert!(after.next_step.contains("Import"));
         let _ = std::fs::remove_dir_all(&dir);
     }

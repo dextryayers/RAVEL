@@ -18,10 +18,10 @@ fn temp_project_dir(tag: &str) -> PathBuf {
 fn create_migrate_and_roundtrip() {
     let dir = temp_project_dir("create");
     let store = ProjectStore::create_in(&dir, "demo project", "0.1.0").expect("create");
-    assert_eq!(store.schema_version().expect("version"), 2);
+    assert_eq!(store.schema_version().expect("version"), 3);
     let info = store.info().expect("info");
     assert_eq!(info.project.name, "demo project");
-    assert_eq!(info.schema_version, 2);
+    assert_eq!(info.schema_version, 3);
     assert!(info.integrity_ok);
 
     // Re-create in same dir is a Conflict, not a silent overwrite.
@@ -96,11 +96,11 @@ fn audit_and_layout_roundtrip() {
 #[test]
 fn downgrade_then_upgrade_again() {
     let mut store = ProjectStore::open_in_memory().expect("memory store");
-    assert_eq!(store.schema_version().expect("v"), 2);
+    assert_eq!(store.schema_version().expect("v"), 3);
     store.downgrade_to(0).expect("downgrade");
     assert_eq!(store.schema_version().expect("v0"), 0);
     store.migrate_up().expect("upgrade again");
-    assert_eq!(store.schema_version().expect("v2"), 2);
+    assert_eq!(store.schema_version().expect("v3"), 3);
     // Unsupported partial downgrade is refused, not guessed.
     assert!(store.downgrade_to(7).is_err());
 }

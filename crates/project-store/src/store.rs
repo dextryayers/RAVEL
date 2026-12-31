@@ -31,6 +31,7 @@ fn store_err(e: rusqlite::Error) -> RavelError {
 
 const MIGRATION_1_SQL: &str = include_str!("../migrations/0001_init.sql");
 const MIGRATION_2_SQL: &str = include_str!("../migrations/0002_entry_rva.sql");
+const MIGRATION_3_SQL: &str = include_str!("../migrations/0003_xref_nullable_to.sql");
 
 /// Tables created by migration 1 (used by the tested downgrade path).
 const V1_TABLES: &[&str] = &[
@@ -202,6 +203,17 @@ impl ProjectStore {
                     tx.execute_batch(MIGRATION_2_SQL).map_err(store_err)?;
                     tx.execute(
                         "INSERT INTO schema_version (version, applied_at) VALUES (2, ?1)",
+                        params![now_ms()],
+                    )
+                    .map_err(store_err)?;
+                    tx.commit().map_err(store_err)?;
+                }
+                2 => {
+                    // v2 -> v3: xref.to_rva nullable for indirect sites.
+                    let tx = self.conn.transaction().map_err(store_err)?;
+                    tx.execute_batch(MIGRATION_3_SQL).map_err(store_err)?;
+                    tx.execute(
+                        "INSERT INTO schema_version (version, applied_at) VALUES (3, ?1)",
                         params![now_ms()],
                     )
                     .map_err(store_err)?;
